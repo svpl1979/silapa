@@ -1,0 +1,19 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{collectionName}/{docId} {
+      allow read, write: if collectionName in [
+        'schools',
+        'competitions',
+        'networkGroups',
+        'networkRegistrations',
+        'networkResults',
+        'settings',
+        'participants',
+        'results',
+        'committees',
+        'users'
+      ];
+    }
+  }
+}

@@ -1,0 +1,52 @@
+import { initializeApp, getApps, getApp } from 'firebase/app';
+import { getFirestore } from 'firebase/firestore';
+import { getAuth, GoogleAuthProvider, browserLocalPersistence, setPersistence } from 'firebase/auth';
+import { getAnalytics, isSupported } from 'firebase/analytics';
+
+// Firebase configuration loaded from environment variables (.env)
+export const firebaseConfig = {
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
+  databaseURL: import.meta.env.VITE_FIREBASE_DATABASE_URL,
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
+  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
+  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+  appId: import.meta.env.VITE_FIREBASE_APP_ID,
+  measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID,
+};
+
+// isMockFirebase check
+export const isMockFirebase =
+  !firebaseConfig.projectId ||
+  !firebaseConfig.apiKey ||
+  firebaseConfig.projectId === "MOCK";
+
+let app;
+let db = null;
+let auth = null;
+let googleProvider = null;
+let analytics = null;
+
+if (!isMockFirebase) {
+  try {
+    app = !getApps().length ? initializeApp(firebaseConfig) : getApp();
+    db = getFirestore(app);
+    auth = getAuth(app);
+    setPersistence(auth, browserLocalPersistence).catch(() => {});
+    googleProvider = new GoogleAuthProvider();
+    googleProvider.setCustomParameters({ prompt: 'select_account' });
+
+    if (typeof window !== 'undefined') {
+      isSupported().then(supported => {
+        if (supported) analytics = getAnalytics(app);
+      }).catch(() => {});
+    }
+
+    console.log("🔥 Firebase connected to Live Project:", firebaseConfig.projectId);
+  } catch (error) {
+    console.warn("⚠️ Firebase Initialization notice:", error.message);
+  }
+}
+
+export { app, db, auth, googleProvider, analytics };
+

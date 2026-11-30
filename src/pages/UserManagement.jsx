@@ -1,0 +1,961 @@
+import React, { useState, useMemo } from 'react';
+import { useAuth, ROLES, ROLE_META, getUserRoles } from '../context/AuthContext';
+import { useCompetition } from '../context/CompetitionContext';
+import { useToast } from '../context/ToastContext';
+import { COMPETITION_GROUPS } from '../data/mockData';
+import {
+  Search, Shield, ShieldCheck, Building2, School,
+  ChevronDown, UserCog, Lock, CheckCircle2, AlertCircle, Filter,
+  Plus, Edit3, Trash2, Ban, UserCheck, X, Save, Eye, EyeOff, Key, RotateCcw, ClipboardCheck,
+  Layers, Globe
+} from 'lucide-react';
+import RoleIcon from '../components/RoleIcon';
+
+const ROLE_ORDER = [ROLES.SUPER_ADMIN, ROLES.DISTRICT_ADMIN, ROLES.NETWORK_ADMIN, ROLES.SCHOOL_ADMIN, ROLES.SCORER];
+
+const RoleBadge = ({ role }) => {
+  const meta = ROLE_META[role];
+  if (!meta) return null;
+  return (
+    <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs sm:text-sm font-bold ${meta.colorBg} ${meta.colorText} ${meta.colorBorder} border shadow-xs`}>
+      <RoleIcon role={role} className="w-3.5 h-3.5 shrink-0" />
+      <span>{meta.label}</span>
+    </span>
+  );
+};
+
+const StatusBadge = ({ status }) => {
+  if (status === 'active') {
+    return (
+      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs sm:text-sm font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+        <CheckCircle2 className="w-3.5 h-3.5" />
+        <span>ใช้งาน</span>
+      </span>
+    );
+  }
+  if (status === 'suspended') {
+    return (
+      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs sm:text-sm font-bold bg-slate-100 text-slate-700 border border-slate-300">
+        <Ban className="w-3.5 h-3.5" />
+        <span>ระงับชั่วคราว</span>
+      </span>
+    );
+  }
+  if (status === 'rejected') {
+    return (
+      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs sm:text-sm font-bold bg-red-50 text-red-700 border border-red-200">
+        <X className="w-3.5 h-3.5" />
+        <span>ปฏิเสธ</span>
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs sm:text-sm font-bold bg-amber-50 text-amber-700 border border-amber-200">
+      <AlertCircle className="w-3.5 h-3.5" />
+      <span>รออนุมัติ</span>
+    </span>
+  );
+};
+
+const UserManagement = ({ setCurrentPath }) => {
+  const {
+    user, can, allUsers,
+    approveUser, rejectUser,
+    createUser, updateUser, deleteUser
+  } = useAuth();
+  const { schools, networkGroups, enabledCompetitions } = useCompetition();
+  const { addToast } = useToast();
+
+  const [searchQuery, setSearchQuery] = useState('');
+  const [filterRole, setFilterRole] = useState('all');
+  const [filterStatus, setFilterStatus] = useState('all');
+  const [filterNetwork, setFilterNetwork] = useState('all');
+
+  // Add / Edit Modal State
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingUser, setEditingUser] = useState(null);
+  const [showPassword, setShowPassword] = useState(false);
+  const [schoolSearch, setSchoolSearch] = useState('');
+  const [formData, setFormData] = useState({
+    roles: [ROLES.NETWORK_ADMIN],
+    displayName: '',
+    loginId: '',
+    email: '',
+    password: '',
+    network: '',
+    schoolId: '',
+    schoolName: '',
+    assignedStage: 'network',
+    assignedGroups: [],
+    assignedCompetitions: [],
+    status: 'active',
+  });
+
+  const networks = useMemo(() => {
+    const fromUsers = allUsers.filter(u => u.network).map(u => u.network);
+    const combined = [...new Set([...(networkGroups || []), ...fromUsers])];
+    return combined.sort((a, b) => (parseInt(a, 10) || 999) - (parseInt(b, 10) || 999));
+  }, [allUsers, networkGroups]);
+
+  const filteredSchools = useMemo(() => {
+    const q = schoolSearch.trim().toLowerCase();
+    if (!q) return schools;
+    return schools.filter(
+      s =>
+        (s.name || '').toLowerCase().includes(q) ||
+        (s.id || '').toLowerCase().includes(q) ||
+        (s.code || '').toLowerCase().includes(q) ||
+        (s.network || '').toLowerCase().includes(q)
+    );
+  }, [schools, schoolSearch]);
+
+  const filtered = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return allUsers.filter(u => {
+      const matchSearch =
+        !q ||
+        (u.displayName || '').toLowerCase().includes(q) ||
+        (u.email || '').toLowerCase().includes(q) ||
+        (u.loginId || '').toLowerCase().includes(q) ||
+        (u.schoolName || '').toLowerCase().includes(q) ||
+        (u.schoolId || '').toLowerCase().includes(q) ||
+        (u.network || '').toLowerCase().includes(q);
+      const matchRole = filterRole === 'all' || getUserRoles(u).includes(filterRole);
+      const matchStatus = filterStatus === 'all' || u.status === filterStatus;
+      const matchNet = filterNetwork === 'all' || u.network === filterNetwork;
+      return matchSearch && matchRole && matchStatus && matchNet;
+    });
+  }, [allUsers, searchQuery, filterRole, filterStatus, filterNetwork]);
+
+  const openCreateModal = (defaultRole = ROLES.NETWORK_ADMIN) => {
+    setEditingUser(null);
+    setShowPassword(false);
+    setSchoolSearch('');
+    setFormData({
+      roles: [defaultRole],
+      displayName: '',
+      loginId: '',
+      email: '',
+      password: '',
+      network: networks[0] || '',
+      schoolId: '',
+      schoolName: '',
+      assignedStage: 'network',
+      assignedGroups: [],
+      assignedCompetitions: [],
+      status: 'active',
+    });
+    setIsModalOpen(true);
+  };
+
+  const openEditModal = (target) => {
+    setEditingUser(target);
+    setShowPassword(false);
+    setSchoolSearch('');
+    const targetRoles = getUserRoles(target);
+    setFormData({
+      roles: targetRoles.length > 0 ? targetRoles : [ROLES.SCHOOL_ADMIN],
+      displayName: target.displayName || '',
+      loginId: target.loginId || target.email || '',
+      email: target.email || '',
+      password: '',
+      network: target.network || '',
+      schoolId: target.schoolId || target.code || '',
+      schoolName: target.schoolName || '',
+      assignedStage: target.assignedStage || 'network',
+      assignedGroups: Array.isArray(target.assignedGroups) ? target.assignedGroups : [],
+      assignedCompetitions: Array.isArray(target.assignedCompetitions) ? target.assignedCompetitions : [],
+      status: target.status || 'active',
+    });
+    setIsModalOpen(true);
+  };
+
+  const toggleFormRole = (roleKey) => {
+    if (editingUser && editingUser.uid === user?.uid && roleKey === ROLES.SUPER_ADMIN) {
+      return;
+    }
+    setFormData(prev => {
+      const exists = prev.roles.includes(roleKey);
+      if (exists && prev.roles.length === 1) {
+        addToast('ต้องมีอย่างน้อย 1 บทบาท', 'warning');
+        return prev;
+      }
+      return {
+        ...prev,
+        roles: exists ? prev.roles.filter(r => r !== roleKey) : [...prev.roles, roleKey],
+      };
+    });
+  };
+
+  const handleSelectSchool = (selectedSchoolId) => {
+    const matched = schools.find(s => s.id === selectedSchoolId || s.code === selectedSchoolId);
+    if (!matched) {
+      setFormData(prev => ({ ...prev, schoolId: selectedSchoolId }));
+      return;
+    }
+    setFormData(prev => ({
+      ...prev,
+      schoolId: matched.id,
+      schoolName: matched.name,
+      network: matched.network || prev.network,
+      loginId: prev.loginId || matched.id,
+      email: prev.email || matched.adminEmail || `${matched.id}@silapa.go.th`,
+      displayName: prev.displayName || `แอดมิน ${matched.name}`,
+    }));
+  };
+
+  const handleSubmitModal = (e) => {
+    e.preventDefault();
+    const hasSchool = formData.roles.includes(ROLES.SCHOOL_ADMIN);
+    const hasNetwork = formData.roles.includes(ROLES.NETWORK_ADMIN);
+    const hasScorer = formData.roles.includes(ROLES.SCORER);
+    const needNet = hasSchool || hasNetwork || hasScorer;
+
+    if (editingUser) {
+      const payload = {
+        displayName: formData.displayName,
+        loginId: formData.loginId,
+        email: formData.email,
+        roles: formData.roles,
+        status: formData.status,
+        network: needNet ? formData.network : '',
+        schoolId: hasSchool ? formData.schoolId : '',
+        schoolName: hasSchool ? formData.schoolName : '',
+        assignedStage: hasScorer ? formData.assignedStage : '',
+        assignedGroups: hasScorer ? formData.assignedGroups : [],
+        assignedCompetitions: hasScorer ? formData.assignedCompetitions : [],
+      };
+      if (formData.password.trim()) {
+        payload.password = formData.password.trim();
+      }
+      const res = updateUser(editingUser.uid, payload);
+      if (!res.success) {
+        addToast(res.message || 'ไม่สามารถบันทึกการแก้ไขได้', 'error');
+        return;
+      }
+      addToast(`บันทึกข้อมูลบัญชี "${formData.displayName}" เรียบร้อยแล้ว`, 'success');
+      setIsModalOpen(false);
+    } else {
+      if (!formData.password.trim()) {
+        addToast('กรุณากำหนดรหัสผ่านสำหรับบัญชีใหม่', 'error');
+        return;
+      }
+      if ((hasNetwork || hasScorer) && !formData.network) {
+        addToast('กรุณาเลือกกลุ่มเครือข่าย', 'error');
+        return;
+      }
+      const res = createUser({
+        ...formData,
+        password: formData.password.trim(),
+      });
+      if (!res.success) {
+        addToast(res.message || 'ไม่สามารถสร้างบัญชีผู้ใช้ได้', 'error');
+        return;
+      }
+      addToast(`เพิ่มบัญชี "${formData.displayName}" สำเร็จ`, 'success');
+      setIsModalOpen(false);
+    }
+  };
+
+  const handleToggleSuspend = (target) => {
+    if (target.uid === user?.uid) return;
+    const nextStatus = target.status === 'active' ? 'suspended' : 'active';
+    const res = updateUser(target.uid, { status: nextStatus });
+    if (!res.success) {
+      addToast(res.message || 'ไม่สามารถเปลี่ยนสถานะได้', 'error');
+      return;
+    }
+    addToast(
+      nextStatus === 'active'
+        ? `เปิดใช้งานบัญชี "${target.displayName}" เรียบร้อย`
+        : `ระงับการใช้งานบัญชี "${target.displayName}" ชั่วคราวแล้ว`,
+      nextStatus === 'active' ? 'success' : 'info'
+    );
+  };
+
+  const handleDeleteUser = (target) => {
+    if (target.uid === user?.uid) return;
+    if (!window.confirm(`ยืนยันการลบบัญชี "${target.displayName}" (${ROLE_META[target.role]?.label}) ออกจากระบบอย่างถาวร?`)) {
+      return;
+    }
+    const res = deleteUser(target.uid);
+    if (!res.success) {
+      addToast(res.message || 'ไม่สามารถลบบัญชีได้', 'error');
+      return;
+    }
+    addToast(`ลบบัญชี "${target.displayName}" เรียบร้อยแล้ว`, 'info');
+  };
+
+  const handleApprove = (target) => {
+    approveUser(target.uid);
+    addToast(`อนุมัติบัญชี "${target.displayName}" เรียบร้อย`, 'success');
+  };
+
+  const handleReject = (target) => {
+    rejectUser(target.uid);
+    addToast(`ปฏิเสธบัญชี "${target.displayName}" แล้ว`, 'info');
+  };
+
+  // Guard: only Super Admin
+  if (!can('user_management')) {
+    return (
+      <div className="flex flex-col items-center justify-center py-20 gap-4">
+        <Lock className="w-12 h-12 text-slate-300" />
+        <h2 className="text-slate-600 font-bold font-prompt text-lg">ไม่มีสิทธิ์เข้าถึงหน้านี้</h2>
+        <p className="text-slate-400 text-xs">เฉพาะแอดมินสูงสุด (Super Admin) เท่านั้น</p>
+        <button onClick={() => setCurrentPath('/')} className="px-5 py-2 rounded-full bg-blue-600 text-white text-xs font-bold cursor-pointer">
+          กลับหน้าแรก
+        </button>
+      </div>
+    );
+  }
+
+  const isEditingSelf = editingUser && editingUser.uid === user?.uid;
+
+  return (
+    <div className="space-y-6 py-2">
+
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-4 border-b border-slate-200">
+        <div className="flex items-center gap-3.5">
+          <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-amber-500 via-orange-500 to-yellow-500 text-white shadow-md shadow-amber-500/25 flex items-center justify-center shrink-0">
+            <UserCog className="w-7 h-7" />
+          </div>
+          <div>
+            <div className="flex items-center gap-2 text-amber-600 text-sm font-bold uppercase tracking-wider mb-0.5">
+              <span>Super Admin • Access Control</span>
+            </div>
+            <h1 className="text-2xl sm:text-3xl font-extrabold font-prompt text-slate-800">
+              จัดการผู้ใช้งาน &amp; แอดมินทุกสิทธิ์
+            </h1>
+            <p className="text-sm sm:text-base text-slate-600 font-sarabun mt-0.5">
+              เพิ่ม แก้ไข เปลี่ยนระดับสิทธิ์ รีเซ็ตรหัสผ่าน ระงับ และลบบัญชีแอดมินทั้ง 4 ระดับ (ซิงค์ Firestore)
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
+          <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-xs sm:text-sm font-bold">
+            <ShieldCheck className="w-4 h-4 text-amber-600 shrink-0" />
+            <span>Super Admin Only</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => openCreateModal(ROLES.NETWORK_ADMIN)}
+            className="px-4.5 py-2.5 rounded-full bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs sm:text-sm shadow-md flex items-center gap-1.5 cursor-pointer transition-all"
+          >
+            <Plus className="w-4 h-4" />
+            <span>เพิ่มผู้ใช้งาน / แอดมินใหม่</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Role Summary Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3.5">
+        {ROLE_ORDER.map(role => {
+          const meta = ROLE_META[role];
+          const count = allUsers.filter(u => getUserRoles(u).includes(role)).length;
+          return (
+            <button
+              key={role}
+              type="button"
+              onClick={() => setFilterRole(filterRole === role ? 'all' : role)}
+              className={`glass-panel p-4 sm:p-5 rounded-3xl bg-white/95 flex items-center gap-3.5 cursor-pointer hover:shadow-md hover:-translate-y-0.5 transition-all text-left
+                ${filterRole === role ? `${meta.colorBg} ${meta.colorBorder} border-2` : 'border border-slate-200/90'}`}
+            >
+              <div className={`w-11 h-11 rounded-full flex items-center justify-center shrink-0 ${meta.colorBg} ${meta.colorBorder} border shadow-xs`}>
+                <RoleIcon role={role} className={`w-5 h-5 ${meta.colorText}`} />
+              </div>
+              <div>
+                <p className={`text-2xl font-extrabold font-prompt ${meta.colorText}`}>{count}</p>
+                <p className="text-xs sm:text-sm text-slate-600 font-semibold leading-tight">{meta.label}</p>
+              </div>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Filters + Search Toolbar */}
+      <div className="glass-panel p-4 rounded-2xl border border-slate-200/80 space-y-2.5">
+        <div className="flex flex-col md:flex-row items-stretch md:items-center gap-2.5">
+          <div className="relative flex-1">
+            <Search className="w-4.5 h-4.5 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              placeholder="ค้นหาชื่อ, ชื่อผู้ใช้ (loginId), อีเมล, โรงเรียน, เครือข่าย..."
+              value={searchQuery}
+              onChange={e => setSearchQuery(e.target.value)}
+              className="w-full pl-10 pr-4 py-2 rounded-xl bg-white border border-slate-200 text-sm text-slate-800 focus:outline-none focus:border-blue-500 font-sarabun"
+            />
+          </div>
+
+          {/* Status filter */}
+          <div className="relative md:w-48">
+            <Filter className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <select
+              value={filterStatus}
+              onChange={e => setFilterStatus(e.target.value)}
+              className="w-full pl-9 pr-8 py-2 rounded-xl bg-white border border-slate-200 text-xs sm:text-sm text-slate-700 focus:outline-none focus:border-blue-500 appearance-none cursor-pointer font-sarabun"
+            >
+              <option value="all">ทุกสถานะบัญชี</option>
+              <option value="active">ใช้งาน (Active)</option>
+              <option value="pending">รออนุมัติ (Pending)</option>
+              <option value="suspended">ระงับชั่วคราว (Suspended)</option>
+              <option value="rejected">ถูกปฏิเสธ (Rejected)</option>
+            </select>
+            <ChevronDown className="w-4 h-4 absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+          </div>
+
+          {/* Network filter */}
+          <div className="relative md:w-56">
+            <Building2 className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <select
+              value={filterNetwork}
+              onChange={e => setFilterNetwork(e.target.value)}
+              className="w-full pl-9 pr-8 py-2 rounded-xl bg-white border border-slate-200 text-xs sm:text-sm text-slate-700 focus:outline-none focus:border-blue-500 appearance-none cursor-pointer font-sarabun"
+            >
+              <option value="all">ทุกกลุ่มเครือข่าย</option>
+              {networks.map(n => <option key={n} value={n}>{n}</option>)}
+            </select>
+            <ChevronDown className="w-4 h-4 absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+          </div>
+
+          {(searchQuery || filterRole !== 'all' || filterStatus !== 'all' || filterNetwork !== 'all') && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearchQuery('');
+                setFilterRole('all');
+                setFilterStatus('all');
+                setFilterNetwork('all');
+              }}
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold font-prompt cursor-pointer shrink-0"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>ล้างตัวกรอง</span>
+            </button>
+          )}
+        </div>
+        <div className="text-[11px] text-slate-500 font-sarabun px-1">
+          แสดงผล <strong className="text-slate-800">{filtered.length}</strong> จาก {allUsers.length} บัญชี
+        </div>
+      </div>
+
+      {/* Users Table */}
+      <div className="glass-panel rounded-3xl overflow-hidden border border-slate-200 shadow-xs">
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm sm:text-base">
+            <thead>
+              <tr className="border-b border-slate-200 bg-blue-50/80 text-xs sm:text-sm">
+                <th className="text-left px-5 py-3.5 text-slate-700 font-bold uppercase tracking-wider">ชื่อ-นามสกุล / บัญชีผู้ใช้</th>
+                <th className="text-left px-5 py-3.5 text-slate-700 font-bold uppercase tracking-wider">บทบาท (Role)</th>
+                <th className="text-left px-5 py-3.5 text-slate-700 font-bold uppercase tracking-wider hidden md:table-cell">สังกัด / เครือข่าย</th>
+                <th className="text-left px-5 py-3.5 text-slate-700 font-bold uppercase tracking-wider">สถานะ</th>
+                <th className="text-left px-5 py-3.5 text-slate-700 font-bold uppercase tracking-wider">จัดการ</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 font-sarabun">
+              {filtered.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="py-12 text-center text-slate-400 font-sarabun text-sm sm:text-base">
+                    ไม่พบผู้ใช้งานที่ตรงตามเงื่อนไข
+                  </td>
+                </tr>
+              ) : filtered.map(u => {
+                const isSelf = u.uid === user?.uid;
+                return (
+                  <tr key={u.uid} className="hover:bg-slate-50/60 transition-colors">
+                    {/* Name + LoginId + Email */}
+                    <td className="px-5 py-4">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <p className="font-bold text-slate-900 font-prompt text-base">{u.displayName}</p>
+                        {isSelf && (
+                          <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-bold font-prompt">
+                            บัญชีของคุณ
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2 flex-wrap mt-0.5">
+                        {u.loginId && (
+                          <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-mono text-xs border border-slate-200">
+                            ID: {u.loginId}
+                          </span>
+                        )}
+                        <span className="text-slate-500 text-xs sm:text-sm">{u.email}</span>
+                      </div>
+                    </td>
+
+                    {/* Role */}
+                    <td className="px-5 py-4">
+                      <div className="flex flex-wrap gap-1">
+                        {getUserRoles(u).map(r => (
+                          <RoleBadge key={r} role={r} />
+                        ))}
+                      </div>
+                    </td>
+
+                    {/* Affiliation */}
+                    <td className="px-5 py-4 hidden md:table-cell">
+                      {(() => {
+                        const hasGroups = Array.isArray(u.assignedGroups) && u.assignedGroups.length > 0;
+                        return (
+                          <div className="flex flex-col items-start gap-1 text-sm">
+                            {u.schoolName && (
+                              <p className="inline-flex items-center gap-1.5 text-slate-800 font-medium">
+                                <School className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                                <span>{u.schoolName}</span>
+                              </p>
+                            )}
+                            {u.network && (
+                              <p className="inline-flex items-center gap-1.5 text-slate-600">
+                                <Building2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                                <span>{u.network}</span>
+                              </p>
+                            )}
+                            {hasGroups && (
+                              <p className="inline-flex items-center gap-1.5 text-blue-700 font-medium">
+                                <Layers className="w-3.5 h-3.5 text-purple-600 shrink-0" />
+                                <span>{u.assignedGroups.join(', ')}</span>
+                              </p>
+                            )}
+                            {!u.schoolName && !u.network && !hasGroups && (
+                              <p className="inline-flex items-center gap-1.5 text-slate-400 italic">
+                                <Globe className="w-3.5 h-3.5 shrink-0" />
+                                <span>ทั้งเขตพื้นที่ฯ</span>
+                              </p>
+                            )}
+                          </div>
+                        );
+                      })()}
+                    </td>
+
+                    {/* Status */}
+                    <td className="px-5 py-4">
+                      <StatusBadge status={u.status} />
+                    </td>
+
+                    {/* Actions */}
+                    <td className="px-5 py-4">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {u.status === 'pending' && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handleApprove(u)}
+                              className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-bold text-xs hover:bg-emerald-700 cursor-pointer transition-colors shadow-xs"
+                            >
+                              อนุมัติ
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleReject(u)}
+                              className="px-3 py-1.5 rounded-lg bg-red-50 text-red-600 font-bold text-xs hover:bg-red-100 border border-red-200 cursor-pointer transition-colors"
+                            >
+                              ปฏิเสธ
+                            </button>
+                          </>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(u)}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 font-bold text-xs hover:bg-blue-100 cursor-pointer transition-colors"
+                          title="แก้ไขข้อมูล / เปลี่ยนสิทธิ์ / รีเซ็ตรหัสผ่าน"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                          <span>แก้ไข / สิทธิ์</span>
+                        </button>
+
+                        {u.status !== 'pending' && (
+                          <button
+                            type="button"
+                            onClick={() => handleToggleSuspend(u)}
+                            disabled={isSelf}
+                            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-bold cursor-pointer transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+                              u.status === 'active'
+                                ? 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-amber-50 hover:text-amber-700 hover:border-amber-200'
+                                : 'bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100'
+                            }`}
+                            title={u.status === 'active' ? 'ระงับบัญชีชั่วคราว' : 'เปิดใช้งานบัญชีอีกครั้ง'}
+                          >
+                            {u.status === 'active' ? (
+                              <>
+                                <Ban className="w-3.5 h-3.5" />
+                                <span>ระงับ</span>
+                              </>
+                            ) : (
+                              <>
+                                <UserCheck className="w-3.5 h-3.5" />
+                                <span>เปิดใช้</span>
+                              </>
+                            )}
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteUser(u)}
+                          disabled={isSelf}
+                          className="p-1.5 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 border border-red-200 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                          title="ลบบัญชี"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Role Description Legend */}
+      <div className="glass-panel p-5 rounded-2xl space-y-3.5">
+        <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2 font-prompt">
+          <Shield className="w-5 h-5 text-slate-500" />
+          <span>คำอธิบายสิทธิ์แต่ละระดับ</span>
+        </h3>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
+          {ROLE_ORDER.map(role => {
+            const meta = ROLE_META[role];
+            return (
+              <div key={role} className={`p-3.5 rounded-2xl border ${meta.colorBg} ${meta.colorBorder}`}>
+                <p className={`font-bold text-sm ${meta.colorText} flex items-center gap-1.5`}>
+                  <RoleIcon role={role} className="w-4 h-4 shrink-0" />
+                  <span>ระดับ {meta.tier}: {meta.label}</span>
+                </p>
+                <p className="text-xs sm:text-sm text-slate-600 mt-1 font-sarabun leading-relaxed">{meta.description}</p>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Add / Edit User Modal */}
+      {isModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white p-6 sm:p-7 rounded-3xl border border-slate-200 max-w-lg w-full space-y-5 shadow-2xl my-auto">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center">
+                  {editingUser ? <Edit3 className="w-5 h-5" /> : <Plus className="w-5 h-5" />}
+                </div>
+                <div>
+                  <h3 className="text-lg font-bold text-slate-900 font-prompt">
+                    {editingUser ? 'แก้ไขข้อมูล & สิทธิ์ผู้ใช้งาน' : 'เพิ่มผู้ใช้งาน / แอดมินใหม่'}
+                  </h3>
+                  <p className="text-xs text-slate-500 font-sarabun">
+                    {editingUser ? `แก้ไขบัญชี ${editingUser.displayName}` : 'สร้างบัญชีแอดมินทุกระดับ (บันทึกลง Firestore)'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsModalOpen(false)}
+                className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-500 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmitModal} autoComplete="off" className="space-y-4 text-sm font-sarabun max-h-[75vh] overflow-y-auto pr-1">
+              {/* Multi-Role Selector & Status */}
+              <div className="space-y-3">
+                <div>
+                  <label className="text-slate-800 block mb-1.5 font-bold text-xs sm:text-sm">
+                    บทบาทที่ถือในระบบ (เลือกได้หลายบทบาทพร้อมกัน) *
+                  </label>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {ROLE_ORDER.map(r => {
+                      const meta = ROLE_META[r];
+                      const checked = formData.roles.includes(r);
+                      const disabledSelf = isEditingSelf && r === ROLES.SUPER_ADMIN;
+                      return (
+                        <label
+                          key={r}
+                          className={`p-2.5 rounded-xl border flex items-center gap-2 cursor-pointer transition-all ${
+                            checked
+                              ? `${meta.colorBg} ${meta.colorBorder} ring-2 ring-blue-100`
+                              : 'bg-slate-50/70 border-slate-200 hover:bg-slate-50'
+                          } ${disabledSelf ? 'opacity-60 cursor-not-allowed' : ''}`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            disabled={disabledSelf}
+                            onChange={() => toggleFormRole(r)}
+                            className="w-4 h-4 rounded text-blue-600"
+                          />
+                          <span className="inline-flex items-center gap-1.5 text-xs font-bold font-prompt text-slate-800">
+                            <RoleIcon role={r} className={`w-3.5 h-3.5 shrink-0 ${meta.colorText}`} />
+                            <span>{meta.label}</span>
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="text-slate-800 block mb-1.5 font-bold text-xs sm:text-sm">สถานะบัญชี *</label>
+                  <select
+                    value={formData.status}
+                    disabled={isEditingSelf}
+                    onChange={e => setFormData(prev => ({ ...prev, status: e.target.value }))}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-800 text-sm focus:outline-none focus:border-blue-500 disabled:opacity-60 cursor-pointer"
+                  >
+                    <option value="active">✅ ใช้งานปกติ (Active)</option>
+                    <option value="pending">⏳ รออนุมัติ (Pending)</option>
+                    <option value="suspended">⛔ ระงับชั่วคราว (Suspended)</option>
+                    <option value="rejected">❌ ปฏิเสธ (Rejected)</option>
+                  </select>
+                </div>
+              </div>
+
+              {isEditingSelf && (
+                <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
+                  หมายเหตุ: เพื่อป้องกันการล็อกตัวเองออกจากระบบ คุณไม่สามารถลดสิทธิ์หรือระงับบัญชีแอดมินสูงสุดที่กำลังใช้งานอยู่ได้
+                </p>
+              )}
+
+              {/* Display Name */}
+              <div>
+                <label className="text-slate-800 block mb-1.5 font-bold text-xs sm:text-sm">ชื่อ-นามสกุล / ชื่อแสดงผล *</label>
+                <input
+                  type="text"
+                  name="silapa_user_display_name"
+                  autoComplete="off"
+                  value={formData.displayName}
+                  onChange={e => setFormData(prev => ({ ...prev, displayName: e.target.value }))}
+                  placeholder="เช่น ศน.สมศักดิ์ รักเรียน หรือ แอดมินโรงเรียน..."
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-800 text-sm focus:outline-none focus:border-blue-500"
+                  required
+                />
+              </div>
+
+              {/* Login ID + Email */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label className="text-slate-800 block mb-1.5 font-bold text-xs sm:text-sm">ชื่อผู้ใช้ (Login ID) *</label>
+                  <input
+                    type="text"
+                    name="silapa_user_login_id"
+                    autoComplete="off"
+                    value={formData.loginId}
+                    onChange={e => setFormData(prev => ({ ...prev, loginId: e.target.value }))}
+                    placeholder="เช่น net2 หรือ 1035430001"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-800 text-sm font-mono focus:outline-none focus:border-blue-500"
+                    required
+                  />
+                  {(() => {
+                    const normId = formData.loginId.trim().toLowerCase();
+                    const loginIdConflict = normId
+                      ? allUsers.find(
+                          u => u.uid !== editingUser?.uid && u.loginId && u.loginId.trim().toLowerCase() === normId
+                        )
+                      : null;
+                    if (!loginIdConflict) return null;
+                    return (
+                      <p className="flex items-center gap-1 text-[11px] font-semibold text-rose-600 mt-1">
+                        <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                        <span>ชื่อผู้ใช้ "{formData.loginId.trim()}" ถูกใช้งานแล้ว ({loginIdConflict.displayName || loginIdConflict.uid}) กรุณาเปลี่ยนชื่อผู้ใช้ใหม่</span>
+                      </p>
+                    );
+                  })()}
+                </div>
+                <div>
+                  <label className="text-slate-800 block mb-1.5 font-bold text-xs sm:text-sm">อีเมล *</label>
+                  <input
+                    type="email"
+                    name="silapa_user_email"
+                    autoComplete="off"
+                    value={formData.email}
+                    onChange={e => setFormData(prev => ({ ...prev, email: e.target.value }))}
+                    placeholder="user@silapa.go.th"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-800 text-sm font-mono focus:outline-none focus:border-blue-500"
+                    required
+                  />
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    หากกรอก @gmail.com ระบบจะผูกสิทธิ์เข้าสู่ระบบด้วย Google ให้อัตโนมัติ
+                  </p>
+                </div>
+              </div>
+
+              {/* Password */}
+              <div>
+                <label className="text-slate-800 mb-1.5 font-bold text-xs sm:text-sm flex items-center gap-1.5">
+                  <Key className="w-3.5 h-3.5 text-slate-500" />
+                  <span>
+                    {editingUser ? 'รหัสผ่านใหม่ (เว้นว่างหากไม่เปลี่ยนรหัสผ่าน)' : 'รหัสผ่าน *'}
+                  </span>
+                </label>
+                <div className="relative">
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    name="silapa_user_new_password"
+                    autoComplete="new-password"
+                    value={formData.password}
+                    onChange={e => setFormData(prev => ({ ...prev, password: e.target.value }))}
+                    placeholder={editingUser ? '•••••••• (กรอกเฉพาะเมื่อต้องการรีเซ็ต)' : 'กำหนดรหัสผ่านอย่างน้อย 4 ตัวอักษร'}
+                    className="w-full pl-3.5 pr-10 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-800 text-sm font-mono focus:outline-none focus:border-blue-500"
+                    required={!editingUser}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword(p => !p)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                    tabIndex={-1}
+                  >
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              {/* Conditional Affiliation */}
+              {(formData.roles.includes(ROLES.NETWORK_ADMIN) || formData.roles.includes(ROLES.SCORER)) && (
+                <div className="p-3.5 rounded-2xl bg-emerald-50/70 border border-emerald-200 space-y-2">
+                  <label className="text-emerald-900 font-bold text-xs sm:text-sm flex items-center gap-1.5">
+                    <Building2 className="w-4 h-4 text-emerald-600" />
+                    <span>เลือกกลุ่มเครือข่ายที่รับผิดชอบ *</span>
+                  </label>
+                  <select
+                    value={formData.network}
+                    onChange={e => setFormData(prev => ({ ...prev, network: e.target.value }))}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-emerald-200 text-slate-800 text-sm focus:outline-none focus:border-emerald-500 cursor-pointer"
+                    required={formData.roles.includes(ROLES.NETWORK_ADMIN) || formData.roles.includes(ROLES.SCORER)}
+                  >
+                    <option value="">-- เลือกกลุ่มเครือข่าย --</option>
+                    {networks.map(n => <option key={n} value={n}>{n}</option>)}
+                  </select>
+                </div>
+              )}
+
+              {formData.roles.includes(ROLES.SCORER) && (
+                <div className="p-3.5 rounded-2xl bg-purple-50/70 border border-purple-200 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-purple-900 font-bold text-xs sm:text-sm flex items-center gap-1.5">
+                      <ClipboardCheck className="w-4 h-4 text-purple-600" />
+                      <span>มอบหมายหมวดกิจกรรมสำหรับกรอกคะแนน</span>
+                    </label>
+                    <select
+                      value={formData.assignedStage}
+                      onChange={e => setFormData(prev => ({ ...prev, assignedStage: e.target.value }))}
+                      className="px-2.5 py-1 rounded-lg bg-white border border-purple-200 text-xs font-bold text-purple-800"
+                    >
+                      <option value="network">ระดับเครือข่าย</option>
+                      <option value="district">ระดับเขตพื้นที่</option>
+                      <option value="both">ทั้งสองระดับ</option>
+                    </select>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {COMPETITION_GROUPS.map(g => {
+                      const active = formData.assignedGroups.includes(g);
+                      return (
+                        <button
+                          key={g}
+                          type="button"
+                          onClick={() =>
+                            setFormData(prev => ({
+                              ...prev,
+                              assignedGroups: active
+                                ? prev.assignedGroups.filter(x => x !== g)
+                                : [...prev.assignedGroups, g],
+                            }))
+                          }
+                          className={`px-2.5 py-1 rounded-full text-[11px] font-bold border cursor-pointer ${
+                            active
+                              ? 'bg-purple-600 text-white border-purple-600'
+                              : 'bg-white text-slate-600 border-slate-200'
+                          }`}
+                        >
+                          {active ? '✓ ' : ''}{g}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="text-[11px] text-purple-700">
+                    หรือจัดการมอบหมายรายกิจกรรมเฉพาะได้ที่เมนู &quot;ศูนย์เครือข่าย → ผู้ใช้ &amp; เจ้าหน้าที่คะแนน&quot; ({enabledCompetitions?.length || 0} รายการ)
+                  </p>
+                </div>
+              )}
+
+              {formData.roles.includes(ROLES.SCHOOL_ADMIN) && (
+                <div className="p-3.5 rounded-2xl bg-blue-50/70 border border-blue-200 space-y-3">
+                  <label className="text-blue-900 font-bold text-xs sm:text-sm flex items-center gap-1.5">
+                    <School className="w-4 h-4 text-blue-600" />
+                    <span>เลือกโรงเรียนในสังกัด (หรือกรอกเอง)</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={schoolSearch}
+                    onChange={e => setSchoolSearch(e.target.value)}
+                    placeholder="พิมพ์ค้นหาชื่อโรงเรียน / รหัสโรงเรียน..."
+                    className="w-full px-3 py-2 rounded-xl bg-white border border-blue-200 text-xs sm:text-sm focus:outline-none focus:border-blue-500"
+                  />
+                  <select
+                    value={formData.schoolId}
+                    onChange={e => handleSelectSchool(e.target.value)}
+                    className="w-full px-3 py-2.5 rounded-xl bg-white border border-blue-200 text-slate-800 text-sm focus:outline-none focus:border-blue-500 cursor-pointer"
+                  >
+                    <option value="">-- เลือกโรงเรียน ({filteredSchools.length} แห่ง) --</option>
+                    {filteredSchools.map(s => (
+                      <option key={s.id} value={s.id}>
+                        [{s.id}] {s.name} ({s.network})
+                      </option>
+                    ))}
+                  </select>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <input
+                      type="text"
+                      value={formData.schoolName}
+                      onChange={e => setFormData(prev => ({ ...prev, schoolName: e.target.value }))}
+                      placeholder="ชื่อโรงเรียน"
+                      className="w-full px-3 py-2 rounded-xl bg-white border border-blue-200 text-xs sm:text-sm focus:outline-none focus:border-blue-500"
+                    />
+                    <select
+                      value={formData.network}
+                      onChange={e => setFormData(prev => ({ ...prev, network: e.target.value }))}
+                      className="w-full px-3 py-2 rounded-xl bg-white border border-blue-200 text-xs sm:text-sm focus:outline-none focus:border-blue-500 cursor-pointer"
+                    >
+                      <option value="">-- เครือข่ายสังกัด --</option>
+                      {networks.map(n => <option key={n} value={n}>{n}</option>)}
+                    </select>
+                  </div>
+                </div>
+              )}
+
+              {(formData.roles.includes(ROLES.DISTRICT_ADMIN) || formData.roles.includes(ROLES.SUPER_ADMIN)) && (
+                <div className="p-3 rounded-2xl bg-sky-50 border border-sky-200 text-xs sm:text-sm text-sky-800 flex items-center gap-2 font-medium">
+                  <ShieldCheck className="w-4 h-4 text-sky-600 shrink-0" />
+                  <span>สิทธิ์ครอบคลุมทั้งเขตพื้นที่การศึกษา (สพป.ยโสธร เขต ๑)</span>
+                </div>
+              )}
+
+              <div className="pt-3 flex justify-end gap-2.5 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setIsModalOpen(false)}
+                  className="px-5 py-2.5 rounded-xl bg-slate-100 text-slate-700 hover:bg-slate-200 font-semibold text-sm cursor-pointer transition-colors"
+                >
+                  ยกเลิก
+                </button>
+                <button
+                  type="submit"
+                  className="px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm shadow-md flex items-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <Save className="w-4 h-4" />
+                  <span>{editingUser ? 'บันทึกการแก้ไข' : 'สร้างบัญชีผู้ใช้'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+    </div>
+  );
+};
+
+export default UserManagement;

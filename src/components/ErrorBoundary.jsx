@@ -1,0 +1,86 @@
+import React from 'react';
+import { AlertTriangle, Home, RotateCcw } from 'lucide-react';
+
+class ErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false, error: null };
+  }
+
+  static getDerivedStateFromError(error) {
+    return { hasError: true, error };
+  }
+
+  componentDidCatch(error, errorInfo) {
+    console.error('ErrorBoundary caught render error:', error, errorInfo);
+  }
+
+  componentDidUpdate(prevProps) {
+    if (this.state.hasError && prevProps.resetKey !== this.props.resetKey) {
+      this.setState({ hasError: false, error: null });
+    }
+  }
+
+  handleGoHome = () => {
+    this.setState({ hasError: false, error: null });
+    if (this.props.onGoHome) {
+      this.props.onGoHome();
+    }
+  };
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="max-w-xl mx-auto my-12 px-4 font-trirong">
+          <div className="rounded-[2rem] bg-white/95 backdrop-blur-xl border-2 border-white shadow-xl p-6 sm:p-8 text-center space-y-4">
+            <div className="w-14 h-14 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center mx-auto shadow-xs">
+              <AlertTriangle className="w-7 h-7" />
+            </div>
+            <div className="space-y-1.5">
+              <h2 className="text-xl font-extrabold font-prompt text-slate-900">
+                เกิดข้อผิดพลาดในการแสดงผลหน้านี้
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-600 font-sarabun leading-relaxed">
+                ระบบตรวจพบข้อผิดพลาดชั่วคราว คุณสามารถกลับไปยังหน้าหลักหรือโหลดหน้าใหม่อีกครั้งได้ทันที
+              </p>
+            </div>
+
+            {this.state.error?.message && (
+              <details className="text-left rounded-2xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-xs text-slate-600">
+                <summary className="font-bold font-prompt cursor-pointer text-slate-700">
+                  รายละเอียดทางเทคนิค
+                </summary>
+                <p className="mt-1.5 font-mono text-[11px] text-rose-700 break-words">
+                  {this.state.error.message}
+                </p>
+              </details>
+            )}
+
+            <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={this.handleGoHome}
+                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-bold font-prompt shadow-md cursor-pointer transition-colors"
+              >
+                <Home className="w-4 h-4" />
+                <span>กลับหน้าหลัก</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-xs sm:text-sm font-bold font-prompt cursor-pointer transition-colors"
+              >
+                <RotateCcw className="w-4 h-4" />
+                <span>โหลดหน้าใหม่</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    return this.props.children;
+  }
+}
+
+export default ErrorBoundary;
