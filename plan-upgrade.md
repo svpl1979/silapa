@@ -22,7 +22,7 @@
 | **7** | 🟠 กลาง | อัปเดตผลคะแนนและสถานะแบบเรียลไทม์ (`onSnapshot` เฉพาะรายการที่เปิด) | `[x]` แก้ไขแล้ว | เพิ่ม `subscribeScoringWorkflows` + `subscribeCompetitionResults` ใน `firestore.js`, `CompetitionContext.jsx`, `MyScoringTasks.jsx` |
 | **8** | 🟠 กลาง | ย้ายรูปภาพ Base64 ไป Firebase Storage | `[-]` ข้ามไว้ก่อน | รอผู้ใช้เปิดใช้งาน Firebase Storage |
 | **9** | 🟡 ต่ำ | แยก Code-Splitting (`React.lazy` + Dynamic Import PDF/Canvas) ลดขนาด Bundle | `[x]` แก้ไขแล้ว | ลดขนาด initial bundle จาก `4,062 kB` เหลือ `1,608 kB` (gzip `365 kB`, ลดลง ~60%) และแยก `html2pdf` (`1,032 kB`) + `html2canvas-pro` (`249 kB`) โหลดเฉพาะตอนส่งออก |
-| **10** | 🟡 ต่ำ | เพิ่ม Automated Unit Tests (Vitest) สำหรับเกณฑ์คะแนน/อันดับ/ล็อกสถานะ | `[x]` แก้ไขแล้ว | ติดตั้ง Vitest + สร้าง `src/__tests__/coreLogic.test.js` (`15/15` ผ่านครบ) |
+| **10** | 🟡 ต่ำ | เพิ่ม Automated Unit Tests (Vitest) สำหรับเกณฑ์คะแนน/อันดับ/ล็อกสถานะ | `[x]` แก้ไขแล้ว | ติดตั้ง Vitest + สร้าง `src/__tests__/coreLogic.test.js` (`17/17` ผ่านครบ) |
 
 ---
 
@@ -74,4 +74,26 @@
 
 - [x] **ข้อ 10: เพิ่ม Unit Tests (Vitest)**
   - ติดตั้ง `vitest` และเพิ่มสคริปต์ `"test": "vitest run"` ใน `package.json`
-  - สร้างชุดทดสอบอัตโนมัติใน `src/__tests__/coreLogic.test.js` ครอบคลุม `computeAwardLevel`, `normalizeMedalLevel`, `getOfficialRankLabel`, `getOfficialFullAwardText`, `resolveCertPlaceholders`, `formatCertNumber`, `buildCompetitionCertRecipients`, `evaluateTimeWindow`, `getNetworkScheduleStatus` และ `getEffectiveServiceFlag` — ทดสอบผ่านครบ `12/12` เคส
+  - สร้างชุดทดสอบอัตโนมัติใน `src/__tests__/coreLogic.test.js` ครอบคลุม `computeAwardLevel`, `normalizeMedalLevel`, `getOfficialRankLabel`, `getOfficialFullAwardText`, `resolveCertPlaceholders`, `formatCertNumber`, `buildCompetitionCertRecipients`, `evaluateTimeWindow`, `getNetworkScheduleStatus`, `getEffectiveServiceFlag`, `canUserEditNetworkData`, `isGmailAddress` และ `canAccess` — ทดสอบผ่านครบ `17/17` เคส
+
+---
+
+### ชุดที่ 4: ยกระดับความปลอดภัยรอบตรวจสอบ 2 ธันวาคม 2569 — ✅ ดำเนินการเสร็จสิ้น
+
+- [x] **ปิดช่องโหว่ปลอม `authProfiles` / ยกระดับสิทธิ์ตัวเอง (`firestore.rules`)** — ลบ `canSelfSyncSchoolLogin` แบบเปิดสาธารณะ, ตรวจ `role`/`roles`/`tier`/`network`/`schoolId`/`schoolName`/`allowNetworkOverride`/`overrideNetworks`/`assigned*` ให้ตรงกับ `users` และตรวจ `email_verified`
+- [x] **ล็อกสิทธิ์ `users` ระดับฐานข้อมูล + จำกัดสิทธิ์อ่านตามบทบาท** — แอดมินเขต/สูงสุดอ่านได้ทั้งหมด, แอดมินเครือข่ายอ่านได้เฉพาะเครือข่ายตนเอง, โรงเรียน/เจ้าหน้าที่คะแนนอ่านได้เฉพาะบัญชีตัวเอง, ล็อก `canSelfUpdateUserDoc` ห้ามแก้สิทธิ์/ห้ามโรงเรียนผูก Gmail เอง, เลิกบันทึก `passwordHash` ลง Firestore และซิงค์ session กับ Firebase Auth ทุกครั้งที่โหลดหน้า
+- [x] **ล็อก `settings/config` และแยก `changeRequests/{reqId}` รายเอกสาร** — แอดมินเครือข่ายแก้ใน `settings/config` ได้เฉพาะ `networkSchedules.<เครือข่ายตนเอง>` ห้ามแตะ `systemLocks`; คำร้องย้ายไปเก็บรายเอกสารแยกเจ้าของสิทธิ์ชัดเจน
+- [x] **จำกัดสิทธิ์เจ้าหน้าที่กรอกคะแนน (`scorer`) ใน `firestore.rules`** — เขียน `results`/`networkResults` ได้เฉพาะระดับ, เครือข่าย และหมวด/รายการที่ได้รับมอบหมายเท่านั้น
+- [x] **นโยบายสมัครแอดมินโรงเรียน + แจ้งผูก Gmail + รออนุมัติ** — ปิดการล็อกอินด้วยรหัสโรงเรียน 10 หลักแบบเปิดสาธารณะ; โรงเรียนต้องกรอกรหัสโรงเรียน 10 หลัก + แจ้ง Gmail ที่ต้องการผูก + ตั้งรหัสผ่านใหม่ (ห้ามซ้ำรหัสโรงเรียน) แล้วให้ **แอดมินเครือข่าย / แอดมินเขตพื้นที่ / แอดมินสูงสุด** อนุมัติ แก้ไข ลบ และผูก Gmail ให้ได้ครบทั้ง 3 ระดับ
+
+---
+
+## รายการที่ยังไม่ได้ทำ / รอดำเนินการ (Backlog)
+
+| ลำดับ | ระดับ | หัวข้อ | สถานะ | รายละเอียด / เงื่อนไขที่รอ |
+| :---: | :---: | :--- | :---: | :--- |
+| **1** | 🟠 กลาง | ย้ายรูปถ่ายผู้เข้าแข่งขันและพื้นหลังเกียรติบัตรจาก Base64 ไป Firebase Storage (เดิมข้อ 8) | `[ ]` รอดำเนินการ | เตรียม `src/firebase/storageService.js`, `storage.rules`, `cors.json` ไว้แล้ว — รอเปิดใช้งาน Firebase Storage (แผน Blaze) และตั้ง `VITE_ENABLE_FIREBASE_STORAGE=true` ใน `.env` เพื่อเลี่ยงข้อจำกัดขนาดเอกสาร Firestore 1 MB และเพิ่มความเร็วโหลดหน้า |
+| **2** | 🟡 กลาง | เพิ่ม Automated Test Suite สำหรับ `firestore.rules` ด้วย Firebase Emulator | `[ ]` รอดำเนินการ | ปัจจุบันทดสอบกฎด้วยการยิง probe ตรวจบนกฎจริง (ผ่าน 17/17 เคส) — รอติดตั้ง Java Runtime บนเครื่องและเพิ่ม `@firebase/rules-unit-testing` เพื่อให้รันอัตโนมัติใน `npm test` ทุกครั้งก่อน deploy |
+| **3** | 🟡 ต่ำ | จำกัดสิทธิ์การอัปเดตสถิติการดาวน์โหลดใน `issuedCertificates` | `[ ]` รอดำเนินการ | ปัจจุบัน `firestore.rules` อนุญาตให้ผู้เยี่ยมชมที่ไม่ได้ล็อกอินอัปเดตฟิลด์ `downloaded` / `downloadedAt` ได้ (ความเสี่ยงต่ำ ไม่กระทบข้อมูลเกียรติบัตร) — หากต้องการสถิติที่เชื่อถือได้ 100% ควรจำกัดให้เฉพาะผู้ใช้ที่ล็อกอิน หรือย้ายการนับไปที่ Cloud Function เมื่อเปิดแผน Blaze |
+| **4** | 🟡 ต่ำ | ล้างฟิลด์ `password` / `passwordHash` ที่ค้างอยู่ในเอกสาร `users` เก่าบน Firestore | `[ ]` รอดำเนินการ | ระบบใหม่เลิกเขียนทั้ง `password` และ `passwordHash` ลง Firestore แล้ว (ใช้ Firebase Auth แทนทั้งหมด) — เหลือเฉพาะรันสคริปต์ด้วยบัญชี Super Admin เพื่อ `deleteField()` ฟิลด์เก่าที่อาจค้างในเอกสารเดิม |
+| **5** | 🟡 ต่ำ | ย้ายคำร้องเก่าจาก `settings/change_requests` ไป `changeRequests/{reqId}` และลบโค้ดรองรับแบบเดิม | `[ ]` รอดำเนินการ | ปัจจุบัน `getChangeRequests` อ่านรวมจากทั้ง `changeRequests` (ใหม่) และ `settings/change_requests` (เก่า) เพื่อความเข้ากันได้ย้อนหลัง — เมื่อตรวจสอบว่าไม่มีคำร้องค้างในเอกสารเก่าแล้ว สามารถตัดส่วน legacy ออกได้ |
