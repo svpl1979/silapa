@@ -391,30 +391,32 @@ const UserManagement = ({ setCurrentPath }) => {
   return (
     <div className="space-y-6 py-2">
 
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-4 border-b border-slate-200">
-        <div className="flex items-center gap-3.5">
-          <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-amber-500 via-orange-500 to-yellow-500 text-white shadow-md shadow-amber-500/25 flex items-center justify-center shrink-0">
+      {/* Header Card */}
+      <div className="glass-panel p-5 sm:p-6 rounded-3xl bg-white/92 backdrop-blur-md border border-white/80 shadow-sm flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4">
+        <div className="flex items-start sm:items-center gap-3.5 min-w-0">
+          <div className="w-13 h-13 sm:w-14 sm:h-14 rounded-2xl bg-gradient-to-tr from-amber-500 via-orange-500 to-yellow-500 text-white shadow-md shadow-amber-500/25 flex items-center justify-center shrink-0">
             <UserCog className="w-7 h-7" />
           </div>
-          <div>
-            <div className="flex items-center gap-2 text-amber-600 text-sm font-bold uppercase tracking-wider mb-0.5">
-              <span>{isActorSuperAdmin ? 'Super Admin • Access Control' : 'District Admin • Access Control'}</span>
+          <div className="min-w-0 space-y-1">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-50 border border-amber-200/90 text-amber-800 text-[11px] font-bold font-prompt">
+                <ShieldCheck className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                <span>{isActorSuperAdmin ? 'Super Admin' : 'District Admin'}</span>
+              </span>
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 font-prompt">
+                Access Control
+              </span>
             </div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold font-prompt text-slate-800">
+            <h1 className="text-xl sm:text-2xl font-extrabold font-prompt text-slate-900 leading-snug">
               จัดการผู้ใช้งาน &amp; อนุมัติแอดมินโรงเรียน
             </h1>
-            <p className="text-sm sm:text-base text-slate-600 font-sarabun mt-0.5">
-              อนุมัติ แก้ไข ผูก Gmail รีเซ็ตรหัสผ่าน ระงับ และลบบัญชีผู้ใช้งาน (ซิงค์ Firestore)
+            <p className="text-xs sm:text-sm text-slate-600 font-sarabun leading-relaxed">
+              อนุมัติบัญชี ผูก Gmail รีเซ็ตรหัสผ่าน แต่งตั้งเจ้าหน้าที่คะแนน และจัดการสิทธิ์ผู้ใช้งานทั้งระบบ
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
-          <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-xs sm:text-sm font-bold">
-            <ShieldCheck className="w-4 h-4 text-amber-600 shrink-0" />
-            <span>{isActorSuperAdmin ? 'Super Admin' : 'District Admin'}</span>
-          </span>
+        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 shrink-0 xl:justify-end">
           <button
             type="button"
             disabled={isDistrictScorerFull}
@@ -424,9 +426,9 @@ const UserManagement = ({ setCurrentPath }) => {
                 ? `ครบโควตาเจ้าหน้าที่บันทึกคะแนนระดับเขตพื้นที่ ${SCORER_QUOTA.district} คนแล้ว กรุณาลบหรือระงับบัญชีเดิมก่อนเพิ่มใหม่`
                 : `แต่งตั้งเจ้าหน้าที่บันทึกคะแนนระดับเขตพื้นที่โดยตรง (${activeDistrictScorers}/${SCORER_QUOTA.district} คน)`
             }
-            className="px-4 py-2.5 rounded-full bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 disabled:from-slate-400 disabled:to-slate-400 disabled:cursor-not-allowed text-white font-bold text-xs sm:text-sm shadow-md flex items-center gap-1.5 cursor-pointer transition-all"
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-2xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 disabled:from-slate-400 disabled:to-slate-400 disabled:cursor-not-allowed text-white font-bold text-xs sm:text-sm font-prompt shadow-sm shadow-indigo-500/20 cursor-pointer transition-all whitespace-nowrap"
           >
-            <ClipboardCheck className="w-4 h-4" />
+            <ClipboardCheck className="w-4 h-4 shrink-0" />
             <span>
               {isDistrictScorerFull
                 ? `เจ้าหน้าที่คะแนนเขตเต็ม (${activeDistrictScorers}/${SCORER_QUOTA.district})`
@@ -436,10 +438,10 @@ const UserManagement = ({ setCurrentPath }) => {
           <button
             type="button"
             onClick={() => openCreateModal(ROLES.NETWORK_ADMIN)}
-            className="px-4.5 py-2.5 rounded-full bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs sm:text-sm shadow-md flex items-center gap-1.5 cursor-pointer transition-all"
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-2xl bg-gradient-to-r from-blue-600 to-sky-600 hover:from-blue-700 hover:to-sky-700 text-white font-bold text-xs sm:text-sm font-prompt shadow-sm shadow-blue-500/20 cursor-pointer transition-all whitespace-nowrap"
           >
-            <Plus className="w-4 h-4" />
-            <span>เพิ่มผู้ใช้งาน / แอดมินใหม่</span>
+            <Plus className="w-4 h-4 shrink-0" />
+            <span>เพิ่มผู้ใช้งาน / แอดมิน</span>
           </button>
         </div>
       </div>
