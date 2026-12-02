@@ -19,6 +19,8 @@ import {
   SCORER_QUOTA,
   countActiveScorers,
   checkScorerQuota,
+  getClaimedScorerAssignments,
+  checkScorerAssignmentConflicts,
 } from '../context/AuthContext';
 import {
   normalizeMedalLevel,
@@ -427,5 +429,118 @@ describe('Firebase Auth Helpers & Published Results Projection (Batch 2)', () =>
     // After cooldown expires, reload is allowed again
     expect(reloadOnceForChunkError(mockStorage, reloadSpy, 120000)).toBe(true);
     expect(reloadSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('enforces strict 1:1 exclusive scorer assignments per scope and unlocks suspended scorers', () => {
+    const comps = [
+      { id: 'c-thai-1', group: 'ภาษาไทย', name: 'คัดลายมือ ป.1-3' },
+      { id: 'c-math-1', group: 'คณิตศาสตร์', name: 'คิดเลขเร็ว ป.1-3' },
+      { id: 'c-math-2', group: 'คณิตศาสตร์', name: 'ซูโดกุ ป.4-6' },
+    ];
+    const users = [
+      {
+        uid: 'net1-scorer-a',
+        displayName: 'ครูเอ เครือข่าย 1',
+        roles: [ROLES.SCORER],
+        assignedStage: 'network',
+        network: '1 ไตรมิตรสัมพันธ์',
+        assignedGroups: ['ภาษาไทย'],
+        assignedCompetitions: ['c-math-1'],
+        status: 'active',
+      },
+      {
+        uid: 'net1-scorer-suspended',
+        displayName: 'ครูระงับ',
+        roles: [ROLES.SCORER],
+        assignedStage: 'network',
+        network: '1 ไตรมิตรสัมพันธ์',
+        assignedGroups: ['วิทยาศาสตร์'],
+        assignedCompetitions: [],
+        status: 'suspended',
+      },
+      {
+        uid: 'dist-scorer-a',
+        displayName: 'ศน.เขต 1',
+        roles: [ROLES.SCORER],
+        assignedStage: 'district',
+        network: '',
+        assignedGroups: ['ภาษาไทย'],
+        assignedCompetitions: [],
+        status: 'active',
+      },
+    ];
+
+    // Network 1: ภาษาไทย is claimed by ครูเอ, คณิตศาสตร์ has c-math-1 claimed, วิทยาศาสตร์ is unlocked (suspended)
+    const net1Claimed = getClaimedScorerAssignments(users, {
+      stage: 'network',
+      network: '1 ไตรมิตรสัมพันธ์',
+      competitions: comps,
+    });
+    expect(net1Claimed.claimedGroups['ภาษาไทย']?.displayName).toBe('ครูเอ เครือข่าย 1');
+    expect(net1Claimed.claimedCompetitions['c-thai-1']?.via).toBe('group');
+    expect(net1Claimed.claimedCompetitions['c-math-1']?.via).toBe('competition');
+    expect(net1Claimed.claimedCompetitions['c-math-2']).toBeUndefined();
+    expect(net1Claimed.claimedGroupsBySpecific['คณิตศาสตร์']).toHaveLength(1);
+    expect(net1Claimed.claimedGroups['วิทยาศาสตร์']).toBeUndefined();
+
+    // Another scorer in Network 1 CANNOT claim ภาษาไทย, whole คณิตศาสตร์, or c-math-1; CAN claim c-math-2 or วิทยาศาสตร์
+    expect(
+      checkScorerAssignmentConflicts(users, {
+        roles: [ROLES.SCORER],
+        assignedStage: 'network',
+        network: '1 ไตรมิตรสัมพันธ์',
+        assignedGroups: ['ภาษาไทย'],
+        competitions: comps,
+      }).ok
+    ).toBe(false);
+    expect(
+      checkScorerAssignmentConflicts(users, {
+        roles: [ROLES.SCORER],
+        assignedStage: 'network',
+        network: '1 ไตรมิตรสัมพันธ์',
+        assignedGroups: ['คณิตศาสตร์'],
+        competitions: comps,
+      }).ok
+    ).toBe(false);
+    expect(
+      checkScorerAssignmentConflicts(users, {
+        roles: [ROLES.SCORER],
+        assignedStage: 'network',
+        network: '1 ไตรมิตรสัมพันธ์',
+        assignedCompetitions: ['c-math-2'],
+        assignedGroups: ['วิทยาศาสตร์'],
+        competitions: comps,
+      }).ok
+    ).toBe(true);
+
+    // Network 2 is completely isolated from Network 1 and District
+    expect(
+      checkScorerAssignmentConflicts(users, {
+        roles: [ROLES.SCORER],
+        assignedStage: 'network',
+        network: '2 ยศบดินทร์',
+        assignedGroups: ['ภาษาไทย', 'คณิตศาสตร์'],
+        competitions: comps,
+      }).ok
+    ).toBe(true);
+
+    // District: ภาษาไทย is claimed by ศน.เขต 1; editing self via excludeUid is allowed
+    expect(
+      checkScorerAssignmentConflicts(users, {
+        roles: [ROLES.SCORER],
+        assignedStage: 'district',
+        assignedGroups: ['ภาษาไทย'],
+        competitions: comps,
+      }).ok
+    ).toBe(false);
+    expect(
+      checkScorerAssignmentConflicts(users, {
+        roles: [ROLES.SCORER],
+        assignedStage: 'district',
+        assignedGroups: ['ภาษาไทย'],
+        excludeUid: 'dist-scorer-a',
+        competitions: comps,
+      }).ok
+    ).toBe(true);
   });
 });

@@ -6,6 +6,7 @@ import {
   getUserRoles,
   SCORER_QUOTA,
   countActiveScorers,
+  getClaimedScorerAssignments,
 } from '../context/AuthContext';
 import { useCompetition } from '../context/CompetitionContext';
 import { useToast } from '../context/ToastContext';
@@ -29,6 +30,7 @@ import {
   AlertCircle,
   RotateCcw,
   Layers,
+  Lock,
 } from 'lucide-react';
 import RoleIcon from './RoleIcon';
 
@@ -99,6 +101,17 @@ const NetworkUsersAndScorers = ({ networkName, stageScope = 'network', canManage
     [allUsers, networkName]
   );
   const isScorerQuotaFull = activeNetworkScorers >= SCORER_QUOTA.network;
+
+  const claimedAssignments = useMemo(
+    () =>
+      getClaimedScorerAssignments(allUsers, {
+        stage: stageScope === 'network' ? 'network' : (form.assignedStage || stageScope),
+        network: networkName,
+        excludeUid: editingTarget?.uid || null,
+        competitions: enabledCompetitions,
+      }),
+    [allUsers, stageScope, form.assignedStage, networkName, editingTarget?.uid, enabledCompetitions]
+  );
 
   const filteredUsers = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -283,7 +296,7 @@ const NetworkUsersAndScorers = ({ networkName, stageScope = 'network', canManage
       if (form.password.trim()) payload.password = form.password.trim();
       setIsSavingUser(true);
       try {
-        const res = await updateUser(editingTarget.uid, payload);
+        const res = await updateUser(editingTarget.uid, payload, { competitions: enabledCompetitions });
         if (!res.success) {
           addToast(res.message || 'ไม่สามารถบันทึกการแก้ไขได้', 'error');
           return;
@@ -300,7 +313,10 @@ const NetworkUsersAndScorers = ({ networkName, stageScope = 'network', canManage
       }
       setIsSavingUser(true);
       try {
-        const res = await createUser({ ...payload, password: form.password.trim() });
+        const res = await createUser(
+          { ...payload, password: form.password.trim() },
+          { competitions: enabledCompetitions }
+        );
         if (!res.success) {
           addToast(res.message || 'ไม่สามารถสร้างบัญชีผู้ใช้ได้', 'error');
           return;
@@ -639,7 +655,11 @@ const NetworkUsersAndScorers = ({ networkName, stageScope = 'network', canManage
                           type="button"
                           onClick={async () => {
                             const nextStatus = u.status === 'active' ? 'suspended' : 'active';
-                            const res = await updateUser(u.uid, { status: nextStatus });
+                            const res = await updateUser(
+                              u.uid,
+                              { status: nextStatus },
+                              { competitions: enabledCompetitions }
+                            );
                             if (!res.success) {
                               addToast(res.message, 'error');
                             } else {
@@ -951,7 +971,16 @@ const NetworkUsersAndScorers = ({ networkName, stageScope = 'network', canManage
               </div>
 
               {/* Scorer Assignment Picker */}
-              {form.roles.includes(ROLES.SCORER) && (
+              {form.roles.includes(ROLES.SCORER) && (() => {
+                const availableGroups = COMPETITION_GROUPS.filter(
+                  (g) =>
+                    !claimedAssignments.claimedGroups[g] &&
+                    !(claimedAssignments.claimedGroupsBySpecific[g]?.length > 0)
+                );
+                const allAvailableSelected =
+                  availableGroups.length > 0 &&
+                  availableGroups.every((g) => form.assignedGroups.includes(g));
+                return (
                 <div className="p-4 rounded-3xl bg-purple-50/75 border border-purple-200 space-y-3">
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <div className="flex items-center gap-2 text-purple-900 font-bold text-xs sm:text-sm font-prompt">
@@ -971,31 +1000,79 @@ const NetworkUsersAndScorers = ({ networkName, stageScope = 'network', canManage
                       </span>
                     </div>
                   </div>
-                  <p className="text-[11px] text-purple-800/90 font-sarabun">
-                    แต่งตั้งโดยแอดมินเครือข่ายโดยตรง (ไม่เปิดรับสมัคร) สูงสุด {SCORER_QUOTA.network} คนต่อเครือข่าย — บัญชีนี้จะบันทึกคะแนนได้เฉพาะระดับเครือข่าย {networkName}
+                  <p className="text-[11px] text-purple-800/90 font-sarabun leading-relaxed">
+                    หมวดหรือรายการที่เป็นสีเทาคือมีเจ้าหน้าที่รับผิดชอบแล้ว (ล็อกป้องกันบันทึกคะแนนซ้ำซ้อน • หากระงับหรือลบบัญชีเดิมระบบจะปลดล็อกคืนให้อัตโนมัติ)
                   </p>
 
                   {/* Multi-select Group Pills */}
                   <div>
-                    <p className="text-[11px] font-bold text-slate-600 font-prompt mb-1.5">
-                      ๑. มอบหมายทั้งหมวดหมู่ / กลุ่มสาระ (ครอบคลุมทุกรายการในหมวด):
-                    </p>
+                    <div className="flex items-center justify-between gap-2 flex-wrap mb-1.5">
+                      <p className="text-[11px] font-bold text-slate-600 font-prompt">
+                        ๑. มอบหมายทั้งหมวดหมู่ / กลุ่มสาระ (ว่าง {availableGroups.length}/{COMPETITION_GROUPS.length} หมวด):
+                      </p>
+                      <button
+                        type="button"
+                        disabled={availableGroups.length === 0 && form.assignedGroups.length === 0}
+                        onClick={() =>
+                          setForm((p) => ({
+                            ...p,
+                            assignedGroups: allAvailableSelected ? [] : [...availableGroups],
+                          }))
+                        }
+                        className="px-2.5 py-0.5 rounded-full bg-purple-100 hover:bg-purple-200 disabled:opacity-40 disabled:cursor-not-allowed text-purple-800 border border-purple-200 text-[11px] font-bold font-prompt cursor-pointer transition-colors"
+                      >
+                        {allAvailableSelected ? 'ล้างที่เลือก' : 'เลือกทุกหมวดที่ว่าง'}
+                      </button>
+                    </div>
                     <div className="flex flex-wrap gap-1.5">
                       {COMPETITION_GROUPS.map((g) => {
                         const selected = form.assignedGroups.includes(g);
+                        const groupOwner = claimedAssignments.claimedGroups[g];
+                        const partialOwners = claimedAssignments.claimedGroupsBySpecific[g] || [];
+                        const isLockedByOther = Boolean(groupOwner) || partialOwners.length > 0;
+                        const ownerNames = groupOwner
+                          ? groupOwner.displayName
+                          : [...new Set(partialOwners.map((x) => x.displayName))].join(', ');
+                        const isDisabled = isLockedByOther && !selected;
+
                         return (
                           <button
                             key={g}
                             type="button"
-                            onClick={() => toggleGroupAssignment(g)}
-                            className={`px-2.5 py-1 rounded-full text-[11px] font-bold font-prompt border transition-all cursor-pointer ${
-                              selected
-                                ? 'bg-purple-600 text-white border-purple-600 shadow-xs'
-                                : 'bg-white text-slate-600 border-slate-200 hover:border-purple-300'
+                            disabled={isDisabled}
+                            title={
+                              isDisabled
+                                ? groupOwner
+                                  ? `หมวด "${g}" มอบหมายให้ ${ownerNames} แล้ว (ล็อกป้องกันซ้ำซ้อน)`
+                                  : `หมวด "${g}" มีรายการเฉพาะที่มอบหมายให้ ${ownerNames} แล้ว กรุณาเลือกรายการที่ยังว่างด้านล่าง`
+                                : selected
+                                ? `คลิกเพื่อยกเลิกการมอบหมายหมวด "${g}"`
+                                : `คลิกเพื่อมอบหมายหมวด "${g}"`
+                            }
+                            onClick={() => {
+                              if (isDisabled) return;
+                              toggleGroupAssignment(g);
+                            }}
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold font-prompt border transition-all ${
+                              isDisabled
+                                ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed'
+                                : selected
+                                ? isLockedByOther
+                                  ? 'bg-rose-600 text-white border-rose-600 shadow-xs cursor-pointer'
+                                  : 'bg-purple-600 text-white border-purple-600 shadow-xs cursor-pointer'
+                                : 'bg-white text-slate-700 border-slate-200 hover:border-purple-300 cursor-pointer'
                             }`}
                           >
-                            {selected ? '✓ ' : ''}
-                            {g}
+                            {isDisabled && <Lock className="w-3 h-3 shrink-0" />}
+                            <span>
+                              {selected ? '✓ ' : ''}
+                              {g}
+                            </span>
+                            {isDisabled && (
+                              <span className="text-[10px] font-normal text-slate-400">
+                                ({groupOwner ? ownerNames : 'มีผู้รับผิดชอบบางรายการ'})
+                              </span>
+                            )}
                           </button>
                         );
                       })}
@@ -1027,40 +1104,61 @@ const NetworkUsersAndScorers = ({ networkName, stageScope = 'network', canManage
                       </select>
                     </div>
 
-                    <div className="max-h-40 overflow-y-auto rounded-2xl bg-white border border-purple-200/80 divide-y divide-slate-100 p-1">
+                    <div className="max-h-44 overflow-y-auto rounded-2xl bg-white border border-purple-200/80 divide-y divide-slate-100 p-1">
                       {filteredPickerCompetitions.map((c) => {
                         const checked = form.assignedCompetitions.includes(c.id);
                         const coveredByGroup = form.assignedGroups.includes(c.group);
+                        const compOwner = claimedAssignments.claimedCompetitions[c.id];
+                        const lockedByOther = Boolean(compOwner) && !checked;
+                        const rowDisabled = coveredByGroup || lockedByOther;
                         return (
                           <label
                             key={c.id}
-                            className="flex items-center gap-2 px-2.5 py-1.5 hover:bg-purple-50/50 rounded-lg cursor-pointer text-xs"
+                            title={
+                              lockedByOther
+                                ? `รายการนี้มอบหมายให้ ${compOwner.displayName} แล้ว (${compOwner.via === 'group' ? `ตามหมวด ${compOwner.group}` : 'รายการเฉพาะ'})`
+                                : undefined
+                            }
+                            className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs ${
+                              lockedByOther
+                                ? 'bg-slate-50/90 text-slate-400 cursor-not-allowed'
+                                : 'hover:bg-purple-50/50 cursor-pointer'
+                            }`}
                           >
                             <input
                               type="checkbox"
                               checked={checked || coveredByGroup}
-                              disabled={coveredByGroup}
-                              onChange={() => toggleCompAssignment(c.id)}
-                              className="w-3.5 h-3.5 rounded text-purple-600"
+                              disabled={rowDisabled}
+                              onChange={() => {
+                                if (rowDisabled) return;
+                                toggleCompAssignment(c.id);
+                              }}
+                              className="w-3.5 h-3.5 rounded text-purple-600 disabled:opacity-50"
                             />
-                            <span className="font-mono text-[11px] text-slate-500 shrink-0">
+                            <span className="font-mono text-[11px] text-slate-400 shrink-0">
                               {c.code}
                             </span>
-                            <span className="truncate flex-1 text-slate-800">
+                            <span className={`truncate flex-1 ${lockedByOther ? 'text-slate-400 line-through' : 'text-slate-800'}`}>
                               {c.name} ({c.level})
                             </span>
-                            {coveredByGroup && (
+                            {coveredByGroup ? (
                               <span className="text-[10px] text-purple-600 font-bold shrink-0">
                                 (ตามหมวด)
                               </span>
-                            )}
+                            ) : lockedByOther ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 border border-slate-200 text-[10px] font-bold shrink-0">
+                                <Lock className="w-2.5 h-2.5 shrink-0" />
+                                <span>{compOwner.displayName}</span>
+                              </span>
+                            ) : null}
                           </label>
                         );
                       })}
                     </div>
                   </div>
                 </div>
-              )}
+                );
+              })()}
 
               <div className="pt-3 flex justify-end gap-2.5 border-t border-slate-100">
                 <button

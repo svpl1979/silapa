@@ -6,6 +6,7 @@ import {
   getUserRoles,
   SCORER_QUOTA,
   countActiveScorers,
+  getClaimedScorerAssignments,
 } from '../context/AuthContext';
 import { useCompetition } from '../context/CompetitionContext';
 import { useToast } from '../context/ToastContext';
@@ -290,7 +291,7 @@ const UserManagement = ({ setCurrentPath }) => {
       }
       setIsSavingUser(true);
       try {
-        const res = await updateUser(editingUser.uid, payload);
+        const res = await updateUser(editingUser.uid, payload, { competitions: enabledCompetitions });
         if (!res.success) {
           addToast(res.message || 'ไม่สามารถบันทึกการแก้ไขได้', 'error');
           return;
@@ -307,12 +308,15 @@ const UserManagement = ({ setCurrentPath }) => {
       }
       setIsSavingUser(true);
       try {
-        const res = await createUser({
-          ...formData,
-          network: needNet ? formData.network : '',
-          assignedStage: hasScorer ? formData.assignedStage : '',
-          password: formData.password.trim(),
-        });
+        const res = await createUser(
+          {
+            ...formData,
+            network: needNet ? formData.network : '',
+            assignedStage: hasScorer ? formData.assignedStage : '',
+            password: formData.password.trim(),
+          },
+          { competitions: enabledCompetitions }
+        );
         if (!res.success) {
           addToast(res.message || 'ไม่สามารถสร้างบัญชีผู้ใช้ได้', 'error');
           return;
@@ -328,7 +332,7 @@ const UserManagement = ({ setCurrentPath }) => {
   const handleToggleSuspend = async (target) => {
     if (target.uid === user?.uid) return;
     const nextStatus = target.status === 'active' ? 'suspended' : 'active';
-    const res = await updateUser(target.uid, { status: nextStatus });
+    const res = await updateUser(target.uid, { status: nextStatus }, { competitions: enabledCompetitions });
     if (!res.success) {
       addToast(res.message || 'ไม่สามารถเปลี่ยนสถานะได้', 'error');
       return;
@@ -1057,6 +1061,18 @@ const UserManagement = ({ setCurrentPath }) => {
                   : 0;
                 const needDistrictQuota = formData.assignedStage === 'district' || formData.assignedStage === 'both';
                 const needNetworkQuota = formData.assignedStage === 'network' || formData.assignedStage === 'both';
+                const claimedMap = getClaimedScorerAssignments(allUsers, {
+                  stage: formData.assignedStage,
+                  network: formData.network,
+                  excludeUid: editingUser?.uid || null,
+                  competitions: enabledCompetitions,
+                });
+                const availableGroups = COMPETITION_GROUPS.filter(
+                  (g) => !claimedMap.claimedGroups[g] && !(claimedMap.claimedGroupsBySpecific[g]?.length > 0)
+                );
+                const allAvailableSelected =
+                  availableGroups.length > 0 &&
+                  availableGroups.every((g) => formData.assignedGroups.includes(g));
                 return (
                   <div className="p-3.5 rounded-2xl bg-purple-50/70 border border-purple-200 space-y-2.5">
                     <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -1118,53 +1134,81 @@ const UserManagement = ({ setCurrentPath }) => {
                           {formData.network && netUsed >= SCORER_QUOTA.network ? ' (เต็มแล้ว)' : ''}
                         </span>
                       )}
+                      <span className="px-2.5 py-0.5 rounded-full bg-white text-slate-600 border border-slate-200">
+                        ว่าง {availableGroups.length}/{COMPETITION_GROUPS.length} หมวด
+                      </span>
                       <button
                         type="button"
+                        disabled={availableGroups.length === 0 && formData.assignedGroups.length === 0}
                         onClick={() =>
                           setFormData((prev) => ({
                             ...prev,
-                            assignedGroups:
-                              prev.assignedGroups.length === COMPETITION_GROUPS.length
-                                ? []
-                                : [...COMPETITION_GROUPS],
+                            assignedGroups: allAvailableSelected ? [] : [...availableGroups],
                           }))
                         }
-                        className="ml-auto px-2.5 py-0.5 rounded-full bg-purple-100 hover:bg-purple-200 text-purple-800 border border-purple-200 text-[11px] font-bold cursor-pointer transition-colors"
+                        className="ml-auto px-2.5 py-0.5 rounded-full bg-purple-100 hover:bg-purple-200 disabled:opacity-40 disabled:cursor-not-allowed text-purple-800 border border-purple-200 text-[11px] font-bold cursor-pointer transition-colors"
                       >
-                        {formData.assignedGroups.length === COMPETITION_GROUPS.length
-                          ? 'ล้างทุกหมวด'
-                          : 'เลือกทุกหมวด'}
+                        {allAvailableSelected ? 'ล้างที่เลือก' : 'เลือกทุกหมวดที่ว่าง'}
                       </button>
                     </div>
 
                     <div className="flex flex-wrap gap-1.5">
                       {COMPETITION_GROUPS.map(g => {
                         const active = formData.assignedGroups.includes(g);
+                        const groupOwner = claimedMap.claimedGroups[g];
+                        const partialOwners = claimedMap.claimedGroupsBySpecific[g] || [];
+                        const isLockedByOther = Boolean(groupOwner) || partialOwners.length > 0;
+                        const ownerNames = groupOwner
+                          ? groupOwner.displayName
+                          : [...new Set(partialOwners.map((x) => x.displayName))].join(', ');
+                        const isDisabled = isLockedByOther && !active;
+
                         return (
                           <button
                             key={g}
                             type="button"
-                            onClick={() =>
+                            disabled={isDisabled}
+                            title={
+                              isDisabled
+                                ? groupOwner
+                                  ? `หมวด "${g}" มอบหมายให้ ${ownerNames} แล้ว (ล็อกป้องกันซ้ำซ้อน)`
+                                  : `หมวด "${g}" มีรายการเฉพาะที่มอบหมายให้ ${ownerNames} แล้ว`
+                                : active
+                                ? `คลิกเพื่อยกเลิกการมอบหมายหมวด "${g}"`
+                                : `คลิกเพื่อมอบหมายหมวด "${g}"`
+                            }
+                            onClick={() => {
+                              if (isDisabled) return;
                               setFormData(prev => ({
                                 ...prev,
                                 assignedGroups: active
                                   ? prev.assignedGroups.filter(x => x !== g)
                                   : [...prev.assignedGroups, g],
-                              }))
-                            }
-                            className={`px-2.5 py-1 rounded-full text-[11px] font-bold border cursor-pointer ${
-                              active
-                                ? 'bg-purple-600 text-white border-purple-600'
-                                : 'bg-white text-slate-600 border-slate-200'
+                              }));
+                            }}
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold border transition-all ${
+                              isDisabled
+                                ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed'
+                                : active
+                                ? isLockedByOther
+                                  ? 'bg-rose-600 text-white border-rose-600 cursor-pointer'
+                                  : 'bg-purple-600 text-white border-purple-600 cursor-pointer'
+                                : 'bg-white text-slate-700 border-slate-200 hover:border-purple-300 cursor-pointer'
                             }`}
                           >
-                            {active ? '✓ ' : ''}{g}
+                            {isDisabled && <Lock className="w-3 h-3 shrink-0" />}
+                            <span>{active ? '✓ ' : ''}{g}</span>
+                            {isDisabled && (
+                              <span className="text-[10px] font-normal text-slate-400">
+                                ({groupOwner ? ownerNames : 'มีผู้รับผิดชอบบางรายการ'})
+                              </span>
+                            )}
                           </button>
                         );
                       })}
                     </div>
                     <p className="text-[11px] text-purple-700 leading-relaxed">
-                      แต่งตั้งโดยแอดมินโดยตรง ไม่เปิดรับสมัคร — ระดับเขตพื้นที่สูงสุด {SCORER_QUOTA.district} คน (ไม่สังกัดเครือข่าย) • ระดับเครือข่ายสูงสุด {SCORER_QUOTA.network} คน/เครือข่าย (เลือกได้จาก {enabledCompetitions?.length || 0} รายการ)
+                      หมวดสีเทาคือกิจกรรมที่มีเจ้าหน้าที่รับผิดชอบแล้ว (ล็อกป้องกันบันทึกซ้ำซ้อน • หากระงับหรือลบบัญชีเดิมระบบจะปลดล็อกคืนให้อัตโนมัติ)
                     </p>
                   </div>
                 );

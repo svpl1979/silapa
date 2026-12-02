@@ -170,6 +170,143 @@ export const checkScorerQuota = (
   return { ok: true };
 };
 
+const scorerScopesOverlap = (stageA, stageB, netA, netB) => {
+  const a = stageA || 'network';
+  const b = stageB || 'network';
+  const aDist = a === 'district' || a === 'both';
+  const bDist = b === 'district' || b === 'both';
+  if (aDist && bDist) return true;
+  const aNet = a === 'network' || a === 'both';
+  const bNet = b === 'network' || b === 'both';
+  if (aNet && bNet && netA && netB && netA === netB) return true;
+  return false;
+};
+
+/**
+ * Compute groups & specific competitions already claimed by OTHER active scorers
+ * within the same stage/network scope (Strict 1:1 exclusive assignment).
+ * Suspended or rejected accounts do not hold locks.
+ */
+export const getClaimedScorerAssignments = (
+  users = [],
+  { stage = 'network', network = '', excludeUid = null, competitions = [] } = {}
+) => {
+  const claimedGroups = {};
+  const claimedGroupsBySpecific = {};
+  const claimedCompetitions = {};
+
+  const compById = new Map();
+  const compsByGroup = new Map();
+  for (const c of competitions || []) {
+    if (!c?.id) continue;
+    compById.set(c.id, c);
+    if (c.group) {
+      if (!compsByGroup.has(c.group)) compsByGroup.set(c.group, []);
+      compsByGroup.get(c.group).push(c);
+    }
+  }
+
+  for (const u of users || []) {
+    if (!u || u.uid === excludeUid) continue;
+    if (u.status === 'rejected' || u.status === 'suspended') continue;
+    if (!getUserRoles(u).includes(ROLES.SCORER)) continue;
+    if (!scorerScopesOverlap(u.assignedStage || 'network', stage, u.network || '', network || '')) {
+      continue;
+    }
+
+    const owner = {
+      uid: u.uid,
+      displayName: u.displayName || u.loginId || 'เจ้าหน้าที่บันทึกคะแนน',
+    };
+
+    const groups = Array.isArray(u.assignedGroups) ? u.assignedGroups : [];
+    const compIds = Array.isArray(u.assignedCompetitions) ? u.assignedCompetitions : [];
+
+    for (const g of groups) {
+      if (!g) continue;
+      if (!claimedGroups[g]) {
+        claimedGroups[g] = owner;
+      }
+      const groupComps = compsByGroup.get(g) || [];
+      for (const c of groupComps) {
+        if (!claimedCompetitions[c.id]) {
+          claimedCompetitions[c.id] = { ...owner, via: 'group', group: g };
+        }
+      }
+    }
+
+    for (const compId of compIds) {
+      if (!compId) continue;
+      if (!claimedCompetitions[compId]) {
+        claimedCompetitions[compId] = { ...owner, via: 'competition' };
+      }
+      const compObj = compById.get(compId);
+      if (compObj?.group) {
+        if (!claimedGroupsBySpecific[compObj.group]) {
+          claimedGroupsBySpecific[compObj.group] = [];
+        }
+        claimedGroupsBySpecific[compObj.group].push({
+          ...owner,
+          compId,
+          compName: compObj.name || compId,
+        });
+      }
+    }
+  }
+
+  return { claimedGroups, claimedGroupsBySpecific, claimedCompetitions };
+};
+
+export const checkScorerAssignmentConflicts = (
+  users = [],
+  {
+    roles = [],
+    assignedStage = 'network',
+    network = '',
+    assignedGroups = [],
+    assignedCompetitions = [],
+    status = 'active',
+    excludeUid = null,
+    competitions = [],
+  } = {}
+) => {
+  const normRoles = getUserRoles(roles);
+  if (!normRoles.includes(ROLES.SCORER)) return { ok: true };
+  if (status === 'rejected' || status === 'suspended') return { ok: true };
+
+  const { claimedGroups, claimedGroupsBySpecific, claimedCompetitions } = getClaimedScorerAssignments(
+    users,
+    { stage: assignedStage, network, excludeUid, competitions }
+  );
+
+  for (const g of assignedGroups || []) {
+    if (claimedGroups[g]) {
+      return {
+        ok: false,
+        message: `หมวด "${g}" ถูกมอบหมายให้ "${claimedGroups[g].displayName}" แล้ว ไม่สามารถมอบหมายซ้ำซ้อนได้`,
+      };
+    }
+    if (claimedGroupsBySpecific[g]?.length > 0) {
+      const owners = [...new Set(claimedGroupsBySpecific[g].map((x) => x.displayName))].join(', ');
+      return {
+        ok: false,
+        message: `หมวด "${g}" มีรายการเฉพาะที่มอบหมายให้ ${owners} แล้ว กรุณาเลือกรายการที่ยังว่างแทน หรือถอดรายการเดิมออกก่อน`,
+      };
+    }
+  }
+
+  for (const cId of assignedCompetitions || []) {
+    if (claimedCompetitions[cId]) {
+      return {
+        ok: false,
+        message: `มีรายการแข่งขันที่ถูกมอบหมายให้ "${claimedCompetitions[cId].displayName}" แล้ว ไม่สามารถมอบหมายซ้ำซ้อนได้`,
+      };
+    }
+  }
+
+  return { ok: true };
+};
+
 const findAccountConflict = (
   users,
   { loginId = '', email = '', linkedGmail = '', excludeUid = null, verb = 'ถูกใช้งานแล้วโดยบัญชี' }
@@ -876,7 +1013,7 @@ export const AuthProvider = ({ children }) => {
   const effectiveTier = ROLE_META[effectiveRole]?.tier ?? 0;
 
   // Super Admin, District Admin, or Network Admin (Tier >= 2): Create account with single or multiple roles
-  const createUser = useCallback(async (data) => {
+  const createUser = useCallback(async (data, options = {}) => {
     const trimmedName = (data.displayName || '').trim();
     const trimmedEmail = (data.email || '').trim();
     const trimmedLoginId = (data.loginId || trimmedEmail).trim();
@@ -959,6 +1096,19 @@ export const AuthProvider = ({ children }) => {
       return { success: false, message: quotaCheck.message };
     }
 
+    const assignConflict = checkScorerAssignmentConflicts(allUsers, {
+      roles,
+      assignedStage: resolvedAssignedStage,
+      network: resolvedNetwork,
+      assignedGroups: hasScorer && Array.isArray(data.assignedGroups) ? data.assignedGroups : [],
+      assignedCompetitions: hasScorer && Array.isArray(data.assignedCompetitions) ? data.assignedCompetitions : [],
+      status: data.status || 'active',
+      competitions: options?.competitions || [],
+    });
+    if (!assignConflict.ok) {
+      return { success: false, message: assignConflict.message };
+    }
+
     if (!isMockFirebase) {
       const sessionReady = await ensureActiveFirebaseSession(user);
       if (!auth?.currentUser || !sessionReady) {
@@ -1027,7 +1177,7 @@ export const AuthProvider = ({ children }) => {
   }, [allUsers, user]);
 
   // Full user/roles/assignment/profile/password/gmail/status update
-  const updateUser = useCallback(async (uid, updates) => {
+  const updateUser = useCallback(async (uid, updates, options = {}) => {
     const target = allUsers.find(u => u.uid === uid);
     if (!target) {
       return { success: false, message: 'ไม่พบข้อมูลผู้ใช้งานที่ต้องการแก้ไข' };
@@ -1126,6 +1276,31 @@ export const AuthProvider = ({ children }) => {
     });
     if (!quotaCheck.ok) {
       return { success: false, message: quotaCheck.message };
+    }
+
+    const nextAssignedGroups = nextHasScorer
+      ? (updates.assignedGroups !== undefined
+          ? (Array.isArray(updates.assignedGroups) ? updates.assignedGroups : [])
+          : (Array.isArray(target.assignedGroups) ? target.assignedGroups : []))
+      : [];
+    const nextAssignedCompetitions = nextHasScorer
+      ? (updates.assignedCompetitions !== undefined
+          ? (Array.isArray(updates.assignedCompetitions) ? updates.assignedCompetitions : [])
+          : (Array.isArray(target.assignedCompetitions) ? target.assignedCompetitions : []))
+      : [];
+
+    const assignConflict = checkScorerAssignmentConflicts(allUsers, {
+      roles: nextRoles,
+      assignedStage: nextAssignedStage,
+      network: nextNetwork,
+      assignedGroups: nextAssignedGroups,
+      assignedCompetitions: nextAssignedCompetitions,
+      status: nextStatus,
+      excludeUid: uid,
+      competitions: options?.competitions || [],
+    });
+    if (!assignConflict.ok) {
+      return { success: false, message: assignConflict.message };
     }
 
     if (!isMockFirebase) {
