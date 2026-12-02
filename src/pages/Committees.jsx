@@ -28,6 +28,7 @@ import {
   Printer,
   Sparkles,
   FileText,
+  Layers,
 } from 'lucide-react';
 
 const STATUS_BADGE_MAP = {
@@ -54,6 +55,284 @@ const POSITIONS = [
   'กรรมการและเลขานุการ',
   'กรรมการดำเนินงาน',
 ];
+
+const MAX_JUDGES_PER_SUBMIT = 5;
+
+const createEmptyJudgeRow = (defaultWorkplace = '', defaultPosition = 'กรรมการตัดสิน') => ({
+  name: '',
+  position: defaultPosition,
+  workplace: defaultWorkplace,
+  phone: '',
+});
+
+const CategoryAndCompPicker = ({
+  group,
+  onSelectGroup,
+  groupSearch,
+  onGroupSearchChange,
+  competitionId,
+  onSelectCompetition,
+  compSearch,
+  onCompSearchChange,
+  groupCompetitions,
+  compLabel = 'รายการแข่งขันเฉพาะ (ถ้ามี)',
+  emptyCompLabel = 'ไม่ระบุเฉพาะเจาะจง (ทุกรายการในหมวด)',
+  allGroups,
+}) => {
+  const gq = groupSearch.trim().toLowerCase();
+  const visibleGroups = allGroups.filter((g) => !gq || g.toLowerCase().includes(gq));
+  const cq = compSearch.trim().toLowerCase();
+  const visibleComps = groupCompetitions.filter(
+    (c) =>
+      !cq ||
+      (c.name || '').toLowerCase().includes(cq) ||
+      (c.code || '').toLowerCase().includes(cq) ||
+      (c.level || '').toLowerCase().includes(cq)
+  );
+
+  return (
+    <div className="space-y-3 p-3.5 rounded-2xl bg-slate-50/90 border border-slate-200/90">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <label className="text-slate-800 font-bold text-xs font-prompt flex items-center gap-1.5">
+          <Layers className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+          <span>เลือกหมวดหมู่ / กลุ่มสาระ *</span>
+        </label>
+        <div className="relative sm:w-56">
+          <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+          <input
+            type="text"
+            value={groupSearch}
+            onChange={(e) => onGroupSearchChange(e.target.value)}
+            placeholder="ค้นหาหมวดหมู่..."
+            className="w-full pl-8 pr-7 py-1.5 rounded-xl bg-white border border-slate-200 text-slate-800 text-xs focus:outline-none focus:border-blue-500"
+          />
+          {groupSearch && (
+            <button
+              type="button"
+              onClick={() => onGroupSearchChange('')}
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+              aria-label="ล้างค้นหาหมวดหมู่"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 max-h-40 overflow-y-auto pr-1">
+        {visibleGroups.length === 0 ? (
+          <p className="col-span-full text-center text-xs text-slate-400 py-3">
+            ไม่พบหมวดหมู่ที่ค้นหา
+          </p>
+        ) : (
+          visibleGroups.map((g) => {
+            const meta = getCategoryMeta(g);
+            const style = getCategoryCardStyle(g);
+            const CatIcon = meta.icon || Award;
+            const active = group === g;
+            return (
+              <button
+                key={g}
+                type="button"
+                onClick={() => onSelectGroup(g)}
+                className={`p-2 rounded-xl border text-left flex items-center gap-2 transition-all cursor-pointer ${
+                  active
+                    ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                    : 'bg-white text-slate-700 border-slate-200 hover:border-blue-300 hover:bg-blue-50/50'
+                }`}
+              >
+                <span
+                  className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 ${
+                    active ? 'bg-white/20 text-white' : `bg-gradient-to-br ${style.circleGrad} text-white`
+                  }`}
+                >
+                  <CatIcon className="w-3.5 h-3.5" />
+                </span>
+                <span className="text-[11px] font-bold font-prompt line-clamp-2 leading-tight">
+                  {g}
+                </span>
+              </button>
+            );
+          })
+        )}
+      </div>
+
+      <div className="space-y-1.5 pt-2 border-t border-slate-200/80">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <label className="text-slate-800 font-bold text-xs font-prompt">
+            {compLabel}
+          </label>
+          <div className="relative sm:w-56">
+            <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+            <input
+              type="text"
+              value={compSearch}
+              onChange={(e) => onCompSearchChange(e.target.value)}
+              placeholder="กรองชื่อ/รหัส/ระดับชั้น..."
+              className="w-full pl-8 pr-7 py-1.5 rounded-xl bg-white border border-slate-200 text-slate-800 text-xs focus:outline-none focus:border-blue-500"
+            />
+            {compSearch && (
+              <button
+                type="button"
+                onClick={() => onCompSearchChange('')}
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                aria-label="ล้างค้นหารายการ"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            )}
+          </div>
+        </div>
+        <select
+          value={competitionId}
+          onChange={(e) => onSelectCompetition(e.target.value)}
+          className="w-full px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-slate-800 text-xs sm:text-sm focus:outline-none focus:border-blue-500 cursor-pointer"
+        >
+          <option value="">{emptyCompLabel}</option>
+          {visibleComps.map((c) => (
+            <option key={c.id} value={c.id}>
+              [{c.level}] {c.code} - {c.name}
+            </option>
+          ))}
+        </select>
+      </div>
+    </div>
+  );
+};
+
+const JudgeRowsSection = ({
+  judges,
+  onChangeJudge,
+  onAddJudge,
+  onRemoveJudge,
+  scopedSchools,
+  datalistId,
+  isNetworkStage,
+  networkName,
+  requireWorkplacePhone = false,
+  isSingleEdit = false,
+}) => (
+  <div className="space-y-2.5">
+    <div className="flex items-center justify-between gap-2">
+      <div>
+        <p className="text-xs font-bold font-prompt text-slate-800">
+          รายชื่อกรรมการ ({judges.length}/{isSingleEdit ? 1 : MAX_JUDGES_PER_SUBMIT} คน)
+        </p>
+        <p className="text-[11px] text-slate-500 font-sarabun">
+          {isNetworkStage && networkName
+            ? `โรงเรียนต้นสังกัดแสดงเฉพาะโรงเรียนในเครือข่าย ${networkName} (${scopedSchools.length} แห่ง)`
+            : `เลือกโรงเรียนต้นสังกัดได้ทั้งหมด (${scopedSchools.length} แห่ง)`}
+        </p>
+      </div>
+      {!isSingleEdit && (
+        <button
+          type="button"
+          onClick={onAddJudge}
+          disabled={judges.length >= MAX_JUDGES_PER_SUBMIT}
+          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-blue-600 hover:bg-blue-700 disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs font-bold font-prompt shadow-xs cursor-pointer disabled:cursor-not-allowed shrink-0 transition-colors"
+        >
+          <Plus className="w-3.5 h-3.5" />
+          <span>เพิ่มรายชื่อ ({judges.length}/{MAX_JUDGES_PER_SUBMIT})</span>
+        </button>
+      )}
+    </div>
+
+    <div className="space-y-2.5">
+      {judges.map((row, idx) => (
+        <div
+          key={idx}
+          className="p-3.5 rounded-2xl bg-slate-50/75 border border-slate-200 space-y-2.5"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white border border-slate-200 text-[11px] font-bold font-prompt text-slate-700">
+              คนที่ {idx + 1}
+            </span>
+            {!isSingleEdit && judges.length > 1 && (
+              <button
+                type="button"
+                onClick={() => onRemoveJudge(idx)}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold text-rose-600 hover:bg-rose-50 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>ลบ</span>
+              </button>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <label className="text-slate-800 block mb-1 font-bold text-xs font-prompt">
+                ชื่อ-นามสกุล *
+              </label>
+              <input
+                type="text"
+                required
+                value={row.name}
+                onChange={(e) => onChangeJudge(idx, 'name', e.target.value)}
+                placeholder="เช่น ดร.สมเกียรติ ปัญญาวงศ์"
+                className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-800 text-xs sm:text-sm focus:outline-none focus:border-blue-500"
+              />
+            </div>
+
+            <div>
+              <label className="text-slate-800 block mb-1 font-bold text-xs font-prompt">
+                ตำแหน่งในการแข่งขัน
+              </label>
+              <select
+                value={row.position}
+                onChange={(e) => onChangeJudge(idx, 'position', e.target.value)}
+                className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-800 text-xs sm:text-sm focus:outline-none focus:border-blue-500 cursor-pointer"
+              >
+                {POSITIONS.map((pos) => (
+                  <option key={pos} value={pos}>{pos}</option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="text-slate-800 block mb-1 font-bold text-xs font-prompt">
+                หน่วยงาน / โรงเรียนต้นสังกัด {requireWorkplacePhone ? '*' : ''}
+              </label>
+              <input
+                type="text"
+                required={requireWorkplacePhone}
+                list={datalistId}
+                value={row.workplace}
+                onChange={(e) => onChangeJudge(idx, 'workplace', e.target.value)}
+                placeholder={
+                  scopedSchools[0]?.name
+                    ? `เช่น ${scopedSchools[0].name}`
+                    : 'ระบุโรงเรียนหรือหน่วยงาน'
+                }
+                className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-800 text-xs sm:text-sm focus:outline-none focus:border-blue-500"
+              />
+            </div>
+
+            <div>
+              <label className="text-slate-800 block mb-1 font-bold text-xs font-prompt">
+                เบอร์โทรศัพท์ {requireWorkplacePhone ? '*' : ''}
+              </label>
+              <input
+                type="tel"
+                required={requireWorkplacePhone}
+                value={row.phone}
+                onChange={(e) => onChangeJudge(idx, 'phone', e.target.value)}
+                placeholder="08x-xxx-xxxx"
+                className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-800 text-xs sm:text-sm font-mono focus:outline-none focus:border-blue-500"
+              />
+            </div>
+          </div>
+        </div>
+      ))}
+    </div>
+
+    <datalist id={datalistId}>
+      {scopedSchools.map((s) => (
+        <option key={s.id || s.name} value={s.name} />
+      ))}
+    </datalist>
+  </div>
+);
 
 const Committees = ({ setCurrentPath, currentPath = '' }) => {
   const {
@@ -104,6 +383,7 @@ const Committees = ({ setCurrentPath, currentPath = '' }) => {
   // Filters
   const [search, setSearch] = useState('');
   const [groupFilter, setGroupFilter] = useState('ALL');
+  const [categoryCardSearch, setCategoryCardSearch] = useState('');
   const [networkFilter, setNetworkFilter] = useState(() =>
     isNetworkAdmin && user?.network ? user.network : 'ALL'
   );
@@ -118,13 +398,12 @@ const Committees = ({ setCurrentPath, currentPath = '' }) => {
   // Modals
   const [isAdminModalOpen, setIsAdminModalOpen] = useState(false);
   const [editingId, setEditingId] = useState(null);
+  const [adminGroupSearch, setAdminGroupSearch] = useState('');
+  const [adminCompSearch, setAdminCompSearch] = useState('');
   const [adminForm, setAdminForm] = useState({
-    name: '',
-    position: 'กรรมการตัดสิน',
+    judges: [createEmptyJudgeRow()],
     group: COMPETITION_GROUPS[0] || '',
     competitionId: '',
-    workplace: '',
-    phone: '',
     stage: 'network',
     network: '',
     expertise: '',
@@ -134,13 +413,12 @@ const Committees = ({ setCurrentPath, currentPath = '' }) => {
 
   const [isApplyModalOpen, setIsApplyModalOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [applyGroupSearch, setApplyGroupSearch] = useState('');
+  const [applyCompSearch, setApplyCompSearch] = useState('');
   const [applyForm, setApplyForm] = useState({
     stage: 'network',
     network: '',
-    name: '',
-    workplace: '',
-    phone: '',
-    position: 'กรรมการตัดสิน',
+    judges: [createEmptyJudgeRow()],
     group: COMPETITION_GROUPS[0] || '',
     competitionId: '',
     expertise: '',
@@ -236,6 +514,35 @@ const Committees = ({ setCurrentPath, currentPath = '' }) => {
     });
   }, [normalizedCommittees, stageView, isNetworkAdmin, user]);
 
+  const categoryCardStats = useMemo(() => {
+    const scopedForCards = stageRecords.filter(
+      (c) => stageView !== 'network' || networkFilter === 'ALL' || c.network === networkFilter
+    );
+    const allGroupNames = [
+      ...COMPETITION_GROUPS,
+      ...Array.from(new Set(scopedForCards.map((c) => c.group).filter(Boolean))).filter(
+        (g) => !COMPETITION_GROUPS.includes(g)
+      ),
+    ];
+    return allGroupNames.map((group) => {
+      const compCount = (enabledCompetitions || []).filter((c) => c.group === group).length;
+      const matching = scopedForCards.filter((c) => c.group === group);
+      return {
+        group,
+        compCount,
+        total: matching.length,
+        approved: matching.filter((c) => c.status === 'approved').length,
+        pending: matching.filter((c) => c.status === 'pending').length,
+      };
+    });
+  }, [stageRecords, stageView, networkFilter, enabledCompetitions]);
+
+  const visibleCategoryCards = useMemo(() => {
+    const q = categoryCardSearch.trim().toLowerCase();
+    if (!q) return categoryCardStats;
+    return categoryCardStats.filter((item) => item.group.toLowerCase().includes(q));
+  }, [categoryCardStats, categoryCardSearch]);
+
   const stageStats = useMemo(() => {
     return {
       total: stageRecords.length,
@@ -294,17 +601,40 @@ const Committees = ({ setCurrentPath, currentPath = '' }) => {
     [enabledCompetitions, adminForm.group]
   );
 
-  const openApplyModal = (preferredStage = stageView) => {
+  const effectiveAdminStage = isNetworkAdmin ? 'network' : adminForm.stage;
+  const effectiveAdminNetwork =
+    effectiveAdminStage === 'network'
+      ? isNetworkAdmin && user?.network
+        ? user.network
+        : adminForm.network
+      : '';
+  const adminScopedSchools = useMemo(() => {
+    const list = schools || [];
+    if (effectiveAdminStage !== 'network' || !effectiveAdminNetwork) return list;
+    const netKey = effectiveAdminNetwork.trim();
+    return list.filter((s) => (s.network || '').trim() === netKey);
+  }, [schools, effectiveAdminStage, effectiveAdminNetwork]);
+
+  const effectiveApplyNetwork =
+    applyForm.stage === 'network' ? user?.network || applyForm.network : '';
+  const applyScopedSchools = useMemo(() => {
+    const list = schools || [];
+    if (applyForm.stage !== 'network' || !effectiveApplyNetwork) return list;
+    const netKey = effectiveApplyNetwork.trim();
+    return list.filter((s) => (s.network || '').trim() === netKey);
+  }, [schools, applyForm.stage, effectiveApplyNetwork]);
+
+  const openApplyModal = (preferredStage = stageView, preferredGroup = null) => {
     const lockedNet = user?.network || networkGroups[0] || '';
+    const safeGroup = typeof preferredGroup === 'string' ? preferredGroup : null;
     const defaultGroup =
-      groupFilter !== 'ALL' ? groupFilter : COMPETITION_GROUPS[0] || '';
+      safeGroup || (groupFilter !== 'ALL' ? groupFilter : COMPETITION_GROUPS[0] || '');
+    setApplyGroupSearch('');
+    setApplyCompSearch('');
     setApplyForm({
       stage: preferredStage,
       network: preferredStage === 'network' ? lockedNet : '',
-      name: '',
-      workplace: user?.schoolName || '',
-      phone: '',
-      position: 'กรรมการตัดสิน',
+      judges: [createEmptyJudgeRow(user?.schoolName || '')],
       group: defaultGroup,
       competitionId: '',
       expertise: '',
@@ -312,20 +642,20 @@ const Committees = ({ setCurrentPath, currentPath = '' }) => {
     setIsApplyModalOpen(true);
   };
 
-  const handleOpenAddAdmin = () => {
+  const handleOpenAddAdmin = (preferredGroup = null) => {
     const defaultNet =
       stageView === 'network'
         ? user?.network ||
           (networkFilter !== 'ALL' ? networkFilter : networkGroups[0] || '')
         : '';
+    const safeGroup = typeof preferredGroup === 'string' ? preferredGroup : null;
     setEditingId(null);
+    setAdminGroupSearch('');
+    setAdminCompSearch('');
     setAdminForm({
-      name: '',
-      position: 'กรรมการตัดสิน',
-      group: groupFilter !== 'ALL' ? groupFilter : COMPETITION_GROUPS[0] || '',
+      judges: [createEmptyJudgeRow()],
+      group: safeGroup || (groupFilter !== 'ALL' ? groupFilter : COMPETITION_GROUPS[0] || ''),
       competitionId: '',
-      workplace: '',
-      phone: '',
       stage: isNetworkAdmin ? 'network' : stageView,
       network: defaultNet,
       expertise: '',
@@ -337,13 +667,19 @@ const Committees = ({ setCurrentPath, currentPath = '' }) => {
 
   const handleOpenEditAdmin = (com) => {
     setEditingId(com.id);
+    setAdminGroupSearch('');
+    setAdminCompSearch('');
     setAdminForm({
-      name: com.name || '',
-      position: com.position || 'กรรมการตัดสิน',
+      judges: [
+        {
+          name: com.name || '',
+          position: com.position || 'กรรมการตัดสิน',
+          workplace: com.workplace || '',
+          phone: com.phone || '',
+        },
+      ],
       group: com.group || COMPETITION_GROUPS[0] || '',
       competitionId: com.competitionId || '',
-      workplace: com.workplace || '',
-      phone: com.phone || '',
       stage: com.stage || 'district',
       network: com.network || user?.network || networkGroups[0] || '',
       expertise: com.expertise || '',
@@ -351,6 +687,32 @@ const Committees = ({ setCurrentPath, currentPath = '' }) => {
       rejectReason: com.rejectReason || '',
     });
     setIsAdminModalOpen(true);
+  };
+
+  const updateFormJudge = (setter, idx, field, value) => {
+    setter((prev) => ({
+      ...prev,
+      judges: (prev.judges || []).map((row, i) => (i === idx ? { ...row, [field]: value } : row)),
+    }));
+  };
+
+  const addFormJudgeRow = (setter, defaultWorkplace = '') => {
+    setter((prev) => {
+      const curr = prev.judges || [];
+      if (curr.length >= MAX_JUDGES_PER_SUBMIT) return prev;
+      return {
+        ...prev,
+        judges: [...curr, createEmptyJudgeRow(defaultWorkplace)],
+      };
+    });
+  };
+
+  const removeFormJudgeRow = (setter, idx) => {
+    setter((prev) => {
+      const curr = prev.judges || [];
+      if (curr.length <= 1) return prev;
+      return { ...prev, judges: curr.filter((_, i) => i !== idx) };
+    });
   };
 
   const handleSubmitApply = async (e) => {
@@ -368,8 +730,14 @@ const Committees = ({ setCurrentPath, currentPath = '' }) => {
       return;
     }
 
-    if (!applyForm.name.trim() || !applyForm.workplace.trim() || !applyForm.phone.trim()) {
-      addToast('กรุณากรอกชื่อ-นามสกุล โรงเรียน/หน่วยงาน และเบอร์โทรศัพท์ให้ครบถ้วน', 'warning');
+    const cleanedJudges = (applyForm.judges || []).slice(0, MAX_JUDGES_PER_SUBMIT).map((j) => ({
+      name: (j.name || '').trim(),
+      position: j.position || 'กรรมการตัดสิน',
+      workplace: (j.workplace || '').trim(),
+      phone: (j.phone || '').trim(),
+    }));
+    if (cleanedJudges.length === 0 || cleanedJudges.some((j) => !j.name || !j.workplace || !j.phone)) {
+      addToast('กรุณากรอกชื่อ-นามสกุล โรงเรียน/หน่วยงาน และเบอร์โทรศัพท์ให้ครบถ้วนทุกคน', 'warning');
       return;
     }
 
@@ -382,49 +750,61 @@ const Committees = ({ setCurrentPath, currentPath = '' }) => {
       return;
     }
 
-    // Duplicate guard
-    const dup = normalizedCommittees.find(
-      (c) =>
-        c.status !== 'rejected' &&
-        c.stage === targetStage &&
-        c.group === applyForm.group &&
-        (c.competitionId || '') === (applyForm.competitionId || '') &&
-        (c.name || '').trim().toLowerCase() === applyForm.name.trim().toLowerCase()
-    );
-    if (dup) {
-      addToast('พบรายชื่อผู้สมัครซ้ำในระดับและกลุ่มรายการแข่งขันเดียวกันแล้ว', 'error');
-      return;
+    const batchNames = new Set();
+    for (const j of cleanedJudges) {
+      const lower = j.name.toLowerCase();
+      if (batchNames.has(lower)) {
+        addToast(`พบชื่อซ้ำกันในแบบฟอร์ม: "${j.name}"`, 'warning');
+        return;
+      }
+      batchNames.add(lower);
+
+      const dup = normalizedCommittees.find(
+        (c) =>
+          c.status !== 'rejected' &&
+          c.stage === targetStage &&
+          c.group === applyForm.group &&
+          (c.competitionId || '') === (applyForm.competitionId || '') &&
+          (c.name || '').trim().toLowerCase() === lower
+      );
+      if (dup) {
+        addToast(`พบรายชื่อ "${j.name}" สมัครซ้ำในระดับและกลุ่มรายการแข่งขันเดียวกันแล้ว`, 'error');
+        return;
+      }
     }
 
     const chosenComp = (enabledCompetitions || []).find(
       (c) => c.id === applyForm.competitionId
     );
+    const nowIso = new Date().toISOString();
 
     setIsSubmitting(true);
     try {
-      await addCommittee({
-        name: applyForm.name.trim(),
-        workplace: applyForm.workplace.trim(),
-        phone: applyForm.phone.trim(),
-        position: applyForm.position,
-        group: applyForm.group,
-        competitionId: chosenComp?.id || '',
-        competitionName: chosenComp ? `${chosenComp.name} (${chosenComp.level})` : '',
-        stage: targetStage,
-        network: netVal,
-        expertise: applyForm.expertise.trim(),
-        roleType: 'judge',
-        status: 'pending',
-        source: 'self_register',
-        submittedBy: user?.email || user?.displayName || applyForm.name.trim(),
-        submittedAt: new Date().toISOString(),
-      });
+      for (const j of cleanedJudges) {
+        await addCommittee({
+          name: j.name,
+          workplace: j.workplace,
+          phone: j.phone,
+          position: j.position,
+          group: applyForm.group,
+          competitionId: chosenComp?.id || '',
+          competitionName: chosenComp ? `${chosenComp.name} (${chosenComp.level})` : '',
+          stage: targetStage,
+          network: netVal,
+          expertise: applyForm.expertise.trim(),
+          roleType: 'judge',
+          status: 'pending',
+          source: 'self_register',
+          submittedBy: user?.email || user?.displayName || j.name,
+          submittedAt: nowIso,
+        });
+      }
       setStageView(targetStage);
       setIsApplyModalOpen(false);
       addToast(
         `ส่งใบสมัครกรรมการระดับ${
           targetStage === 'district' ? 'เขตพื้นที่' : 'เครือข่าย'
-        }เรียบร้อยแล้ว รอแอดมินตรวจสอบและอนุมัติ`,
+        } จำนวน ${cleanedJudges.length} ท่าน เรียบร้อยแล้ว รอแอดมินตรวจสอบและอนุมัติ`,
         'success'
       );
     } catch {
@@ -436,10 +816,20 @@ const Committees = ({ setCurrentPath, currentPath = '' }) => {
 
   const handleSaveAdmin = async (e) => {
     e.preventDefault();
-    if (!adminForm.name.trim()) {
-      addToast('กรุณาระบุชื่อ-นามสกุลกรรมการ', 'warning');
+    const cleanedJudges = (adminForm.judges || [])
+      .slice(0, editingId ? 1 : MAX_JUDGES_PER_SUBMIT)
+      .map((j) => ({
+        name: (j.name || '').trim(),
+        position: j.position || 'กรรมการตัดสิน',
+        workplace: (j.workplace || '').trim(),
+        phone: (j.phone || '').trim(),
+      }));
+
+    if (cleanedJudges.length === 0 || cleanedJudges.some((j) => !j.name)) {
+      addToast('กรุณาระบุชื่อ-นามสกุลกรรมการให้ครบถ้วนทุกคน', 'warning');
       return;
     }
+
     const targetStage = isNetworkAdmin ? 'network' : adminForm.stage;
     const netVal =
       targetStage === 'network'
@@ -452,6 +842,31 @@ const Committees = ({ setCurrentPath, currentPath = '' }) => {
       return;
     }
 
+    if (!editingId) {
+      const batchNames = new Set();
+      for (const j of cleanedJudges) {
+        const lower = j.name.toLowerCase();
+        if (batchNames.has(lower)) {
+          addToast(`พบชื่อซ้ำกันในแบบฟอร์ม: "${j.name}"`, 'warning');
+          return;
+        }
+        batchNames.add(lower);
+
+        const dup = normalizedCommittees.find(
+          (c) =>
+            c.status !== 'rejected' &&
+            c.stage === targetStage &&
+            c.group === adminForm.group &&
+            (c.competitionId || '') === (adminForm.competitionId || '') &&
+            (c.name || '').trim().toLowerCase() === lower
+        );
+        if (dup) {
+          addToast(`พบรายชื่อ "${j.name}" ซ้ำในระดับและกลุ่มรายการแข่งขันเดียวกันแล้ว`, 'error');
+          return;
+        }
+      }
+    }
+
     const chosenComp = (enabledCompetitions || []).find(
       (c) => c.id === adminForm.competitionId
     );
@@ -460,14 +875,10 @@ const Committees = ({ setCurrentPath, currentPath = '' }) => {
 
     setIsSubmitting(true);
     try {
-      const payload = {
-        name: adminForm.name.trim(),
-        position: adminForm.position,
+      const sharedMeta = {
         group: adminForm.group,
         competitionId: chosenComp?.id || '',
         competitionName: chosenComp ? `${chosenComp.name} (${chosenComp.level})` : '',
-        workplace: adminForm.workplace.trim(),
-        phone: adminForm.phone.trim(),
         stage: targetStage,
         network: netVal,
         expertise: adminForm.expertise.trim(),
@@ -480,16 +891,29 @@ const Committees = ({ setCurrentPath, currentPath = '' }) => {
       };
 
       if (editingId) {
-        await updateCommittee(editingId, payload);
+        const row = cleanedJudges[0];
+        await updateCommittee(editingId, {
+          ...sharedMeta,
+          name: row.name,
+          position: row.position,
+          workplace: row.workplace,
+          phone: row.phone,
+        });
         addToast('แก้ไขและอัปเดตข้อมูลกรรมการเรียบร้อยแล้ว', 'success');
       } else {
-        await addCommittee({
-          ...payload,
-          source: 'admin_added',
-          submittedBy: reviewerName,
-          submittedAt: nowIso,
-        });
-        addToast('เพิ่มรายชื่อกรรมการเรียบร้อยแล้ว', 'success');
+        for (const row of cleanedJudges) {
+          await addCommittee({
+            ...sharedMeta,
+            name: row.name,
+            position: row.position,
+            workplace: row.workplace,
+            phone: row.phone,
+            source: 'admin_added',
+            submittedBy: reviewerName,
+            submittedAt: nowIso,
+          });
+        }
+        addToast(`เพิ่มรายชื่อกรรมการ ${cleanedJudges.length} ท่าน เรียบร้อยแล้ว`, 'success');
       }
       setStageView(targetStage);
       setIsAdminModalOpen(false);
@@ -855,6 +1279,137 @@ const Committees = ({ setCurrentPath, currentPath = '' }) => {
         </button>
       </div>
 
+      {/* Category Cards + Filter */}
+      <div className="glass-panel p-4 sm:p-5 rounded-3xl border border-slate-200/80 space-y-3 no-print">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2 flex-wrap">
+            <Layers className="w-4 h-4 text-blue-600 shrink-0" />
+            <h2 className="text-sm sm:text-base font-extrabold font-prompt text-slate-800">
+              หมวดหมู่การแข่งขัน ({categoryCardStats.length} หมวด)
+            </h2>
+            {groupFilter !== 'ALL' && (
+              <button
+                type="button"
+                onClick={() => setGroupFilter('ALL')}
+                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-[11px] font-bold font-prompt cursor-pointer"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>ดูทุกหมวด</span>
+              </button>
+            )}
+          </div>
+
+          <div className="relative sm:w-64">
+            <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+            <input
+              type="text"
+              value={categoryCardSearch}
+              onChange={(e) => setCategoryCardSearch(e.target.value)}
+              placeholder="กรองการ์ดหมวดหมู่..."
+              className="w-full pl-8 pr-7 py-1.5 rounded-xl bg-white border border-slate-200 text-slate-800 text-xs focus:outline-none focus:border-blue-500 font-sarabun"
+            />
+            {categoryCardSearch && (
+              <button
+                type="button"
+                onClick={() => setCategoryCardSearch('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                aria-label="ล้างคำค้นหาหมวดหมู่"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        {visibleCategoryCards.length === 0 ? (
+          <p className="text-center text-xs text-slate-400 py-4 font-sarabun">
+            ไม่พบหมวดหมู่ที่ตรงกับคำค้นหา
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5">
+            {visibleCategoryCards.map((card) => {
+              const meta = getCategoryMeta(card.group);
+              const style = getCategoryCardStyle(card.group);
+              const CatIcon = meta.icon || Award;
+              const isSelected = groupFilter === card.group;
+
+              return (
+                <div
+                  key={card.group}
+                  onClick={() => setGroupFilter(isSelected ? 'ALL' : card.group)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setGroupFilter(isSelected ? 'ALL' : card.group);
+                    }
+                  }}
+                  className={`group rounded-2xl p-3 border transition-all cursor-pointer flex items-center justify-between gap-2.5 ${
+                    isSelected
+                      ? 'bg-blue-50/90 border-blue-400 ring-2 ring-blue-100 shadow-xs'
+                      : 'bg-white/95 border-slate-200/90 hover:border-blue-300 hover:shadow-xs'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div
+                      className={`w-9 h-9 rounded-xl bg-gradient-to-br ${style.circleGrad} text-white flex items-center justify-center shrink-0 shadow-xs`}
+                    >
+                      <CatIcon className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs font-extrabold font-prompt text-slate-800 line-clamp-1">
+                        {card.group}
+                      </p>
+                      <div className="flex items-center gap-1.5 flex-wrap text-[10.5px] font-sarabun text-slate-500 mt-0.5">
+                        <span>{card.compCount} รายการ</span>
+                        <span>•</span>
+                        <span className="text-emerald-700 font-semibold">
+                          กรรมการ {card.approved}
+                        </span>
+                        {card.pending > 0 && (
+                          <span className="text-amber-700 font-semibold">
+                            (รอ {card.pending})
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {canManageActiveStage ? (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleOpenAddAdmin(card.group);
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold font-prompt shrink-0 cursor-pointer shadow-xs"
+                      title={`แต่งตั้งกรรมการหมวด ${card.group}`}
+                    >
+                      <Plus className="w-3 h-3" />
+                      <span>แต่งตั้ง</span>
+                    </button>
+                  ) : isActiveStageOpenForApply ? (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openApplyModal(stageView, card.group);
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold font-prompt shrink-0 cursor-pointer shadow-xs"
+                      title={`สมัครกรรมการหมวด ${card.group}`}
+                    >
+                      <Plus className="w-3 h-3" />
+                      <span>สมัคร</span>
+                    </button>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
       {/* Unified Search, Network, Group & Status Filter Toolbar */}
       <div className="glass-panel p-4 rounded-3xl border border-slate-200/80 space-y-3 no-print">
         <div className="flex flex-col lg:flex-row items-stretch lg:items-center gap-2.5">
@@ -1171,7 +1726,7 @@ const Committees = ({ setCurrentPath, currentPath = '' }) => {
           onClick={() => !isSubmitting && setIsApplyModalOpen(false)}
         >
           <div
-            className="bg-white p-6 sm:p-7 rounded-4xl border border-slate-100 max-w-lg w-full my-auto max-h-[90dvh] overflow-y-auto space-y-4 shadow-2xl"
+            className="bg-white p-6 sm:p-7 rounded-4xl border border-slate-100 max-w-2xl w-full my-auto max-h-[90dvh] overflow-y-auto space-y-4 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
@@ -1184,7 +1739,7 @@ const Committees = ({ setCurrentPath, currentPath = '' }) => {
                     สมัครเป็นกรรมการตัดสิน
                   </h3>
                   <p className="text-xs text-slate-500 font-sarabun">
-                    ส่งใบสมัครให้แอดมินระดับนั้นตรวจสอบและอนุมัติแต่งตั้ง
+                    เลือกหมวดหมู่และเพิ่มรายชื่อได้สูงสุด {MAX_JUDGES_PER_SUBMIT} ท่านต่อครั้ง
                   </p>
                 </div>
               </div>
@@ -1283,121 +1838,38 @@ const Committees = ({ setCurrentPath, currentPath = '' }) => {
                 </div>
               )}
 
-              <div>
-                <label className="text-slate-800 block mb-1 font-bold text-xs font-prompt">
-                  ชื่อ-นามสกุล ผู้สมัคร *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={applyForm.name}
-                  onChange={(e) =>
-                    setApplyForm((p) => ({ ...p, name: e.target.value }))
-                  }
-                  placeholder="ระบุคำนำหน้า ชื่อ-นามสกุล"
-                  className="w-full px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-slate-800 text-sm focus:outline-none focus:border-blue-500"
-                />
-              </div>
+              <CategoryAndCompPicker
+                group={applyForm.group}
+                onSelectGroup={(g) =>
+                  setApplyForm((p) => ({ ...p, group: g, competitionId: '' }))
+                }
+                groupSearch={applyGroupSearch}
+                onGroupSearchChange={setApplyGroupSearch}
+                competitionId={applyForm.competitionId}
+                onSelectCompetition={(id) =>
+                  setApplyForm((p) => ({ ...p, competitionId: id }))
+                }
+                compSearch={applyCompSearch}
+                onCompSearchChange={setApplyCompSearch}
+                groupCompetitions={applyGroupCompetitions}
+                compLabel="รายการแข่งขันเฉพาะ (ถ้าประสงค์ระบุ)"
+                emptyCompLabel="ไม่ระบุเฉพาะเจาะจง (ตัดสินได้ทุกรายการในหมวด)"
+                allGroups={COMPETITION_GROUPS}
+              />
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="text-slate-800 block mb-1 font-bold text-xs font-prompt">
-                    โรงเรียน / หน่วยงานต้นสังกัด *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    list="silapa-schools-datalist"
-                    value={applyForm.workplace}
-                    onChange={(e) =>
-                      setApplyForm((p) => ({ ...p, workplace: e.target.value }))
-                    }
-                    placeholder="เช่น โรงเรียนอนุบาลยโสธร"
-                    className="w-full px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-slate-800 text-sm focus:outline-none focus:border-blue-500"
-                  />
-                  <datalist id="silapa-schools-datalist">
-                    {(schools || []).map((s) => (
-                      <option key={s.id || s.name} value={s.name} />
-                    ))}
-                  </datalist>
-                </div>
-
-                <div>
-                  <label className="text-slate-800 block mb-1 font-bold text-xs font-prompt">
-                    เบอร์โทรศัพท์ติดต่อ *
-                  </label>
-                  <input
-                    type="tel"
-                    required
-                    value={applyForm.phone}
-                    onChange={(e) =>
-                      setApplyForm((p) => ({ ...p, phone: e.target.value }))
-                    }
-                    placeholder="08x-xxx-xxxx"
-                    className="w-full px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-slate-800 text-sm font-mono focus:outline-none focus:border-blue-500"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="text-slate-800 block mb-1 font-bold text-xs font-prompt">
-                    ตำแหน่งที่ประสงค์สมัคร
-                  </label>
-                  <select
-                    value={applyForm.position}
-                    onChange={(e) =>
-                      setApplyForm((p) => ({ ...p, position: e.target.value }))
-                    }
-                    className="w-full px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-slate-800 text-sm focus:outline-none focus:border-blue-500 cursor-pointer"
-                  >
-                    {POSITIONS.map((pos) => (
-                      <option key={pos} value={pos}>{pos}</option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="text-slate-800 block mb-1 font-bold text-xs font-prompt">
-                    หมวดหมู่ / กลุ่มสาระ *
-                  </label>
-                  <select
-                    value={applyForm.group}
-                    onChange={(e) =>
-                      setApplyForm((p) => ({
-                        ...p,
-                        group: e.target.value,
-                        competitionId: '',
-                      }))
-                    }
-                    className="w-full px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-slate-800 text-sm focus:outline-none focus:border-blue-500 cursor-pointer"
-                  >
-                    {COMPETITION_GROUPS.map((g) => (
-                      <option key={g} value={g}>{g}</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label className="text-slate-800 block mb-1 font-bold text-xs font-prompt">
-                  รายการแข่งขันเฉพาะ (ถ้าประสงค์ระบุ)
-                </label>
-                <select
-                  value={applyForm.competitionId}
-                  onChange={(e) =>
-                    setApplyForm((p) => ({ ...p, competitionId: e.target.value }))
-                  }
-                  className="w-full px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-slate-800 text-sm focus:outline-none focus:border-blue-500 cursor-pointer"
-                >
-                  <option value="">ไม่ระบุเฉพาะเจาะจง (ตัดสินได้ทุกรายการในหมวด)</option>
-                  {applyGroupCompetitions.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      [{c.level}] {c.code} - {c.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              <JudgeRowsSection
+                judges={applyForm.judges || []}
+                onChangeJudge={(idx, field, val) =>
+                  updateFormJudge(setApplyForm, idx, field, val)
+                }
+                onAddJudge={() => addFormJudgeRow(setApplyForm, user?.schoolName || '')}
+                onRemoveJudge={(idx) => removeFormJudgeRow(setApplyForm, idx)}
+                scopedSchools={applyScopedSchools}
+                datalistId="silapa-schools-datalist"
+                isNetworkStage={applyForm.stage === 'network'}
+                networkName={effectiveApplyNetwork}
+                requireWorkplacePhone
+              />
 
               <div>
                 <label className="text-slate-800 block mb-1 font-bold text-xs font-prompt">
@@ -1429,7 +1901,7 @@ const Committees = ({ setCurrentPath, currentPath = '' }) => {
                   className="px-6 py-2.5 rounded-full bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-bold text-xs sm:text-sm shadow-md flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-60"
                 >
                   <Save className="w-4 h-4" />
-                  <span>{isSubmitting ? 'กำลังส่งใบสมัคร...' : 'ส่งใบสมัครกรรมการ'}</span>
+                  <span>{isSubmitting ? 'กำลังส่งใบสมัคร...' : `ส่งใบสมัครกรรมการ (${(applyForm.judges || []).length} ท่าน)`}</span>
                 </button>
               </div>
             </form>
@@ -1446,15 +1918,22 @@ const Committees = ({ setCurrentPath, currentPath = '' }) => {
           onClick={() => !isSubmitting && setIsAdminModalOpen(false)}
         >
           <div
-            className="bg-white p-6 sm:p-7 rounded-4xl border border-slate-100 max-w-lg w-full my-auto max-h-[90dvh] overflow-y-auto space-y-4 shadow-2xl"
+            className="bg-white p-6 sm:p-7 rounded-4xl border border-slate-100 max-w-2xl w-full my-auto max-h-[90dvh] overflow-y-auto space-y-4 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="text-lg font-extrabold text-slate-900 font-prompt">
-                {editingId
-                  ? 'แก้ไข & ตรวจสอบข้อมูลกรรมการตัดสิน'
-                  : 'เพิ่ม / แต่งตั้งกรรมการตัดสิน'}
-              </h3>
+              <div>
+                <h3 className="text-lg font-extrabold text-slate-900 font-prompt">
+                  {editingId
+                    ? 'แก้ไข & ตรวจสอบข้อมูลกรรมการตัดสิน'
+                    : 'เพิ่ม / แต่งตั้งกรรมการตัดสิน'}
+                </h3>
+                {!editingId && (
+                  <p className="text-xs text-slate-500 font-sarabun">
+                    เลือกหมวดหมู่และเพิ่มรายชื่อได้สูงสุด {MAX_JUDGES_PER_SUBMIT} ท่านต่อครั้ง
+                  </p>
+                )}
+              </div>
               <button
                 type="button"
                 disabled={isSubmitting}
@@ -1518,122 +1997,40 @@ const Committees = ({ setCurrentPath, currentPath = '' }) => {
                 )}
               </div>
 
-              <div>
-                <label className="text-slate-800 block mb-1 font-bold text-xs font-prompt">
-                  ชื่อ-นามสกุล *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={adminForm.name}
-                  onChange={(e) =>
-                    setAdminForm((p) => ({ ...p, name: e.target.value }))
-                  }
-                  placeholder="เช่น ดร.สมเกียรติ ปัญญาวงศ์"
-                  className="w-full px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-slate-800 text-sm focus:outline-none focus:border-blue-500"
-                />
-              </div>
+              <CategoryAndCompPicker
+                group={adminForm.group}
+                onSelectGroup={(g) =>
+                  setAdminForm((p) => ({ ...p, group: g, competitionId: '' }))
+                }
+                groupSearch={adminGroupSearch}
+                onGroupSearchChange={setAdminGroupSearch}
+                competitionId={adminForm.competitionId}
+                onSelectCompetition={(id) =>
+                  setAdminForm((p) => ({ ...p, competitionId: id }))
+                }
+                compSearch={adminCompSearch}
+                onCompSearchChange={setAdminCompSearch}
+                groupCompetitions={adminGroupCompetitions}
+                allGroups={
+                  adminForm.group && !COMPETITION_GROUPS.includes(adminForm.group)
+                    ? [adminForm.group, ...COMPETITION_GROUPS]
+                    : COMPETITION_GROUPS
+                }
+              />
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="text-slate-800 block mb-1 font-bold text-xs font-prompt">
-                    ตำแหน่งในการแข่งขัน
-                  </label>
-                  <select
-                    value={adminForm.position}
-                    onChange={(e) =>
-                      setAdminForm((p) => ({ ...p, position: e.target.value }))
-                    }
-                    className="w-full px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-slate-800 text-sm focus:outline-none focus:border-blue-500 cursor-pointer"
-                  >
-                    {POSITIONS.map((pos) => (
-                      <option key={pos} value={pos}>{pos}</option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="text-slate-800 block mb-1 font-bold text-xs font-prompt">
-                    กลุ่มรายการแข่งขัน
-                  </label>
-                  <select
-                    value={adminForm.group}
-                    onChange={(e) =>
-                      setAdminForm((p) => ({
-                        ...p,
-                        group: e.target.value,
-                        competitionId: '',
-                      }))
-                    }
-                    className="w-full px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-slate-800 text-sm focus:outline-none focus:border-blue-500 cursor-pointer"
-                  >
-                    {adminForm.group && !COMPETITION_GROUPS.includes(adminForm.group) && (
-                      <option value={adminForm.group}>{adminForm.group}</option>
-                    )}
-                    {COMPETITION_GROUPS.map((g) => (
-                      <option key={g} value={g}>{g}</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label className="text-slate-800 block mb-1 font-bold text-xs font-prompt">
-                  รายการแข่งขันเฉพาะ (ถ้ามี)
-                </label>
-                <select
-                  value={adminForm.competitionId}
-                  onChange={(e) =>
-                    setAdminForm((p) => ({ ...p, competitionId: e.target.value }))
-                  }
-                  className="w-full px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-slate-800 text-sm focus:outline-none focus:border-blue-500 cursor-pointer"
-                >
-                  <option value="">ไม่ระบุเฉพาะเจาะจง (ทุกรายการในหมวด)</option>
-                  {adminGroupCompetitions.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      [{c.level}] {c.code} - {c.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="text-slate-800 block mb-1 font-bold text-xs font-prompt">
-                    หน่วยงาน / โรงเรียนต้นสังกัด
-                  </label>
-                  <input
-                    type="text"
-                    list="silapa-admin-schools-datalist"
-                    value={adminForm.workplace}
-                    onChange={(e) =>
-                      setAdminForm((p) => ({ ...p, workplace: e.target.value }))
-                    }
-                    placeholder="เช่น โรงเรียนอนุบาลยโสธร"
-                    className="w-full px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-slate-800 text-sm focus:outline-none focus:border-blue-500"
-                  />
-                  <datalist id="silapa-admin-schools-datalist">
-                    {(schools || []).map((s) => (
-                      <option key={s.id || s.name} value={s.name} />
-                    ))}
-                  </datalist>
-                </div>
-
-                <div>
-                  <label className="text-slate-800 block mb-1 font-bold text-xs font-prompt">
-                    เบอร์โทรศัพท์
-                  </label>
-                  <input
-                    type="tel"
-                    value={adminForm.phone}
-                    onChange={(e) =>
-                      setAdminForm((p) => ({ ...p, phone: e.target.value }))
-                    }
-                    placeholder="08x-xxx-xxxx"
-                    className="w-full px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-slate-800 text-sm font-mono focus:outline-none focus:border-blue-500"
-                  />
-                </div>
-              </div>
+              <JudgeRowsSection
+                judges={adminForm.judges || []}
+                onChangeJudge={(idx, field, val) =>
+                  updateFormJudge(setAdminForm, idx, field, val)
+                }
+                onAddJudge={() => addFormJudgeRow(setAdminForm)}
+                onRemoveJudge={(idx) => removeFormJudgeRow(setAdminForm, idx)}
+                scopedSchools={adminScopedSchools}
+                datalistId="silapa-admin-schools-datalist"
+                isNetworkStage={effectiveAdminStage === 'network'}
+                networkName={effectiveAdminNetwork}
+                isSingleEdit={Boolean(editingId)}
+              />
 
               <div>
                 <label className="text-slate-800 block mb-1 font-bold text-xs font-prompt">
@@ -1701,7 +2098,13 @@ const Committees = ({ setCurrentPath, currentPath = '' }) => {
                   className="px-6 py-2.5 rounded-full bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm shadow-md flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-60"
                 >
                   <Save className="w-4 h-4" />
-                  <span>{isSubmitting ? 'กำลังบันทึก...' : 'บันทึกข้อมูล'}</span>
+                  <span>
+                    {isSubmitting
+                      ? 'กำลังบันทึก...'
+                      : editingId
+                      ? 'บันทึกการแก้ไข'
+                      : `บันทึกข้อมูล (${(adminForm.judges || []).length} ท่าน)`}
+                  </span>
                 </button>
               </div>
             </form>
