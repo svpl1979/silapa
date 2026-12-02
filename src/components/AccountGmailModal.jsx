@@ -17,7 +17,7 @@ const GoogleMark = () => (
 );
 
 const AccountGmailModal = ({ isOpen, onClose }) => {
-  const { user, effectiveRoles, linkMyGmail, unlinkMyGmail, canSelfBindGmail } = useAuth();
+  const { user, effectiveRoles, linkMyGmail, unlinkMyGmail, canSelfBindGmail, canSelfUnbindGmail } = useAuth();
   const { addToast, confirmDialog } = useToast();
   const [isWorking, setIsWorking] = useState(false);
 
@@ -188,7 +188,7 @@ const AccountGmailModal = ({ isOpen, onClose }) => {
               </div>
             </div>
 
-            {canSelfBindGmail ? (
+            {canSelfUnbindGmail ? (
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
@@ -211,7 +211,7 @@ const AccountGmailModal = ({ isOpen, onClose }) => {
               </div>
             ) : (
               <p className="text-[11px] text-emerald-800 bg-white/80 border border-emerald-200 rounded-xl px-3 py-2 font-sarabun">
-                หากต้องการเปลี่ยนหรือยกเลิก Gmail ของโรงเรียน กรุณาแจ้งแอดมินเครือข่ายหรือแอดมินสูงสุด
+                หากต้องการเปลี่ยนหรือยกเลิก Gmail ของโรงเรียน กรุณาแจ้ง <strong>แอดมินเครือข่าย / แอดมินเขตพื้นที่ / แอดมินสูงสุด</strong>
               </p>
             )}
           </div>
@@ -219,10 +219,10 @@ const AccountGmailModal = ({ isOpen, onClose }) => {
           <div className="rounded-2xl bg-amber-50/90 border border-amber-200 p-4 space-y-1.5">
             <p className="text-xs font-bold font-prompt text-amber-900 flex items-center gap-1.5">
               <Lock className="w-4 h-4 text-amber-600 shrink-0" />
-              <span>จำกัดการผูก Gmail สำหรับบัญชีโรงเรียน</span>
+              <span>ติดต่อแอดมินเพื่อดำเนินการผูก Gmail</span>
             </p>
             <p className="text-[11px] text-amber-800 font-sarabun leading-relaxed">
-              เพื่อป้องกันการแอบอ้างเข้าถึงบัญชีโรงเรียน ระบบไม่อนุญาตให้ผูก Gmail ด้วยตนเอง หากต้องการเข้าสู่ระบบด้วย Gmail กรุณาแจ้ง <strong>แอดมินเครือข่าย</strong> หรือ <strong>แอดมินสูงสุด</strong> ให้ผูกอีเมลจากหน้าจัดการผู้ใช้งาน
+              กรุณาแจ้ง <strong>แอดมินเครือข่าย / แอดมินเขตพื้นที่ / แอดมินสูงสุด</strong> เพื่อดำเนินการผูกหรือเปลี่ยนแปลง Gmail ให้จากหน้าจัดการผู้ใช้งาน
             </p>
           </div>
         ) : (
@@ -233,7 +233,8 @@ const AccountGmailModal = ({ isOpen, onClose }) => {
                 <span>ยังไม่ได้ผูกบัญชี Gmail</span>
               </p>
               <p className="text-[11px] text-slate-600 font-sarabun leading-relaxed">
-                ยืนยันตัวตนผ่านหน้าต่าง Google เพื่อผูกบัญชี Gmail ของคุณอย่างปลอดภัย สำหรับเข้าสู่ระบบในคลิกเดียว
+                ยืนยันตัวตนผ่านหน้าต่าง Google เพื่อผูกบัญชี Gmail ของคุณอย่างปลอดภัย สำหรับเข้าสู่ระบบครั้งถัดไปในคลิกเดียว
+                {!canSelfUnbindGmail && ' (เมื่อผูกแล้ว หากต้องการเปลี่ยนภายหลัง กรุณาแจ้งแอดมินเครือข่าย/เขตพื้นที่)'}
               </p>
             </div>
 

@@ -58,7 +58,11 @@ const Register = ({ setCurrentPath, currentPath = '' }) => {
     return allSchools.find((s) => s.id === clean || s.code === clean) || null;
   }, [allSchools, schoolIdInput]);
 
-  const gmailValid = useMemo(() => isGmailAddress(form.requestedGmail), [form.requestedGmail]);
+  const gmailInputTrimmed = (form.requestedGmail || '').trim();
+  const gmailValid = useMemo(
+    () => !gmailInputTrimmed || isGmailAddress(gmailInputTrimmed),
+    [gmailInputTrimmed]
+  );
   const passwordMatchesSchoolId = Boolean(
     matchedSchool &&
       form.password.trim() &&
@@ -80,8 +84,8 @@ const Register = ({ setCurrentPath, currentPath = '' }) => {
       addToast('กรุณาระบุชื่อ-นามสกุลผู้รับผิดชอบ (แอดมินโรงเรียน)', 'error');
       return;
     }
-    if (!gmailValid) {
-      addToast('กรุณาระบุบัญชี Gmail (@gmail.com) ที่ต้องการผูกกับบัญชีโรงเรียน', 'error');
+    if (gmailInputTrimmed && !gmailValid) {
+      addToast('หากกรอกอีเมลผูกบัญชี กรุณาระบุบัญชี @gmail.com ให้ถูกต้อง (หรือเว้นว่างเพื่อผูกภายหลัง)', 'error');
       return;
     }
     if (form.password.trim().length < 6) {
@@ -152,13 +156,26 @@ const Register = ({ setCurrentPath, currentPath = '' }) => {
             </div>
             <div className="flex justify-between gap-2 pt-1.5 border-t border-slate-200">
               <span className="text-slate-500">Gmail ที่แจ้งขอผูก:</span>
-              <strong className="text-blue-700 break-all text-right">{submittedRecord.requestedGmail}</strong>
+              {submittedRecord.requestedGmail ? (
+                <strong className="text-blue-700 break-all text-right">{submittedRecord.requestedGmail}</strong>
+              ) : (
+                <span className="text-slate-500 text-right">ยังไม่ระบุ (กดผูกผ่านปุ่ม Google ได้หลังเข้าสู่ระบบ)</span>
+              )}
             </div>
           </div>
 
           <p className="text-xs text-slate-500 font-sarabun bg-blue-50/80 border border-blue-100 rounded-xl p-3 leading-relaxed">
-            เมื่อแอดมินอนุมัติและผูก Gmail เรียบร้อยแล้ว คุณสามารถเข้าสู่ระบบได้ทั้งด้วย{' '}
-            <strong>ปุ่ม Google (Gmail)</strong> หรือ <strong>รหัสโรงเรียน + รหัสผ่านที่คุณตั้งไว้</strong>
+            {submittedRecord.requestedGmail ? (
+              <>
+                เมื่อแอดมินอนุมัติและผูก Gmail เรียบร้อยแล้ว คุณสามารถเข้าสู่ระบบได้ทั้งด้วย{' '}
+                <strong>ปุ่ม Google (Gmail)</strong> หรือ <strong>รหัสโรงเรียน + รหัสผ่านที่คุณตั้งไว้</strong>
+              </>
+            ) : (
+              <>
+                เมื่อแอดมินอนุมัติแล้ว ให้เข้าสู่ระบบด้วย <strong>รหัสโรงเรียน + รหัสผ่านที่คุณตั้งไว้</strong>{' '}
+                และสามารถกดปุ่ม <strong>ผูก Gmail</strong> ภายในระบบได้ทันทีเมื่อพร้อม
+              </>
+            )}
           </p>
 
           <button
@@ -192,7 +209,7 @@ const Register = ({ setCurrentPath, currentPath = '' }) => {
             สมัครแอดมินโรงเรียน
           </h2>
           <p className="text-sm text-slate-500 font-sarabun">
-            กรอกรหัสสถานศึกษา 10 หลัก และแจ้งบัญชี Gmail ที่ต้องการผูก เพื่อให้แอดมินเครือข่าย / เขตพื้นที่ ตรวจสอบและอนุมัติ
+            กรอกรหัสสถานศึกษา 10 หลัก และตั้งรหัสผ่านใหม่ เพื่อให้แอดมินเครือข่าย / เขตพื้นที่ ตรวจสอบและอนุมัติ (ระบุ Gmail ตอนสมัคร หรือค่อยกดผูกหลังล็อกอินก็ได้)
           </p>
         </div>
 
@@ -207,15 +224,15 @@ const Register = ({ setCurrentPath, currentPath = '' }) => {
               <strong>ขั้นที่ 1:</strong> กรอก <strong>รหัสโรงเรียน 10 หลัก</strong> เพื่อดึงชื่อโรงเรียนและกลุ่มเครือข่ายจากฐานข้อมูล สพป.ยโสธร เขต 1
             </li>
             <li>
-              <strong>ขั้นที่ 2:</strong> กรอกชื่อผู้รับผิดชอบ, <strong>บัญชี Gmail ที่ต้องการผูก</strong> และตั้งรหัสผ่านใหม่ (ห้ามใช้รหัสโรงเรียนเป็นรหัสผ่าน)
+              <strong>ขั้นที่ 2:</strong> กรอกชื่อผู้รับผิดชอบ ตั้งรหัสผ่านใหม่ (ห้ามใช้รหัสโรงเรียนเป็นรหัสผ่าน) และแจ้ง <strong>Gmail</strong> ได้หากพร้อม (ไม่บังคับ)
             </li>
             <li>
-              <strong>ขั้นที่ 3:</strong> รอ <strong>แอดมินเครือข่าย / แอดมินเขตพื้นที่ / แอดมินสูงสุด</strong> อนุมัติและผูก Gmail ให้ จึงจะเข้าสู่ระบบได้
+              <strong>ขั้นที่ 3:</strong> รอ <strong>แอดมินเครือข่าย / แอดมินเขตพื้นที่ / แอดมินสูงสุด</strong> อนุมัติ — หากยังไม่ผูก Gmail ตอนสมัคร สามารถกดปุ่มผูก Gmail ด้วย Google ได้เองหลังล็อกอิน
             </li>
           </ul>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-5 font-sarabun">
+        <form onSubmit={handleSubmit} autoComplete="off" className="space-y-5 font-sarabun">
           {/* STEP 1: 10-Digit School ID First */}
           <div className="p-4 sm:p-5 rounded-2xl bg-slate-50/90 border border-slate-200 space-y-3">
             <div className="flex items-center justify-between gap-2">
@@ -237,6 +254,8 @@ const Register = ({ setCurrentPath, currentPath = '' }) => {
                   <Hash className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
                   <input
                     type="text"
+                    name="silapa_reg_school_id"
+                    autoComplete="off"
                     inputMode="numeric"
                     list="register-schools-id-list"
                     value={schoolIdInput}
@@ -309,7 +328,7 @@ const Register = ({ setCurrentPath, currentPath = '' }) => {
               <span className="w-6 h-6 rounded-full bg-blue-600 text-white text-xs font-extrabold flex items-center justify-center">
                 2
               </span>
-              <span>ข้อมูลแอดมินโรงเรียน · ช่องผูก Gmail · ตั้งรหัสผ่านใหม่</span>
+              <span>ข้อมูลแอดมินโรงเรียน · ตั้งรหัสผ่านใหม่ · ผูก Gmail (ถ้าพร้อม)</span>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -321,6 +340,8 @@ const Register = ({ setCurrentPath, currentPath = '' }) => {
                   <User className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
                   <input
                     type="text"
+                    name="silapa_reg_display_name"
+                    autoComplete="off"
                     value={form.displayName}
                     onChange={(e) => setForm({ ...form, displayName: e.target.value })}
                     placeholder="เช่น นางสมศรี เรียนดี"
@@ -338,6 +359,8 @@ const Register = ({ setCurrentPath, currentPath = '' }) => {
                   <Phone className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
                   <input
                     type="tel"
+                    name="silapa_reg_phone"
+                    autoComplete="off"
                     value={form.phone}
                     onChange={(e) => setForm({ ...form, phone: e.target.value })}
                     placeholder="เช่น 08x-xxx-xxxx"
@@ -345,34 +368,6 @@ const Register = ({ setCurrentPath, currentPath = '' }) => {
                   />
                 </div>
               </div>
-            </div>
-
-            {/* Required Gmail Binding Field */}
-            <div className="p-4 rounded-2xl bg-indigo-50/60 border border-indigo-200/90 space-y-2">
-              <label className="text-slate-900 font-bold text-xs sm:text-sm flex items-center gap-2 font-prompt">
-                <GoogleBadgeIcon />
-                <span>ช่องผูก Gmail สำหรับเข้าสู่ระบบ (ต้องแจ้งตอนสมัคร) *</span>
-              </label>
-              <div className="relative">
-                <Mail className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-indigo-500" />
-                <input
-                  type="email"
-                  value={form.requestedGmail}
-                  onChange={(e) => setForm({ ...form, requestedGmail: e.target.value })}
-                  placeholder="example.school@gmail.com"
-                  className="w-full pl-10 pr-3.5 py-2.5 rounded-xl bg-white border border-indigo-200 text-slate-900 text-sm focus:outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10"
-                  required
-                />
-              </div>
-              {form.requestedGmail.trim() && !gmailValid ? (
-                <p className="text-xs text-rose-600 font-semibold">
-                  กรุณาระบุอีเมลที่ลงท้ายด้วย @gmail.com เท่านั้น
-                </p>
-              ) : (
-                <p className="text-xs text-indigo-800/80 leading-relaxed">
-                  แอดมินเครือข่าย / แอดมินเขตพื้นที่ / แอดมินสูงสุด จะตรวจสอบและผูก Gmail นี้ให้เมื่ออนุมัติ เพื่อใช้กดปุ่มเข้าสู่ระบบด้วย Google ได้อย่างปลอดภัย
-                </p>
-              )}
             </div>
 
             {/* Custom Password (must NOT equal schoolId) */}
@@ -385,6 +380,8 @@ const Register = ({ setCurrentPath, currentPath = '' }) => {
                   <Key className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
                   <input
                     type={showPassword ? 'text' : 'password'}
+                    name="silapa_reg_new_password"
+                    autoComplete="new-password"
                     value={form.password}
                     onChange={(e) => setForm({ ...form, password: e.target.value })}
                     placeholder="ตั้งรหัสผ่านที่ไม่ใช่รหัสโรงเรียน"
@@ -415,6 +412,8 @@ const Register = ({ setCurrentPath, currentPath = '' }) => {
                   <ShieldCheck className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
                   <input
                     type={showPassword ? 'text' : 'password'}
+                    name="silapa_reg_confirm_password"
+                    autoComplete="new-password"
                     value={form.confirmPassword}
                     onChange={(e) => setForm({ ...form, confirmPassword: e.target.value })}
                     placeholder="พิมพ์รหัสผ่านอีกครั้ง"
@@ -429,6 +428,42 @@ const Register = ({ setCurrentPath, currentPath = '' }) => {
                   </p>
                 )}
               </div>
+            </div>
+
+            {/* Optional Gmail Binding Field (placed after passwords + autoComplete=off to prevent browser autofill) */}
+            <div className="p-4 rounded-2xl bg-indigo-50/60 border border-indigo-200/90 space-y-2">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <label className="text-slate-900 font-bold text-xs sm:text-sm flex items-center gap-2 font-prompt">
+                  <GoogleBadgeIcon />
+                  <span>ช่องผูก Gmail สำหรับเข้าสู่ระบบ</span>
+                </label>
+                <span className="px-2.5 py-0.5 rounded-full bg-white text-indigo-700 border border-indigo-200 text-[11px] font-bold font-prompt">
+                  ไม่บังคับ (ผูกภายหลังได้)
+                </span>
+              </div>
+              <div className="relative">
+                <Mail className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-indigo-500" />
+                <input
+                  type="text"
+                  inputMode="email"
+                  name="silapa_reg_optional_gmail"
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={form.requestedGmail}
+                  onChange={(e) => setForm({ ...form, requestedGmail: e.target.value })}
+                  placeholder="example.school@gmail.com (เว้นว่างได้หากยังไม่พร้อม)"
+                  className="w-full pl-10 pr-3.5 py-2.5 rounded-xl bg-white border border-indigo-200 text-slate-900 text-sm focus:outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10"
+                />
+              </div>
+              {gmailInputTrimmed && !gmailValid ? (
+                <p className="text-xs text-rose-600 font-semibold">
+                  หากระบุอีเมล กรุณาระบุบัญชีที่ลงท้ายด้วย @gmail.com เท่านั้น (หรือลบออกให้ว่างเพื่อไปผูกทีหลัง)
+                </p>
+              ) : (
+                <p className="text-xs text-indigo-800/80 leading-relaxed">
+                  หากกรอกไว้ตอนสมัคร แอดมินจะอนุมัติพร้อมผูก Gmail ให้ทันที — หรือหากยังไม่พร้อม สามารถเว้นว่างไว้ แล้วค่อยกดปุ่ม <strong>ผูก Gmail</strong> หลังจากได้รับการอนุมัติและเข้าสู่ระบบด้วยรหัสผ่านก็ได้ครับ
+                </p>
+              )}
             </div>
           </div>
 

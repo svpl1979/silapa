@@ -13,7 +13,7 @@ import UserAvatar from './UserAvatar';
 import { THEME_OPTIONS, applyThemeToDocument, getStoredTheme, normalizeThemeId } from '../utils/themeConfig';
 
 const Navbar = ({ currentPath, setCurrentPath, toggleSidebar }) => {
-  const { user, logout, isAdmin, canManageAll, roleMeta, isScorer, canRegisterSchool } = useAuth();
+  const { user, logout, isAdmin, canManageAll, roleMeta, isScorer, canRegisterSchool, canSelfBindGmail } = useAuth();
   const { settings, updateSettings } = useCompetition();
   const { addToast } = useToast();
 
@@ -218,17 +218,33 @@ const Navbar = ({ currentPath, setCurrentPath, toggleSidebar }) => {
                         <span>{user.network}</span>
                       </span>
                     )}
-                    <span
-                      className={`hidden md:inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold font-prompt border ${
-                        user.linkedGmail
-                          ? 'bg-emerald-400/25 text-emerald-50 border-emerald-200/60'
-                          : 'bg-white/15 text-pink-50 border-white/25'
-                      }`}
-                    >
-                      <Mail className="w-2.5 h-2.5 shrink-0" />
-                      <span>{user.linkedGmail ? 'Gmail' : 'ผูก Gmail'}</span>
-                    </span>
+                    {user.linkedGmail && (
+                      <span
+                        className="hidden md:inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold font-prompt border bg-emerald-400/25 text-emerald-50 border-emerald-200/60"
+                      >
+                        <Mail className="w-2.5 h-2.5 shrink-0" />
+                        <span>Gmail</span>
+                      </span>
+                    )}
                   </button>
+
+                  {/* Prominent Quick Bind-Gmail Pill right next to user badge when logged in via user/password without Gmail */}
+                  {!user.linkedGmail && canSelfBindGmail && (
+                    <button
+                      type="button"
+                      onClick={() => setIsAccountModalOpen(true)}
+                      title="คลิกเพื่อผูกบัญชี Google (Gmail) สำหรับเข้าสู่ระบบในคลิกเดียว"
+                      className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full bg-white hover:bg-amber-50 text-slate-800 border-2 border-amber-300 shadow-sm text-xs font-extrabold font-prompt whitespace-nowrap shrink-0 cursor-pointer transition-all"
+                    >
+                      <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                        <path fill="#EA4335" d="M12 10.2v3.9h5.5c-.24 1.26-.96 2.33-2.05 3.04l3.31 2.57c1.93-1.78 3.04-4.4 3.04-7.51 0-.72-.06-1.42-.19-2.09H12z" />
+                        <path fill="#4285F4" d="M12 22c2.75 0 5.06-.91 6.75-2.47l-3.31-2.57c-.91.61-2.08.98-3.44.98-2.64 0-4.88-1.78-5.68-4.18H2.9v2.65C4.58 19.74 8.03 22 12 22z" />
+                        <path fill="#FBBC05" d="M6.32 13.76A5.97 5.97 0 0 1 6 12c0-.61.11-1.2.32-1.76V7.59H2.9A9.98 9.98 0 0 0 2 12c0 1.61.39 3.13 1.07 4.41l3.25-2.65z" />
+                        <path fill="#34A853" d="M12 6.06c1.5 0 2.84.52 3.9 1.53l2.92-2.92C17.05 3.02 14.74 2 12 2 8.03 2 4.58 4.26 2.9 7.59l3.42 2.65c.8-2.4 3.04-4.18 5.68-4.18z" />
+                      </svg>
+                      <span>ผูก Gmail</span>
+                    </button>
+                  )}
 
                   {/* Logout button */}
                   <button

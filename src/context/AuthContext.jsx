@@ -664,8 +664,8 @@ export const AuthProvider = ({ children }) => {
     if (!cleanName) {
       return { success: false, message: 'กรุณาระบุชื่อ-นามสกุลผู้รับผิดชอบ (แอดมินโรงเรียน)' };
     }
-    if (!isGmailAddress(cleanGmail)) {
-      return { success: false, message: 'กรุณาระบุบัญชี Gmail (@gmail.com) ที่ต้องการผูกกับบัญชีโรงเรียนให้ถูกต้อง' };
+    if (cleanGmail && !isGmailAddress(cleanGmail)) {
+      return { success: false, message: 'หากระบุอีเมลผูกบัญชี กรุณาระบุบัญชี Gmail (@gmail.com) ให้ถูกต้อง (หรือเว้นว่างเพื่อผูกภายหลัง)' };
     }
     if (trimmedPw.length < 6) {
       return { success: false, message: 'กรุณาตั้งรหัสผ่านอย่างน้อย 6 ตัวอักษร' };
@@ -698,7 +698,7 @@ export const AuthProvider = ({ children }) => {
         uid: `schreq-${matchedSchool.id}-${Date.now()}`,
         displayName: cleanName,
         phone: cleanPhone,
-        email: cleanGmail,
+        email: cleanGmail || `${matchedSchool.id}@silapa.go.th`,
         requestedGmail: cleanGmail,
         linkedGmail: '',
         authEmail: signRes.authEmail,
@@ -1264,8 +1264,10 @@ export const AuthProvider = ({ children }) => {
     }
   }, [loadScopedUsers]);
 
-  // Only appointed admins & scorers may self-bind Gmail via verified Google Sign-In Popup (prevents hijacking 10-digit school accounts)
-  const canSelfBindGmail = useMemo(
+  // Appointed admins & scorers can bind/change/unbind Gmail anytime.
+  // Approved school_admin accounts can self-bind FIRST-TIME ONLY (when linkedGmail is empty);
+  // changing or unbinding an existing school Gmail requires Network / District / Super Admin.
+  const canSelfManageGmail = useMemo(
     () =>
       effectiveRoles.some((r) =>
         [ROLES.SUPER_ADMIN, ROLES.DISTRICT_ADMIN, ROLES.NETWORK_ADMIN, ROLES.SCORER].includes(r)
@@ -1273,7 +1275,16 @@ export const AuthProvider = ({ children }) => {
     [effectiveRoles]
   );
 
-  // Self-service bind Gmail via verified Google Popup ONLY (no manual email entry, disabled for pure school_admin)
+  const canSelfBindGmail = useMemo(
+    () =>
+      canSelfManageGmail ||
+      (effectiveRoles.includes(ROLES.SCHOOL_ADMIN) && !user?.linkedGmail),
+    [canSelfManageGmail, effectiveRoles, user?.linkedGmail]
+  );
+
+  const canSelfUnbindGmail = canSelfManageGmail;
+
+  // Self-service bind Gmail via verified Google Popup ONLY (no manual email entry)
   const linkMyGmail = useCallback(async () => {
     if (!user?.uid) {
       return { success: false, message: 'กรุณาเข้าสู่ระบบก่อนดำเนินการผูกบัญชี Gmail' };
@@ -1281,7 +1292,7 @@ export const AuthProvider = ({ children }) => {
     if (!canSelfBindGmail) {
       return {
         success: false,
-        message: 'เพื่อความปลอดภัย บัญชีโรงเรียนไม่สามารถผูก Gmail ด้วยตนเองได้ กรุณาแจ้งแอดมินเครือข่ายหรือแอดมินสูงสุดดำเนินการให้',
+        message: 'บัญชีโรงเรียนผูก Gmail ไว้แล้ว หากต้องการเปลี่ยนหรือยกเลิก กรุณาติดต่อแอดมินเครือข่าย / แอดมินเขตพื้นที่ / แอดมินสูงสุด',
       };
     }
     if (!auth || !googleProvider || isMockFirebase) {
@@ -1350,10 +1361,10 @@ export const AuthProvider = ({ children }) => {
 
   const unlinkMyGmail = useCallback(async () => {
     if (!user?.uid) return { success: false };
-    if (!canSelfBindGmail) {
+    if (!canSelfUnbindGmail) {
       return {
         success: false,
-        message: 'บัญชีโรงเรียนไม่สามารถยกเลิกการผูก Gmail ด้วยตนเองได้ กรุณาแจ้งแอดมินเครือข่ายหรือแอดมินสูงสุด',
+        message: 'บัญชีโรงเรียนไม่สามารถยกเลิกการผูก Gmail ด้วยตนเองได้ กรุณาแจ้งแอดมินเครือข่าย / แอดมินเขตพื้นที่ / แอดมินสูงสุด',
       };
     }
     const patch = {
@@ -1376,7 +1387,7 @@ export const AuthProvider = ({ children }) => {
     setUser(nextUser);
     safeWriteLS('silapa_auth_user', nextUser);
     return { success: true };
-  }, [user, canSelfBindGmail]);
+  }, [user, canSelfUnbindGmail]);
 
   const value = {
     user,
@@ -1386,6 +1397,7 @@ export const AuthProvider = ({ children }) => {
     linkMyGmail,
     unlinkMyGmail,
     canSelfBindGmail,
+    canSelfUnbindGmail,
     register,
     logout,
     approveUser,

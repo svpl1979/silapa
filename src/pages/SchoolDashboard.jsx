@@ -1,6 +1,7 @@
 import React, { useMemo, useState, useEffect } from 'react';
 import { useAuth, ROLES } from '../context/AuthContext';
 import { useCompetition } from '../context/CompetitionContext';
+import { useToast } from '../context/ToastContext';
 import { getNetworkScheduleStatus, NETWORK_STAGE_OPTIONS } from '../utils/scheduleUtils';
 import { normalizeEntryMembers } from '../utils/memberUtils';
 import {
@@ -10,7 +11,9 @@ import {
 } from 'lucide-react';
 
 const SchoolDashboard = ({ setCurrentPath }) => {
-  const { user, effectiveRoles, roleMeta, canRegisterSchool, canScoreTasks } = useAuth();
+  const { user, effectiveRoles, roleMeta, canRegisterSchool, canScoreTasks, canSelfBindGmail, linkMyGmail } = useAuth();
+  const { addToast } = useToast();
+  const [isBindingGmail, setIsBindingGmail] = useState(false);
   const {
     schools,
     networkRegistrations,
@@ -471,6 +474,56 @@ const SchoolDashboard = ({ setCurrentPath }) => {
           </div>
         </div>
       </div>
+
+      {/* Quick Bind-Gmail Banner (shown only when logged in without a linked Gmail yet) */}
+      {!user.linkedGmail && canSelfBindGmail && (
+        <div className="rounded-3xl bg-gradient-to-r from-indigo-50 via-sky-50 to-white border border-indigo-200/90 p-4 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+          <div className="flex items-start gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-2xl bg-white border border-indigo-200 shadow-xs flex items-center justify-center shrink-0">
+              <svg className="w-5 h-5" viewBox="0 0 24 24" aria-hidden="true">
+                <path fill="#EA4335" d="M12 10.2v3.9h5.5c-.24 1.26-.96 2.33-2.05 3.04l3.31 2.57c1.93-1.78 3.04-4.4 3.04-7.51 0-.72-.06-1.42-.19-2.09H12z" />
+                <path fill="#4285F4" d="M12 22c2.75 0 5.06-.91 6.75-2.47l-3.31-2.57c-.91.61-2.08.98-3.44.98-2.64 0-4.88-1.78-5.68-4.18H2.9v2.65C4.58 19.74 8.03 22 12 22z" />
+                <path fill="#FBBC05" d="M6.32 13.76A5.97 5.97 0 0 1 6 12c0-.61.11-1.2.32-1.76V7.59H2.9A9.98 9.98 0 0 0 2 12c0 1.61.39 3.13 1.07 4.41l3.25-2.65z" />
+                <path fill="#34A853" d="M12 6.06c1.5 0 2.84.52 3.9 1.53l2.92-2.92C17.05 3.02 14.74 2 12 2 8.03 2 4.58 4.26 2.9 7.59l3.42 2.65c.8-2.4 3.04-4.18 5.68-4.18z" />
+              </svg>
+            </div>
+            <div className="min-w-0">
+              <p className="text-sm font-extrabold font-prompt text-slate-900">
+                ยังไม่ได้ผูกบัญชี Google (Gmail)
+              </p>
+              <p className="text-xs text-slate-600 font-sarabun leading-relaxed">
+                ผูก Gmail ตอนนี้เพื่อให้ครั้งถัดไปกดเข้าสู่ระบบด้วย Google ได้ในคลิกเดียว (ยืนยันผ่านหน้าต่าง Google อย่างปลอดภัย)
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={isBindingGmail}
+            onClick={async () => {
+              setIsBindingGmail(true);
+              try {
+                const res = await linkMyGmail();
+                if (res.success) {
+                  addToast(`ผูกบัญชี Gmail "${res.email}" เรียบร้อยแล้ว`, 'success');
+                } else if (res.message) {
+                  addToast(res.message, 'warning');
+                }
+              } finally {
+                setIsBindingGmail(false);
+              }
+            }}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-2xl bg-white hover:bg-indigo-50 text-slate-900 border border-indigo-300 shadow-xs text-xs sm:text-sm font-extrabold font-prompt shrink-0 cursor-pointer transition-all disabled:opacity-60"
+          >
+            <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+              <path fill="#EA4335" d="M12 10.2v3.9h5.5c-.24 1.26-.96 2.33-2.05 3.04l3.31 2.57c1.93-1.78 3.04-4.4 3.04-7.51 0-.72-.06-1.42-.19-2.09H12z" />
+              <path fill="#4285F4" d="M12 22c2.75 0 5.06-.91 6.75-2.47l-3.31-2.57c-.91.61-2.08.98-3.44.98-2.64 0-4.88-1.78-5.68-4.18H2.9v2.65C4.58 19.74 8.03 22 12 22z" />
+              <path fill="#FBBC05" d="M6.32 13.76A5.97 5.97 0 0 1 6 12c0-.61.11-1.2.32-1.76V7.59H2.9A9.98 9.98 0 0 0 2 12c0 1.61.39 3.13 1.07 4.41l3.25-2.65z" />
+              <path fill="#34A853" d="M12 6.06c1.5 0 2.84.52 3.9 1.53l2.92-2.92C17.05 3.02 14.74 2 12 2 8.03 2 4.58 4.26 2.9 7.59l3.42 2.65c.8-2.4 3.04-4.18 5.68-4.18z" />
+            </svg>
+            <span>{isBindingGmail ? 'กำลังเชื่อมต่อ Google...' : 'ผูก Gmail ทันที'}</span>
+          </button>
+        </div>
+      )}
 
       {/* ========================================================= */}
       {/* 4-STEP SCHOOL PROGRESS & LIVE NETWORK PIPELINE             */}

@@ -500,7 +500,7 @@ service cloud.firestore {
     }
 
     // Self-registration for School Admin: must verify against official schools/{schoolId},
-    // remain strictly pending with no active linkedGmail, and declare a requested Gmail.
+    // remain strictly pending with no active linkedGmail; requestedGmail is optional (@gmail.com if provided).
     function canSelfRegisterPendingSchoolAdmin() {
       let nd = request.resource.data;
       let schId = strOf(nd.get('schoolId', ''));
@@ -516,7 +516,7 @@ service cloud.firestore {
         nd.get('authUid', '') == request.auth.uid &&
         nd.get('authEmail', '') == authEmail() &&
         nd.get('linkedGmail', '') == '' &&
-        reqGmail.lower().matches('.*@(gmail|googlemail)[.]com$') &&
+        (reqGmail == '' || reqGmail.lower().matches('.*@(gmail|googlemail)[.]com$')) &&
         schId != '' &&
         exists(schPath) &&
         nd.get('network', '') == get(schPath).data.get('network', '') &&
@@ -583,11 +583,16 @@ service cloud.firestore {
         oldRoles.hasOnly(['school_admin', 'scorer', '']);
     }
 
-    // Owner self-service update: profile, password hash, auth binding & Google photo ONLY.
-    // Privilege / scope fields are admin-only; pure school_admin cannot (re)bind Gmail.
+    // Owner self-service update: profile, auth binding & Google photo ONLY.
+    // Privilege / scope fields are admin-only.
+    // - Appointed admins & scorers may bind, change, or unbind their own Gmail.
+    // - Approved pure school_admin may bind Gmail FIRST-TIME ONLY (when linkedGmail is empty);
+    //   changing or unbinding an existing school Gmail requires Network / District / Super Admin.
     function canSelfUpdateUserDoc() {
       let changed = request.resource.data.diff(resource.data).affectedKeys();
       let newGmail = request.resource.data.get('linkedGmail', '');
+      let curGmail = strOf(resource.data.get('linkedGmail', ''));
+      let isValidGmail = newGmail is string && newGmail.lower().matches('.*@(gmail|googlemail)[.]com$');
       return ownsUserDoc(resource.data) &&
         !changed.hasAny([
           'role', 'roles', 'status', 'network', 'tier',
@@ -600,10 +605,13 @@ service cloud.firestore {
           !changed.hasAny(['linkedGmail']) ||
           (
             !isPureSchoolAdminDoc(resource.data) &&
-            (
-              newGmail == '' ||
-              (newGmail is string && newGmail.lower().matches('.*@(gmail|googlemail)[.]com$'))
-            )
+            (newGmail == '' || isValidGmail)
+          ) ||
+          (
+            isPureSchoolAdminDoc(resource.data) &&
+            resource.data.get('status', '') == 'active' &&
+            curGmail == '' &&
+            isValidGmail
           )
         );
     }

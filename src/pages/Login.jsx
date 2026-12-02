@@ -24,10 +24,10 @@ const ROLE_LOGIN_CONFIG = {
   school: {
     badge: 'School Admin',
     title: 'แอดมินโรงเรียน',
-    subtitle: 'ใช้รหัสโรงเรียน 10 หลักเป็นชื่อผู้ใช้และรหัสผ่านเริ่มต้น',
+    subtitle: 'เข้าสู่ระบบด้วยรหัสโรงเรียน + รหัสผ่านที่ตั้งไว้ หรือเข้าด้วย Gmail ที่ผูกไว้',
     label: 'รหัสโรงเรียน (10 หลัก) *',
     placeholder: 'ระบุรหัสโรงเรียน 10 หลัก (เช่น 1035430069)',
-    passwordPlaceholder: 'ระบุรหัสผ่าน หรือรหัสโรงเรียน 10 หลัก',
+    passwordPlaceholder: 'ระบุรหัสผ่านที่ตั้งไว้ตอนสมัคร',
     badgeClass: 'bg-blue-50 text-blue-700 border-blue-200',
     icon: School,
   },
@@ -83,6 +83,7 @@ const Login = ({ setCurrentPath, currentPath = '' }) => {
   const [showPassword, setShowPassword] = useState(false);
   const [selectedHelperNetwork, setSelectedHelperNetwork] = useState('');
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
+  const [unregisteredSchool, setUnregisteredSchool] = useState(null);
 
   const selectedRole = useMemo(() => {
     const queryStr = currentPath.includes('?') ? currentPath.split('?')[1] : window.location.search;
@@ -98,7 +99,7 @@ const Login = ({ setCurrentPath, currentPath = '' }) => {
   const roleConfig = ROLE_LOGIN_CONFIG[selectedRole] || {
     badge: 'Admin Portal',
     title: 'เข้าสู่ระบบผู้ดูแล',
-    subtitle: 'โรงเรียนใช้รหัส 10 หลักเป็นชื่อผู้ใช้และรหัสผ่านเริ่มต้น',
+    subtitle: 'เข้าสู่ระบบด้วยชื่อผู้ใช้/รหัสโรงเรียน หรือบัญชี Google (Gmail) ที่ผูกไว้',
     label: 'ชื่อผู้ใช้ / รหัสโรงเรียน *',
     placeholder: 'รหัสโรงเรียน 10 หลัก หรือชื่อผู้ใช้',
     passwordPlaceholder: 'ระบุรหัสผ่านของคุณ',
@@ -161,21 +162,21 @@ const Login = ({ setCurrentPath, currentPath = '' }) => {
 
   const handleSchoolIdChange = (val) => {
     setEmail(val);
-    // If user enters or selects a 10-digit schoolId and password is empty, autofill password with the schoolId
-    const school = SCHOOLS_LIST.find(s => s.id === val.trim());
-    if (school && !password) {
-      setPassword(school.id);
-    }
+    setUnregisteredSchool(null);
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    setUnregisteredSchool(null);
     const res = await login(email, password);
     if (res.success) {
       addToast(`เข้าสู่ระบบสำเร็จ: ${res.user?.displayName || ''}`, 'success');
       const target = getDefaultLanding(res.user);
       setCurrentPath(target);
     } else {
+      if (res.needsSchoolRegistration && res.school) {
+        setUnregisteredSchool(res.school);
+      }
       addToast(res.message, 'error');
     }
   };
@@ -408,28 +409,55 @@ const Login = ({ setCurrentPath, currentPath = '' }) => {
 
             {/* Live Matched School Preview */}
             {matchedSchool && (
-              <div className="mt-1.5 px-3 py-2 rounded-xl bg-blue-50/90 border border-blue-200 text-xs text-blue-900 flex items-center justify-between animate-fadeIn">
-                <div className="flex items-center gap-2 min-w-0">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <div className="min-w-0">
-                    <span className="font-bold text-slate-800 font-prompt block truncate">{matchedSchool.name}</span>
-                    <span className="text-slate-500 text-[10.5px] block">{matchedSchool.network} • {matchedSchool.district}</span>
+              <div className="mt-1.5 px-3 py-2 rounded-xl bg-blue-50/90 border border-blue-200 text-xs text-blue-900 space-y-1.5 animate-fadeIn">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <div className="min-w-0">
+                      <span className="font-bold text-slate-800 font-prompt block truncate">{matchedSchool.name}</span>
+                      <span className="text-slate-500 text-[10.5px] block">{matchedSchool.network} • {matchedSchool.district}</span>
+                    </div>
                   </div>
+                  <span className="px-2 py-0.5 rounded-md bg-blue-600 text-white text-[10.5px] font-bold font-prompt shrink-0">
+                    {matchedSchool.id}
+                  </span>
                 </div>
-                <span className="px-2 py-0.5 rounded-md bg-blue-600 text-white font-mono text-[10.5px] font-bold shrink-0">
-                  {matchedSchool.id}
-                </span>
+                <div className="flex items-center justify-between gap-2 pt-1 border-t border-blue-200/70 text-[11px]">
+                  <span className="text-slate-600">เข้าใช้งานครั้งแรก?</span>
+                  <button
+                    type="button"
+                    onClick={() => setCurrentPath(`/register-admin?schoolId=${matchedSchool.id}`)}
+                    className="font-bold text-blue-700 hover:underline font-prompt cursor-pointer"
+                  >
+                    สมัครแอดมินโรงเรียน →
+                  </button>
+                </div>
               </div>
             )}
           </div>
+
+          {unregisteredSchool && (
+            <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 space-y-2 text-xs font-sarabun">
+              <div className="flex items-start gap-2 text-amber-900">
+                <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <p className="leading-relaxed">
+                  โรงเรียน <strong>{unregisteredSchool.name}</strong> ยังไม่มีบัญชีที่อนุมัติแล้ว หรือรหัสผ่านไม่ถูกต้อง — หากยังไม่เคยสมัคร กรุณาสมัครแอดมินโรงเรียนเพื่อรอแอดมินอนุมัติ
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCurrentPath(`/register-admin?schoolId=${unregisteredSchool.id}`)}
+                className="w-full py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold font-prompt text-xs cursor-pointer transition-colors"
+              >
+                สมัครแอดมินโรงเรียน {unregisteredSchool.name} ({unregisteredSchool.id}) →
+              </button>
+            </div>
+          )}
 
           {/* Password Field */}
           <div>
             <label className="text-slate-700 block mb-1.5 font-bold text-xs font-sarabun flex items-center justify-between">
               <span>รหัสผ่าน *</span>
-              {matchedSchool && (
-                <span className="text-[11px] text-slate-500 font-normal">เริ่มต้น: รหัสโรงเรียน</span>
-              )}
             </label>
             <div className="relative">
               <Key className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
@@ -480,7 +508,7 @@ const Login = ({ setCurrentPath, currentPath = '' }) => {
 
             <p className="flex items-center justify-center gap-1.5 text-[11px] text-center text-slate-400 font-sarabun">
               <Lock className="w-3.5 h-3.5 shrink-0" />
-              <span>ระบบจะคงการเข้าสู่ระบบไว้จนกว่าคุณจะกดออกจากระบบ (แอดมิน/เจ้าหน้าที่ผูก Gmail ได้หลังล็อกอิน · โรงเรียนสมัครใหม่ระบุ Gmail รอแอดมินอนุมัติ)</span>
+              <span>ระบบจะคงการเข้าสู่ระบบไว้จนกว่าคุณจะกดออกจากระบบ (หากยังไม่ได้ผูก Gmail สามารถกดปุ่มผูก Gmail ได้หลังล็อกอินด้วยรหัสผ่าน)</span>
             </p>
           </div>
 
@@ -499,7 +527,7 @@ const Login = ({ setCurrentPath, currentPath = '' }) => {
               }
               className="text-blue-700 font-bold hover:underline cursor-pointer font-prompt"
             >
-              สมัครแอดมินโรงเรียน (ระบุรหัสโรงเรียน + Gmail)
+              สมัครแอดมินโรงเรียน (ใช้รหัสโรงเรียน 10 หลัก)
             </button>
           </p>
         </div>
