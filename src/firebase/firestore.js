@@ -967,6 +967,7 @@ export const getMyUserDocs = async (firebaseUser) => {
   const byUid = new Map();
   const queries = [
     query(collection(db, 'users'), where('authUid', '==', firebaseUser.uid)),
+    query(collection(db, 'users'), where('googleUid', '==', firebaseUser.uid)),
   ];
   const email = (firebaseUser.email || '').trim().toLowerCase();
   if (email) {
@@ -1055,13 +1056,13 @@ export const saveUser = async (userObj, { throwOnError = false } = {}) => {
 };
 
 export const updateUserDoc = async (uid, data, { throwOnError = false } = {}) => {
-  // Never persist plaintext passwords or client password hashes to Firestore
+  // Never persist plaintext passwords or client password hashes to Firestore; scrub any legacy fields
   const { password: _strippedPassword, passwordHash: _strippedHash, ...safeData } = data || {};
   if (!isMockFirebase && db) {
     try {
       await setDoc(
         doc(db, 'users', String(uid)),
-        { ...safeData, updatedAt: serverTimestamp() },
+        { ...safeData, password: deleteField(), passwordHash: deleteField(), updatedAt: serverTimestamp() },
         { merge: true }
       );
     } catch (e) {

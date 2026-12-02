@@ -38,12 +38,13 @@ service cloud.firestore {
     }
 
     // Is this Firebase Auth session the owner of users/{doc}?
-    // Matches: bound authUid, provider-verified email (Google), canonical authEmail, or legacy loginId (before authUid bound)
+    // Matches: bound authUid/googleUid, provider-verified email (Google), canonical authEmail, or legacy loginId
     function ownsUserDoc(ud) {
       let hasBoundUid = ud.get('authUid', '') is string && ud.get('authUid', '') != '';
       let localLogin = authEmail().matches('.*@silapa[.]local$') ? authEmail().split('@')[0] : '';
       return isSignedIn() && (
         (hasBoundUid && ud.get('authUid', '') == request.auth.uid) ||
+        (ud.get('googleUid', '') is string && ud.get('googleUid', '') != '' && ud.get('googleUid', '') == request.auth.uid) ||
         (verifiedEmail() != '' && ud.get('linkedGmail', '') is string && ud.get('linkedGmail', '').lower() == verifiedEmail()) ||
         (verifiedEmail() != '' && ud.get('email', '') is string && ud.get('email', '').lower() == verifiedEmail()) ||
         (
@@ -479,6 +480,7 @@ service cloud.firestore {
       allow list: if isDistrictOrSuper() ||
         (isNetworkAdmin() && profileNetwork() != '' && resource.data.network == profileNetwork()) ||
         (isSignedIn() && resource.data.authUid == request.auth.uid) ||
+        (isSignedIn() && resource.data.googleUid == request.auth.uid) ||
         (verifiedEmail() != '' && resource.data.linkedGmail == verifiedEmail()) ||
         (verifiedEmail() != '' && resource.data.email == verifiedEmail()) ||
         (
