@@ -290,27 +290,26 @@ export const syncAuthProfile = async (firebaseUser, appUser) => {
       doc(db, 'authProfiles', firebaseUser.uid),
       {
         authUid: firebaseUser.uid,
-        userDocId: appUser.uid || '',
+        userDocId: appUser._docId || appUser.uid || '',
         email: (firebaseUser.email || appUser.email || '').toLowerCase(),
         role: primaryRole,
         roles,
         tier,
-        network: appUser.network || '',
-        schoolId: String(appUser.schoolId || appUser.code || ''),
-        schoolName: String(appUser.schoolName || ''),
+        network: String(appUser.network || '').trim(),
+        schoolId: String(appUser.schoolId || appUser.code || '').trim(),
+        schoolName: String(appUser.schoolName || '').trim(),
         allowNetworkOverride: Boolean(appUser.allowNetworkOverride),
         overrideNetworks: Array.isArray(appUser.overrideNetworks) ? appUser.overrideNetworks : [],
-        assignedStage: String(appUser.assignedStage || ''),
+        assignedStage: String(appUser.assignedStage || '').trim(),
         assignedGroups: Array.isArray(appUser.assignedGroups) ? appUser.assignedGroups : [],
         assignedCompetitions: Array.isArray(appUser.assignedCompetitions) ? appUser.assignedCompetitions : [],
         status: appUser.status || 'active',
         updatedAt: serverTimestamp(),
-      },
-      { merge: true }
+      }
     );
     return true;
   } catch (err) {
-    console.warn('[Auth] Failed to sync authProfiles:', err?.message || err);
+    console.warn('[Auth] Failed to sync authProfiles:', err?.code || err?.message || err);
     return false;
   }
 };

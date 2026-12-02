@@ -389,8 +389,11 @@ export const canUserEditNetworkData = (userObj, networkName = '') => {
   const roles = getUserRoles(userObj);
   if (roles.includes(ROLES.SUPER_ADMIN)) return true;
   if (roles.includes(ROLES.NETWORK_ADMIN)) {
-    if (!networkName || !userObj.network) return true;
-    return userObj.network === networkName;
+    const userNet = String(userObj.network || '').trim();
+    const targetNet = String(networkName || '').trim();
+    if (!targetNet) return Boolean(userNet);
+    if (!userNet) return false;
+    return userNet === targetNet;
   }
   if (roles.includes(ROLES.DISTRICT_ADMIN)) {
     if (!userObj.allowNetworkOverride) return false;
@@ -1076,9 +1079,15 @@ export const AuthProvider = ({ children }) => {
       roles.includes(ROLES.NETWORK_ADMIN) ||
       (hasScorer && resolvedAssignedStage !== 'district');
     const resolvedNetwork = actorTier === 2
-      ? (user?.network || data.network || '')
-      : (hasNetworkScoped ? (data.network || '') : '');
+      ? String(user?.network || data.network || '').trim()
+      : (hasNetworkScoped ? String(data.network || '').trim() : '');
 
+    if (actorTier === 2 && !String(user?.network || '').trim()) {
+      return {
+        success: false,
+        message: 'บัญชีแอดมินเครือข่ายนี้ยังไม่ได้ระบุกลุ่มเครือข่ายสังกัดในฐานข้อมูล กรุณาให้แอดมินเขตพื้นที่หรือแอดมินสูงสุดระบุกลุ่มเครือข่ายให้บัญชีก่อน',
+      };
+    }
     if (actorTier === 2 && hasScorer && data.assignedStage && data.assignedStage !== 'network') {
       return { success: false, message: 'แอดมินเครือข่ายสามารถแต่งตั้งได้เฉพาะเจ้าหน้าที่บันทึกคะแนนระดับเครือข่ายเท่านั้น' };
     }
@@ -1166,9 +1175,30 @@ export const AuthProvider = ({ children }) => {
       await firestoreService.saveUser(enriched, { throwOnError: true });
       await firestoreService.saveLoginLookup(trimmedLoginId, finalAuthEmail);
     } catch (err) {
+      const serverProfile = auth?.currentUser?.uid
+        ? await firestoreService.getAuthProfileDoc(auth.currentUser.uid)
+        : null;
+      console.error('[Auth] saveUser failed:', {
+        code: err?.code,
+        actorUid: user?.uid,
+        actorRole: user?.role,
+        actorNetwork: user?.network,
+        fbUid: auth?.currentUser?.uid,
+        serverProfile,
+        targetNetwork: enriched.network,
+        targetRoles: enriched.roles,
+      });
+      const detail = !serverProfile
+        ? 'ไม่พบข้อมูลสิทธิ์ authProfiles ในฐานข้อมูล'
+        : serverProfile.role === 'network_admin' && !serverProfile.network
+        ? 'บัญชีแอดมินเครือข่ายยังไม่ได้กำหนดกลุ่มเครือข่ายในฐานข้อมูล'
+        : serverProfile.role === 'network_admin' &&
+          String(serverProfile.network || '').trim() !== String(enriched.network || '').trim()
+        ? `เครือข่ายของบัญชี (${serverProfile.network}) ไม่ตรงกับเครือข่ายที่เพิ่ม (${enriched.network})`
+        : `${err?.code || 'permission-denied'} • สิทธิ์: ${serverProfile.role || user?.role || '-'}`;
       return {
         success: false,
-        message: `ไม่สามารถบันทึกบัญชีลงฐานข้อมูล Firestore ได้ (${err?.code || 'permission-denied'}) กรุณาออกจากระบบแล้วเข้าสู่ระบบใหม่ก่อนลองอีกครั้ง`,
+        message: `ไม่สามารถบันทึกบัญชีลงฐานข้อมูล Firestore ได้ (${detail}) กรุณาออกจากระบบแล้วเข้าสู่ระบบใหม่ก่อนลองอีกครั้ง`,
       };
     }
 

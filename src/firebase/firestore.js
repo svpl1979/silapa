@@ -990,7 +990,7 @@ export const getMyUserDocs = async (firebaseUser) => {
         snap.docs.forEach((d) => {
           const data = d.data() || {};
           const docUid = data.uid || d.id;
-          byUid.set(docUid, { ...data, uid: docUid });
+          byUid.set(docUid, { ...data, uid: docUid, _docId: d.id });
         });
       } catch {
         // Individual query branch may be rejected if claim doesn't match; ignore silently
@@ -1011,9 +1011,9 @@ export const getUsers = async ({ scope = 'district', network = '', firebaseUser 
     }
     if (scope === 'network') {
       if (!network) return getMyUserDocs(firebaseUser);
-      const qRef = query(collection(db, 'users'), where('network', '==', String(network)));
+      const qRef = query(collection(db, 'users'), where('network', '==', String(network).trim()));
       const snap = await getDocs(qRef);
-      const list = snap.docs.map(d => ({ ...d.data(), uid: d.data().uid || d.id }));
+      const list = snap.docs.map(d => ({ ...d.data(), uid: d.data().uid || d.id, _docId: d.id }));
       setLS(LS_KEYS.USERS, list);
       return list;
     }
@@ -1021,7 +1021,7 @@ export const getUsers = async ({ scope = 'district', network = '', firebaseUser 
     if (snap.empty) {
       return getLS(LS_KEYS.USERS, []);
     }
-    const list = snap.docs.map(d => ({ ...d.data(), uid: d.data().uid || d.id }));
+    const list = snap.docs.map(d => ({ ...d.data(), uid: d.data().uid || d.id, _docId: d.id }));
     setLS(LS_KEYS.USERS, list);
     return list;
   } catch (e) {
@@ -1030,10 +1030,25 @@ export const getUsers = async ({ scope = 'district', network = '', firebaseUser 
   }
 };
 
+export const getAuthProfileDoc = async (authUid) => {
+  if (!authUid || isMockFirebase || !db) return null;
+  try {
+    const snap = await getDoc(doc(db, 'authProfiles', String(authUid)));
+    return snap.exists() ? snap.data() : null;
+  } catch {
+    return null;
+  }
+};
+
 export const saveUser = async (userObj, { throwOnError = false } = {}) => {
   if (!userObj?.uid) return userObj;
-  // Never persist plaintext passwords or client password hashes to Firestore (Firebase Auth stores credentials securely)
-  const { password: _strippedPassword, passwordHash: _strippedHash, ...safeUserObj } = userObj;
+  // Never persist plaintext passwords, client hashes, or internal _docId to Firestore
+  const {
+    password: _strippedPassword,
+    passwordHash: _strippedHash,
+    _docId: _strippedDocId,
+    ...safeUserObj
+  } = userObj;
   if (!isMockFirebase && db) {
     try {
       await setDoc(

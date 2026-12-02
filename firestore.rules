@@ -10,14 +10,14 @@ service cloud.firestore {
     }
 
     function authEmail() {
-      return isSignedIn() && request.auth.token.email != null
+      return isSignedIn() && ('email' in request.auth.token) && request.auth.token.email is string
         ? request.auth.token.email.lower()
         : '';
     }
 
     // Email ownership proven by provider (Google Sign-In) — email/password sign-ups are NOT verified
     function isEmailVerified() {
-      return isSignedIn() && request.auth.token.email_verified == true;
+      return isSignedIn() && request.auth.token.get('email_verified', false) == true;
     }
 
     function verifiedEmail() {
@@ -35,6 +35,15 @@ service cloud.firestore {
         : ('district_admin' in roles || 'central_admin' in roles) ? 3
         : 'network_admin' in roles ? 2
         : 1;
+    }
+
+    // Null-safe list & string helpers (never pass `null` as default to Map.get)
+    function strOf(v) {
+      return v is string ? v : ((v is int || v is float) ? string(v) : '');
+    }
+
+    function listOf(m, k) {
+      return (k in m && m[k] is list) ? m[k] : [];
     }
 
     // Is this Firebase Auth session the owner of users/{doc}?
@@ -61,15 +70,10 @@ service cloud.firestore {
       );
     }
 
-    // Null-safe string coercion (mirrors client String(x || ''))
-    function strOf(v) {
-      return v is string ? v : ((v is int || v is float) ? string(v) : '');
-    }
-
     // Pure school_admin account (no higher/staff role)
     function isPureSchoolAdminDoc(ud) {
       return ud.get('role', '') == 'school_admin' &&
-        (!(ud.get('roles', null) is list) || ud.get('roles', []).hasOnly(['school_admin']));
+        (!('roles' in ud) || !(ud.roles is list) || ud.roles.hasOnly(['school_admin']));
     }
 
     function hasAuthProfile() {
@@ -82,49 +86,45 @@ service cloud.firestore {
     }
 
     function isActiveProfile() {
-      return hasAuthProfile() && authProfile().status == 'active';
+      return hasAuthProfile() && authProfile().get('status', '') == 'active';
     }
 
     function profileRole() {
-      return isActiveProfile() ? authProfile().role : '';
+      return isActiveProfile() ? strOf(authProfile().get('role', '')) : '';
     }
 
     function profileRoles() {
-      return isActiveProfile() && authProfile().roles is list ? authProfile().roles : [];
+      return isActiveProfile() ? listOf(authProfile(), 'roles') : [];
     }
 
     function profileTier() {
-      return isActiveProfile() && authProfile().tier is int ? authProfile().tier : 0;
+      return isActiveProfile() && ('tier' in authProfile()) && (authProfile().tier is int || authProfile().tier is float)
+        ? authProfile().tier
+        : 0;
     }
 
     function profileNetwork() {
-      return isActiveProfile() && authProfile().network is string ? authProfile().network : '';
+      return isActiveProfile() ? strOf(authProfile().get('network', '')).trim() : '';
     }
 
     function profileSchoolId() {
-      return isActiveProfile() && authProfile().schoolId is string ? authProfile().schoolId : '';
+      return isActiveProfile() ? strOf(authProfile().get('schoolId', '')) : '';
     }
 
     function profileSchoolName() {
-      return isActiveProfile() && authProfile().schoolName is string ? authProfile().schoolName : '';
+      return isActiveProfile() ? strOf(authProfile().get('schoolName', '')) : '';
     }
 
     function profileAssignedStage() {
-      return isActiveProfile() && authProfile().get('assignedStage', '') is string
-        ? authProfile().get('assignedStage', '')
-        : '';
+      return isActiveProfile() ? strOf(authProfile().get('assignedStage', '')) : '';
     }
 
     function profileAssignedGroups() {
-      return isActiveProfile() && authProfile().get('assignedGroups', null) is list
-        ? authProfile().get('assignedGroups', [])
-        : [];
+      return isActiveProfile() ? listOf(authProfile(), 'assignedGroups') : [];
     }
 
     function profileAssignedCompetitions() {
-      return isActiveProfile() && authProfile().get('assignedCompetitions', null) is list
-        ? authProfile().get('assignedCompetitions', [])
-        : [];
+      return isActiveProfile() ? listOf(authProfile(), 'assignedCompetitions') : [];
     }
 
     function canScorerAccessCompetition(compId) {
@@ -172,14 +172,15 @@ service cloud.firestore {
 
     // District Admin may write network-level collections ONLY when Super Admin granted emergency override
     function isDistrictWithNetworkOverride(net) {
+      let overrides = isActiveProfile() ? listOf(authProfile(), 'overrideNetworks') : [];
       return isDistrictOrSuper() && (
         isSuperAdmin() ||
         (
-          authProfile().allowNetworkOverride == true &&
+          isActiveProfile() &&
+          authProfile().get('allowNetworkOverride', false) == true &&
           (
-            !(authProfile().overrideNetworks is list) ||
-            authProfile().overrideNetworks.size() == 0 ||
-            (net is string && net in authProfile().overrideNetworks)
+            overrides.size() == 0 ||
+            (net is string && net.trim() in overrides)
           )
         )
       );
@@ -210,7 +211,7 @@ service cloud.firestore {
     }
 
     function isSameNetwork(net) {
-      return profileNetwork() != '' && net is string && profileNetwork() == net;
+      return profileNetwork() != '' && net is string && profileNetwork() == net.trim();
     }
 
     function isSameSchool(schId) {
@@ -249,30 +250,30 @@ service cloud.firestore {
     }
 
     function canSelfSyncFromUserDoc(data, ud) {
-      let udRoles = ud.get('roles', null) is list ? ud.get('roles', []) : [];
-      let baseRoles = udRoles.concat([ud.get('role', '')]);
+      let udRoles = listOf(ud, 'roles');
+      let baseRoles = udRoles.concat([strOf(ud.get('role', ''))]);
       let allowedRoles = 'central_admin' in baseRoles ? baseRoles.concat(['district_admin']) : baseRoles;
       let udSchoolId = strOf(ud.get('schoolId', '')) != '' ? strOf(ud.get('schoolId', '')) : strOf(ud.get('code', ''));
-      let udOverrides = ud.get('overrideNetworks', null) is list ? ud.get('overrideNetworks', []) : [];
-      let udGroups = ud.get('assignedGroups', null) is list ? ud.get('assignedGroups', []) : [];
-      let udComps = ud.get('assignedCompetitions', null) is list ? ud.get('assignedCompetitions', []) : [];
+      let udOverrides = listOf(ud, 'overrideNetworks');
+      let udGroups = listOf(ud, 'assignedGroups');
+      let udComps = listOf(ud, 'assignedCompetitions');
+      let dataRoles = listOf(data, 'roles');
       return !(ud.get('status', 'active') in ['pending', 'suspended', 'rejected']) &&
         ownsUserDoc(ud) &&
         data.get('status', 'active') == 'active' &&
-        data.get('role', '') in allowedRoles &&
-        data.get('roles', []) is list &&
-        data.get('roles', []).size() > 0 &&
-        data.get('roles', []).hasOnly(allowedRoles) &&
-        data.get('role', '') in data.get('roles', []) &&
-        data.get('tier', 0) == tierOfRoles(data.get('roles', [])) &&
-        data.get('network', '') == strOf(ud.get('network', '')) &&
-        data.get('schoolId', '') == udSchoolId &&
-        data.get('schoolName', '') == strOf(ud.get('schoolName', '')) &&
+        strOf(data.get('role', '')) in allowedRoles &&
+        dataRoles.size() > 0 &&
+        dataRoles.hasOnly(allowedRoles) &&
+        strOf(data.get('role', '')) in dataRoles &&
+        data.get('tier', 0) == tierOfRoles(dataRoles) &&
+        strOf(data.get('network', '')).trim() == strOf(ud.get('network', '')).trim() &&
+        strOf(data.get('schoolId', '')) == udSchoolId &&
+        strOf(data.get('schoolName', '')) == strOf(ud.get('schoolName', '')) &&
         data.get('allowNetworkOverride', false) == (ud.get('allowNetworkOverride', false) == true) &&
-        data.get('overrideNetworks', []) == udOverrides &&
-        data.get('assignedStage', '') == strOf(ud.get('assignedStage', '')) &&
-        data.get('assignedGroups', []) == udGroups &&
-        data.get('assignedCompetitions', []) == udComps;
+        listOf(data, 'overrideNetworks') == udOverrides &&
+        strOf(data.get('assignedStage', '')) == strOf(ud.get('assignedStage', '')) &&
+        listOf(data, 'assignedGroups') == udGroups &&
+        listOf(data, 'assignedCompetitions') == udComps;
     }
 
     // ===============================================================
@@ -495,17 +496,7 @@ service cloud.firestore {
         );
       allow create: if isSuperAdmin() ||
         canDistrictAdminCreateUserDoc() ||
-        (
-          isNetworkAdmin() &&
-          isSameNetwork(request.resource.data.get('network', '')) &&
-          ((request.resource.data.get('roles', null) is list ? request.resource.data.get('roles', []) : [])
-            .concat([request.resource.data.get('role', '')]))
-            .hasOnly(['school_admin', 'scorer', '']) &&
-          request.resource.data.get('assignedStage', '') in ['', 'network'] &&
-          request.resource.data.get('allowNetworkOverride', false) == false &&
-          (!(request.resource.data.get('overrideNetworks', null) is list) || request.resource.data.get('overrideNetworks', []).size() == 0) &&
-          request.resource.data.get('tier', 1) == 1
-        ) ||
+        canNetworkAdminCreateUserDoc() ||
         canSelfRegisterPendingSchoolAdmin();
       allow update: if isSuperAdmin() ||
         canDistrictAdminUpdateUserDoc() ||
@@ -529,14 +520,14 @@ service cloud.firestore {
         (!('roles' in nd) || nd.roles == ['school_admin']) &&
         nd.get('tier', 1) == 1 &&
         nd.get('allowNetworkOverride', false) == false &&
-        nd.get('overrideNetworks', []).size() == 0 &&
+        listOf(nd, 'overrideNetworks').size() == 0 &&
         nd.get('authUid', '') == request.auth.uid &&
         nd.get('authEmail', '') == authEmail() &&
         nd.get('linkedGmail', '') == '' &&
         (reqGmail == '' || reqGmail.lower().matches('.*@(gmail|googlemail)[.]com$')) &&
         schId != '' &&
         exists(schPath) &&
-        nd.get('network', '') == get(schPath).data.get('network', '') &&
+        strOf(nd.get('network', '')).trim() == strOf(get(schPath).data.get('network', '')).trim() &&
         (
           nd.get('schoolName', '') == get(schPath).data.get('name', '') ||
           nd.get('schoolName', '') == get(schPath).data.get('schoolName', '')
@@ -547,20 +538,19 @@ service cloud.firestore {
     // but can NEVER create/promote/modify/delete super_admin or grant emergency network overrides.
     function canDistrictAdminCreateUserDoc() {
       let nd = request.resource.data;
-      let newRoles = (nd.get('roles', null) is list ? nd.get('roles', []) : []).concat([nd.get('role', '')]);
+      let newRoles = listOf(nd, 'roles').concat([strOf(nd.get('role', ''))]);
       return isDistrictOrSuper() &&
         !('super_admin' in newRoles) &&
         nd.get('tier', 1) < 4 &&
         nd.get('allowNetworkOverride', false) == false &&
-        (!(nd.get('overrideNetworks', null) is list) || nd.get('overrideNetworks', []).size() == 0);
+        listOf(nd, 'overrideNetworks').size() == 0;
     }
 
     function canDistrictAdminUpdateUserDoc() {
       let nd = request.resource.data;
       let changed = nd.diff(resource.data).affectedKeys();
-      let oldRoles = (resource.data.get('roles', null) is list ? resource.data.get('roles', []) : [])
-        .concat([resource.data.get('role', '')]);
-      let newRoles = (nd.get('roles', null) is list ? nd.get('roles', []) : []).concat([nd.get('role', '')]);
+      let oldRoles = listOf(resource.data, 'roles').concat([strOf(resource.data.get('role', ''))]);
+      let newRoles = listOf(nd, 'roles').concat([strOf(nd.get('role', ''))]);
       return isDistrictOrSuper() &&
         !('super_admin' in oldRoles) &&
         !('super_admin' in newRoles) &&
@@ -568,11 +558,23 @@ service cloud.firestore {
     }
 
     function canDistrictAdminDeleteUserDoc() {
-      let oldRoles = (resource.data.get('roles', null) is list ? resource.data.get('roles', []) : [])
-        .concat([resource.data.get('role', '')]);
+      let oldRoles = listOf(resource.data, 'roles').concat([strOf(resource.data.get('role', ''))]);
       return isDistrictOrSuper() &&
         !('super_admin' in oldRoles) &&
         resource.data.get('authUid', '') != request.auth.uid;
+    }
+
+    // Network Admin may create school_admin & network-level scorer accounts strictly within their own network.
+    function canNetworkAdminCreateUserDoc() {
+      let nd = request.resource.data;
+      let newRoles = listOf(nd, 'roles').concat([strOf(nd.get('role', ''))]);
+      return isNetworkAdmin() &&
+        isSameNetwork(strOf(nd.get('network', ''))) &&
+        newRoles.hasOnly(['school_admin', 'scorer', '']) &&
+        strOf(nd.get('assignedStage', '')) in ['', 'network'] &&
+        nd.get('allowNetworkOverride', false) == false &&
+        listOf(nd, 'overrideNetworks').size() == 0 &&
+        nd.get('tier', 1) == 1;
     }
 
     // Network Admin may manage users in their own network but can NEVER grant district/super roles,
@@ -580,24 +582,22 @@ service cloud.firestore {
     function canNetworkAdminUpdateUserDoc() {
       let nd = request.resource.data;
       let changed = nd.diff(resource.data).affectedKeys();
-      let oldRoles = (resource.data.get('roles', null) is list ? resource.data.get('roles', []) : [])
-        .concat([resource.data.get('role', '')]);
-      let newRoles = (nd.get('roles', null) is list ? nd.get('roles', []) : []).concat([nd.get('role', '')]);
+      let oldRoles = listOf(resource.data, 'roles').concat([strOf(resource.data.get('role', ''))]);
+      let newRoles = listOf(nd, 'roles').concat([strOf(nd.get('role', ''))]);
       return isNetworkAdmin() &&
-        isSameNetwork(resource.data.get('network', '')) &&
-        isSameNetwork(nd.get('network', '')) &&
+        isSameNetwork(strOf(resource.data.get('network', ''))) &&
+        isSameNetwork(strOf(nd.get('network', ''))) &&
         !changed.hasAny(['tier', 'allowNetworkOverride', 'overrideNetworks']) &&
-        nd.get('assignedStage', '') in ['', 'network'] &&
+        strOf(nd.get('assignedStage', '')) in ['', 'network'] &&
         oldRoles.hasOnly(['school_admin', 'scorer', 'network_admin', '']) &&
         newRoles.hasOnly(['school_admin', 'scorer', 'network_admin', '']) &&
         (!('network_admin' in newRoles) || 'network_admin' in oldRoles);
     }
 
     function canNetworkAdminDeleteUserDoc() {
-      let oldRoles = (resource.data.get('roles', null) is list ? resource.data.get('roles', []) : [])
-        .concat([resource.data.get('role', '')]);
+      let oldRoles = listOf(resource.data, 'roles').concat([strOf(resource.data.get('role', ''))]);
       return isNetworkAdmin() &&
-        isSameNetwork(resource.data.get('network', '')) &&
+        isSameNetwork(strOf(resource.data.get('network', ''))) &&
         oldRoles.hasOnly(['school_admin', 'scorer', '']);
     }
 
