@@ -501,6 +501,7 @@ service cloud.firestore {
           ((request.resource.data.get('roles', null) is list ? request.resource.data.get('roles', []) : [])
             .concat([request.resource.data.get('role', '')]))
             .hasOnly(['school_admin', 'scorer', '']) &&
+          request.resource.data.get('assignedStage', '') in ['', 'network'] &&
           request.resource.data.get('allowNetworkOverride', false) == false &&
           (!(request.resource.data.get('overrideNetworks', null) is list) || request.resource.data.get('overrideNetworks', []).size() == 0) &&
           request.resource.data.get('tier', 1) == 1
@@ -586,6 +587,7 @@ service cloud.firestore {
         isSameNetwork(resource.data.get('network', '')) &&
         isSameNetwork(nd.get('network', '')) &&
         !changed.hasAny(['tier', 'allowNetworkOverride', 'overrideNetworks']) &&
+        nd.get('assignedStage', '') in ['', 'network'] &&
         oldRoles.hasOnly(['school_admin', 'scorer', 'network_admin', '']) &&
         newRoles.hasOnly(['school_admin', 'scorer', 'network_admin', '']) &&
         (!('network_admin' in newRoles) || 'network_admin' in oldRoles);

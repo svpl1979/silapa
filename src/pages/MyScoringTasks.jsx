@@ -129,6 +129,15 @@ const MyScoringTasks = ({ setCurrentPath }) => {
     return 'network';
   });
 
+  useEffect(() => {
+    if (!isTier1Scorer) return;
+    if (user?.assignedStage === 'district') {
+      setStageView('district');
+    } else if (!user?.assignedStage || user?.assignedStage === 'network') {
+      setStageView('network');
+    }
+  }, [isTier1Scorer, user?.assignedStage]);
+
   const [selectedNetwork, setSelectedNetwork] = useState(
     () => user?.network || networkGroups[0] || ''
   );
@@ -1562,7 +1571,7 @@ const MyScoringTasks = ({ setCurrentPath }) => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {isPrivilegedAdmin && (
+          {(isPrivilegedAdmin || (isTier1Scorer && user?.assignedStage === 'both')) && (
             <div className="inline-flex bg-slate-100 p-1 rounded-2xl">
               <button
                 type="button"
@@ -1583,6 +1592,12 @@ const MyScoringTasks = ({ setCurrentPath }) => {
                 ระดับเขตพื้นที่
               </button>
             </div>
+          )}
+
+          {stageView === 'district' && isTier1Scorer && (
+            <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-purple-50 border border-purple-200 text-purple-800 text-xs font-bold font-prompt">
+              <span>เจ้าหน้าที่บันทึกคะแนนระดับเขตพื้นที่</span>
+            </span>
           )}
 
           {stageView === 'network' && (

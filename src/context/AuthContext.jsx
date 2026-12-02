@@ -118,6 +118,58 @@ export const normalizeRoleKey = (role) => {
 
 export const isGmailAddress = (email) => /@(gmail|googlemail)\.com$/i.test((email || '').trim());
 
+// Scorer appointment quotas (appointed directly by admins; no public self-registration)
+export const SCORER_QUOTA = {
+  network: 5,  // สูงสุด 5 คนต่อศูนย์เครือข่าย (แต่งตั้งโดยแอดมินเครือข่าย)
+  district: 10, // สูงสุด 10 คนระดับเขตพื้นที่ (แต่งตั้งโดยแอดมินเขต / แอดมินสูงสุด)
+};
+
+export const countActiveScorers = (users = [], { stage = 'network', network = '', excludeUid = null } = {}) => {
+  return (users || []).filter((u) => {
+    if (!u || u.uid === excludeUid) return false;
+    if (u.status === 'rejected' || u.status === 'suspended') return false;
+    const roles = getUserRoles(u);
+    if (!roles.includes(ROLES.SCORER)) return false;
+    const st = u.assignedStage || 'network';
+    if (stage === 'district') {
+      return st === 'district' || st === 'both';
+    }
+    const isNetStage = st === 'network' || st === 'both';
+    if (!isNetStage) return false;
+    return !network || u.network === network;
+  }).length;
+};
+
+export const checkScorerQuota = (
+  users = [],
+  { roles = [], assignedStage = 'network', network = '', status = 'active', excludeUid = null } = {}
+) => {
+  const normRoles = getUserRoles(roles);
+  if (!normRoles.includes(ROLES.SCORER)) return { ok: true };
+  if (status === 'rejected' || status === 'suspended') return { ok: true };
+
+  const st = assignedStage || 'network';
+  if (st === 'network' || st === 'both') {
+    const netCount = countActiveScorers(users, { stage: 'network', network, excludeUid });
+    if (netCount >= SCORER_QUOTA.network) {
+      return {
+        ok: false,
+        message: `ครบโควตาเจ้าหน้าที่บันทึกคะแนนระดับเครือข่าย${network ? ` (${network})` : ''} แล้ว (แต่งตั้งได้สูงสุด ${SCORER_QUOTA.network} คนต่อเครือข่าย) กรุณาลบหรือระงับบัญชีเดิมก่อนเพิ่มใหม่`,
+      };
+    }
+  }
+  if (st === 'district' || st === 'both') {
+    const distCount = countActiveScorers(users, { stage: 'district', excludeUid });
+    if (distCount >= SCORER_QUOTA.district) {
+      return {
+        ok: false,
+        message: `ครบโควตาเจ้าหน้าที่บันทึกคะแนนระดับเขตพื้นที่แล้ว (แต่งตั้งได้สูงสุด ${SCORER_QUOTA.district} คน) กรุณาลบหรือระงับบัญชีเดิมก่อนเพิ่มใหม่`,
+      };
+    }
+  }
+  return { ok: true };
+};
+
 const findAccountConflict = (
   users,
   { loginId = '', email = '', linkedGmail = '', excludeUid = null, verb = 'ถูกใช้งานแล้วโดยบัญชี' }
@@ -877,6 +929,36 @@ export const AuthProvider = ({ children }) => {
       return { success: false, message: conflictMessage };
     }
 
+    const hasSchool = roles.includes(ROLES.SCHOOL_ADMIN);
+    const hasScorer = roles.includes(ROLES.SCORER);
+    const resolvedAssignedStage = hasScorer
+      ? (actorTier === 2 ? 'network' : (data.assignedStage || 'network'))
+      : '';
+    const hasNetworkScoped =
+      hasSchool ||
+      roles.includes(ROLES.NETWORK_ADMIN) ||
+      (hasScorer && resolvedAssignedStage !== 'district');
+    const resolvedNetwork = actorTier === 2
+      ? (user?.network || data.network || '')
+      : (hasNetworkScoped ? (data.network || '') : '');
+
+    if (actorTier === 2 && hasScorer && data.assignedStage && data.assignedStage !== 'network') {
+      return { success: false, message: 'แอดมินเครือข่ายสามารถแต่งตั้งได้เฉพาะเจ้าหน้าที่บันทึกคะแนนระดับเครือข่ายเท่านั้น' };
+    }
+    if (hasScorer && (resolvedAssignedStage === 'network' || resolvedAssignedStage === 'both') && !resolvedNetwork) {
+      return { success: false, message: 'กรุณาระบุกลุ่มเครือข่ายสำหรับเจ้าหน้าที่บันทึกคะแนนระดับเครือข่าย' };
+    }
+
+    const quotaCheck = checkScorerQuota(allUsers, {
+      roles,
+      assignedStage: resolvedAssignedStage,
+      network: resolvedNetwork,
+      status: data.status || 'active',
+    });
+    if (!quotaCheck.ok) {
+      return { success: false, message: quotaCheck.message };
+    }
+
     if (!isMockFirebase) {
       const sessionReady = await ensureActiveFirebaseSession(user);
       if (!auth?.currentUser || !sessionReady) {
@@ -886,12 +968,6 @@ export const AuthProvider = ({ children }) => {
         };
       }
     }
-
-    const hasSchool = roles.includes(ROLES.SCHOOL_ADMIN);
-    const hasNetworkScoped =
-      hasSchool || roles.includes(ROLES.NETWORK_ADMIN) || roles.includes(ROLES.SCORER);
-    const hasScorer = roles.includes(ROLES.SCORER);
-    const resolvedNetwork = actorTier === 2 ? (user?.network || data.network || '') : (data.network || '');
 
     const isActorSuperAdmin = actorRoles.includes(ROLES.SUPER_ADMIN);
     const hasDistrictOnly = roles.includes(ROLES.DISTRICT_ADMIN) && !roles.includes(ROLES.SUPER_ADMIN);
@@ -921,13 +997,13 @@ export const AuthProvider = ({ children }) => {
       schoolId: hasSchool ? (data.schoolId || '') : '',
       code: hasSchool ? (data.schoolId || '') : '',
       schoolName: hasSchool ? (data.schoolName || '') : '',
-      network: hasNetworkScoped ? resolvedNetwork : '',
+      network: resolvedNetwork,
       allowNetworkOverride: isActorSuperAdmin && hasDistrictOnly ? Boolean(data.allowNetworkOverride) : false,
       overrideNetworks:
         isActorSuperAdmin && hasDistrictOnly && data.allowNetworkOverride && Array.isArray(data.overrideNetworks)
           ? data.overrideNetworks.filter(Boolean)
           : [],
-      assignedStage: hasScorer ? (data.assignedStage || 'network') : '',
+      assignedStage: resolvedAssignedStage,
       assignedGroups: hasScorer ? (Array.isArray(data.assignedGroups) ? data.assignedGroups : []) : [],
       assignedCompetitions: hasScorer
         ? (Array.isArray(data.assignedCompetitions) ? data.assignedCompetitions : [])
@@ -1025,6 +1101,33 @@ export const AuthProvider = ({ children }) => {
       return { success: false, message: conflictMessage };
     }
 
+    const nextStatus = updates.status !== undefined ? updates.status : (target.status || 'active');
+    const nextHasScorer = nextRoles.includes(ROLES.SCORER);
+    const nextAssignedStage = nextHasScorer
+      ? (actorTier === 2
+          ? 'network'
+          : (updates.assignedStage !== undefined ? updates.assignedStage : (target.assignedStage || 'network')))
+      : '';
+    const nextNetwork = updates.network !== undefined ? updates.network : (target.network || '');
+
+    if (actorTier === 2 && nextHasScorer && updates.assignedStage && updates.assignedStage !== 'network') {
+      return { success: false, message: 'แอดมินเครือข่ายไม่สามารถมอบหมายเจ้าหน้าที่บันทึกคะแนนระดับเขตพื้นที่ได้' };
+    }
+    if (nextHasScorer && (nextAssignedStage === 'network' || nextAssignedStage === 'both') && !nextNetwork) {
+      return { success: false, message: 'กรุณาระบุกลุ่มเครือข่ายสำหรับเจ้าหน้าที่บันทึกคะแนนระดับเครือข่าย' };
+    }
+
+    const quotaCheck = checkScorerQuota(allUsers, {
+      roles: nextRoles,
+      assignedStage: nextAssignedStage,
+      network: nextNetwork,
+      status: nextStatus,
+      excludeUid: uid,
+    });
+    if (!quotaCheck.ok) {
+      return { success: false, message: quotaCheck.message };
+    }
+
     if (!isMockFirebase) {
       const sessionReady = await ensureActiveFirebaseSession(user);
       if (!auth?.currentUser || !sessionReady) {
@@ -1036,6 +1139,11 @@ export const AuthProvider = ({ children }) => {
     }
 
     const sanitized = { ...updates };
+    if (nextHasScorer) {
+      sanitized.assignedStage = nextAssignedStage;
+    } else if (updates.roles !== undefined || updates.role !== undefined) {
+      sanitized.assignedStage = '';
+    }
     delete sanitized.password;
     delete sanitized.passwordHash;
     if (sanitized.displayName !== undefined) sanitized.displayName = sanitized.displayName.trim();

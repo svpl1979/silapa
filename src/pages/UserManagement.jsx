@@ -1,5 +1,12 @@
 import React, { useState, useMemo } from 'react';
-import { useAuth, ROLES, ROLE_META, getUserRoles } from '../context/AuthContext';
+import {
+  useAuth,
+  ROLES,
+  ROLE_META,
+  getUserRoles,
+  SCORER_QUOTA,
+  countActiveScorers,
+} from '../context/AuthContext';
 import { useCompetition } from '../context/CompetitionContext';
 import { useToast } from '../context/ToastContext';
 import { COMPETITION_GROUPS } from '../data/mockData';
@@ -81,6 +88,12 @@ const UserManagement = ({ setCurrentPath }) => {
     [user]
   );
 
+  const activeDistrictScorers = useMemo(
+    () => countActiveScorers(allUsers, { stage: 'district' }),
+    [allUsers]
+  );
+  const isDistrictScorerFull = activeDistrictScorers >= SCORER_QUOTA.district;
+
   const [formData, setFormData] = useState({
     roles: [ROLES.NETWORK_ADMIN],
     displayName: '',
@@ -139,7 +152,8 @@ const UserManagement = ({ setCurrentPath }) => {
     });
   }, [allUsers, searchQuery, filterRole, filterStatus, filterNetwork]);
 
-  const openCreateModal = (defaultRole = ROLES.NETWORK_ADMIN) => {
+  const openCreateModal = (defaultRole = ROLES.NETWORK_ADMIN, defaultStage = 'network') => {
+    const isDistrictScorer = defaultRole === ROLES.SCORER && defaultStage === 'district';
     setEditingUser(null);
     setShowPassword(false);
     setSchoolSearch('');
@@ -151,10 +165,10 @@ const UserManagement = ({ setCurrentPath }) => {
       linkedGmail: '',
       phone: '',
       password: '',
-      network: networks[0] || '',
+      network: isDistrictScorer ? '' : (networks[0] || ''),
       schoolId: '',
       schoolName: '',
-      assignedStage: 'network',
+      assignedStage: defaultRole === ROLES.SCORER ? defaultStage : 'network',
       assignedGroups: [],
       assignedCompetitions: [],
       allowNetworkOverride: false,
@@ -232,7 +246,12 @@ const UserManagement = ({ setCurrentPath }) => {
     const hasSchool = formData.roles.includes(ROLES.SCHOOL_ADMIN);
     const hasNetwork = formData.roles.includes(ROLES.NETWORK_ADMIN);
     const hasScorer = formData.roles.includes(ROLES.SCORER);
-    const needNet = hasSchool || hasNetwork || hasScorer;
+    const needNet = hasSchool || hasNetwork || (hasScorer && formData.assignedStage !== 'district');
+
+    if ((hasNetwork || (hasScorer && formData.assignedStage !== 'district')) && !formData.network) {
+      addToast('กรุณาเลือกกลุ่มเครือข่าย', 'error');
+      return;
+    }
 
     if (editingUser) {
       const payload = {
@@ -283,14 +302,12 @@ const UserManagement = ({ setCurrentPath }) => {
         addToast('กรุณากำหนดรหัสผ่านสำหรับบัญชีใหม่', 'error');
         return;
       }
-      if ((hasNetwork || hasScorer) && !formData.network) {
-        addToast('กรุณาเลือกกลุ่มเครือข่าย', 'error');
-        return;
-      }
       setIsSavingUser(true);
       try {
         const res = await createUser({
           ...formData,
+          network: needNet ? formData.network : '',
+          assignedStage: hasScorer ? formData.assignedStage : '',
           password: formData.password.trim(),
         });
         if (!res.success) {
@@ -400,6 +417,24 @@ const UserManagement = ({ setCurrentPath }) => {
           </span>
           <button
             type="button"
+            disabled={isDistrictScorerFull}
+            onClick={() => openCreateModal(ROLES.SCORER, 'district')}
+            title={
+              isDistrictScorerFull
+                ? `ครบโควตาเจ้าหน้าที่บันทึกคะแนนระดับเขตพื้นที่ ${SCORER_QUOTA.district} คนแล้ว กรุณาลบหรือระงับบัญชีเดิมก่อนเพิ่มใหม่`
+                : `แต่งตั้งเจ้าหน้าที่บันทึกคะแนนระดับเขตพื้นที่โดยตรง (${activeDistrictScorers}/${SCORER_QUOTA.district} คน)`
+            }
+            className="px-4 py-2.5 rounded-full bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 disabled:from-slate-400 disabled:to-slate-400 disabled:cursor-not-allowed text-white font-bold text-xs sm:text-sm shadow-md flex items-center gap-1.5 cursor-pointer transition-all"
+          >
+            <ClipboardCheck className="w-4 h-4" />
+            <span>
+              {isDistrictScorerFull
+                ? `เจ้าหน้าที่คะแนนเขตเต็ม (${activeDistrictScorers}/${SCORER_QUOTA.district})`
+                : `แต่งตั้งเจ้าหน้าที่คะแนนเขต (${activeDistrictScorers}/${SCORER_QUOTA.district})`}
+            </span>
+          </button>
+          <button
+            type="button"
             onClick={() => openCreateModal(ROLES.NETWORK_ADMIN)}
             className="px-4.5 py-2.5 rounded-full bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs sm:text-sm shadow-md flex items-center gap-1.5 cursor-pointer transition-all"
           >
@@ -425,9 +460,14 @@ const UserManagement = ({ setCurrentPath }) => {
               <div className={`w-11 h-11 rounded-full flex items-center justify-center shrink-0 ${meta.colorBg} ${meta.colorBorder} border shadow-xs`}>
                 <RoleIcon role={role} className={`w-5 h-5 ${meta.colorText}`} />
               </div>
-              <div>
+              <div className="min-w-0">
                 <p className={`text-2xl font-extrabold font-prompt ${meta.colorText}`}>{count}</p>
                 <p className="text-xs sm:text-sm text-slate-600 font-semibold leading-tight">{meta.label}</p>
+                {role === ROLES.SCORER && (
+                  <p className="text-[10.5px] text-purple-700 font-semibold mt-0.5 leading-tight">
+                    เขต {activeDistrictScorers}/{SCORER_QUOTA.district} • เครือข่าย ≤ {SCORER_QUOTA.network}/กลุ่ม
+                  </p>
+                )}
               </div>
             </button>
           );
@@ -602,8 +642,21 @@ const UserManagement = ({ setCurrentPath }) => {
                     <td className="px-5 py-4 hidden md:table-cell">
                       {(() => {
                         const hasGroups = Array.isArray(u.assignedGroups) && u.assignedGroups.length > 0;
+                        const isScorer = getUserRoles(u).includes(ROLES.SCORER);
+                        const stageLabel =
+                          u.assignedStage === 'district'
+                            ? 'บันทึกคะแนนระดับเขตพื้นที่'
+                            : u.assignedStage === 'both'
+                            ? 'บันทึกคะแนนเครือข่าย + เขตพื้นที่'
+                            : 'บันทึกคะแนนระดับเครือข่าย';
                         return (
                           <div className="flex flex-col items-start gap-1 text-sm">
+                            {isScorer && (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-purple-50 text-purple-800 border border-purple-200 text-[11px] font-bold font-prompt">
+                                <ClipboardCheck className="w-3 h-3 text-purple-600 shrink-0" />
+                                <span>{stageLabel}</span>
+                              </span>
+                            )}
                             {u.schoolName && (
                               <p className="inline-flex items-center gap-1.5 text-slate-800 font-medium">
                                 <School className="w-3.5 h-3.5 text-blue-600 shrink-0" />
@@ -622,7 +675,7 @@ const UserManagement = ({ setCurrentPath }) => {
                                 <span>{u.assignedGroups.join(', ')}</span>
                               </p>
                             )}
-                            {!u.schoolName && !u.network && !hasGroups && (
+                            {!isScorer && !u.schoolName && !u.network && !hasGroups && (
                               <p className="inline-flex items-center gap-1.5 text-slate-400 italic">
                                 <Globe className="w-3.5 h-3.5 shrink-0" />
                                 <span>ทั้งเขตพื้นที่ฯ</span>
@@ -954,8 +1007,131 @@ const UserManagement = ({ setCurrentPath }) => {
                 </div>
               </div>
 
-              {/* Conditional Affiliation */}
-              {(formData.roles.includes(ROLES.NETWORK_ADMIN) || formData.roles.includes(ROLES.SCORER)) && (
+              {/* Conditional Scorer Assignment (shown before network selector so district-only scorers do not need a network) */}
+              {formData.roles.includes(ROLES.SCORER) && (() => {
+                const distUsed = countActiveScorers(allUsers, {
+                  stage: 'district',
+                  excludeUid: editingUser?.uid || null,
+                });
+                const netUsed = formData.network
+                  ? countActiveScorers(allUsers, {
+                      stage: 'network',
+                      network: formData.network,
+                      excludeUid: editingUser?.uid || null,
+                    })
+                  : 0;
+                const needDistrictQuota = formData.assignedStage === 'district' || formData.assignedStage === 'both';
+                const needNetworkQuota = formData.assignedStage === 'network' || formData.assignedStage === 'both';
+                return (
+                  <div className="p-3.5 rounded-2xl bg-purple-50/70 border border-purple-200 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <label className="text-purple-900 font-bold text-xs sm:text-sm flex items-center gap-1.5">
+                        <ClipboardCheck className="w-4 h-4 text-purple-600" />
+                        <span>ระดับและหมวดกิจกรรมเจ้าหน้าที่บันทึกคะแนน</span>
+                      </label>
+                      <select
+                        value={formData.assignedStage}
+                        onChange={(e) => {
+                          const nextStage = e.target.value;
+                          setFormData((prev) => ({
+                            ...prev,
+                            assignedStage: nextStage,
+                            network:
+                              nextStage === 'district' &&
+                              !prev.roles.includes(ROLES.NETWORK_ADMIN) &&
+                              !prev.roles.includes(ROLES.SCHOOL_ADMIN)
+                                ? ''
+                                : prev.network || networks[0] || '',
+                          }));
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-white border border-purple-200 text-xs font-bold text-purple-800 cursor-pointer"
+                      >
+                        <option value="district">ระดับเขตพื้นที่ (สูงสุด {SCORER_QUOTA.district} คน)</option>
+                        <option value="network">ระดับเครือข่าย (สูงสุด {SCORER_QUOTA.network} คน/เครือข่าย)</option>
+                        <option value="both">ทั้งสองระดับ</option>
+                      </select>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
+                      {needDistrictQuota && (
+                        <span
+                          className={`px-2.5 py-0.5 rounded-full border ${
+                            distUsed >= SCORER_QUOTA.district
+                              ? 'bg-rose-50 text-rose-700 border-rose-200'
+                              : 'bg-white text-purple-800 border-purple-200'
+                          }`}
+                        >
+                          โควตาระดับเขตพื้นที่: {distUsed}/{SCORER_QUOTA.district} คน
+                          {distUsed >= SCORER_QUOTA.district ? ' (เต็มแล้ว)' : ''}
+                        </span>
+                      )}
+                      {needNetworkQuota && (
+                        <span
+                          className={`px-2.5 py-0.5 rounded-full border ${
+                            formData.network && netUsed >= SCORER_QUOTA.network
+                              ? 'bg-rose-50 text-rose-700 border-rose-200'
+                              : 'bg-white text-emerald-800 border-emerald-200'
+                          }`}
+                        >
+                          โควตาเครือข่าย{formData.network ? ` (${formData.network})` : ''}: {formData.network ? `${netUsed}/${SCORER_QUOTA.network} คน` : 'กรุณาเลือกเครือข่าย'}
+                          {formData.network && netUsed >= SCORER_QUOTA.network ? ' (เต็มแล้ว)' : ''}
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setFormData((prev) => ({
+                            ...prev,
+                            assignedGroups:
+                              prev.assignedGroups.length === COMPETITION_GROUPS.length
+                                ? []
+                                : [...COMPETITION_GROUPS],
+                          }))
+                        }
+                        className="ml-auto px-2.5 py-0.5 rounded-full bg-purple-100 hover:bg-purple-200 text-purple-800 border border-purple-200 text-[11px] font-bold cursor-pointer transition-colors"
+                      >
+                        {formData.assignedGroups.length === COMPETITION_GROUPS.length
+                          ? 'ล้างทุกหมวด'
+                          : 'เลือกทุกหมวด'}
+                      </button>
+                    </div>
+
+                    <div className="flex flex-wrap gap-1.5">
+                      {COMPETITION_GROUPS.map(g => {
+                        const active = formData.assignedGroups.includes(g);
+                        return (
+                          <button
+                            key={g}
+                            type="button"
+                            onClick={() =>
+                              setFormData(prev => ({
+                                ...prev,
+                                assignedGroups: active
+                                  ? prev.assignedGroups.filter(x => x !== g)
+                                  : [...prev.assignedGroups, g],
+                              }))
+                            }
+                            className={`px-2.5 py-1 rounded-full text-[11px] font-bold border cursor-pointer ${
+                              active
+                                ? 'bg-purple-600 text-white border-purple-600'
+                                : 'bg-white text-slate-600 border-slate-200'
+                            }`}
+                          >
+                            {active ? '✓ ' : ''}{g}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <p className="text-[11px] text-purple-700 leading-relaxed">
+                      แต่งตั้งโดยแอดมินโดยตรง ไม่เปิดรับสมัคร — ระดับเขตพื้นที่สูงสุด {SCORER_QUOTA.district} คน (ไม่สังกัดเครือข่าย) • ระดับเครือข่ายสูงสุด {SCORER_QUOTA.network} คน/เครือข่าย (เลือกได้จาก {enabledCompetitions?.length || 0} รายการ)
+                    </p>
+                  </div>
+                );
+              })()}
+
+              {/* Conditional Network Affiliation (hidden & not required for pure District Scorers) */}
+              {(formData.roles.includes(ROLES.NETWORK_ADMIN) ||
+                (formData.roles.includes(ROLES.SCORER) && formData.assignedStage !== 'district')) && (
                 <div className="p-3.5 rounded-2xl bg-emerald-50/70 border border-emerald-200 space-y-2">
                   <label className="text-emerald-900 font-bold text-xs sm:text-sm flex items-center gap-1.5">
                     <Building2 className="w-4 h-4 text-emerald-600" />
@@ -965,60 +1141,14 @@ const UserManagement = ({ setCurrentPath }) => {
                     value={formData.network}
                     onChange={e => setFormData(prev => ({ ...prev, network: e.target.value }))}
                     className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-emerald-200 text-slate-800 text-sm focus:outline-none focus:border-emerald-500 cursor-pointer"
-                    required={formData.roles.includes(ROLES.NETWORK_ADMIN) || formData.roles.includes(ROLES.SCORER)}
+                    required={
+                      formData.roles.includes(ROLES.NETWORK_ADMIN) ||
+                      (formData.roles.includes(ROLES.SCORER) && formData.assignedStage !== 'district')
+                    }
                   >
                     <option value="">-- เลือกกลุ่มเครือข่าย --</option>
                     {networks.map(n => <option key={n} value={n}>{n}</option>)}
                   </select>
-                </div>
-              )}
-
-              {formData.roles.includes(ROLES.SCORER) && (
-                <div className="p-3.5 rounded-2xl bg-purple-50/70 border border-purple-200 space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <label className="text-purple-900 font-bold text-xs sm:text-sm flex items-center gap-1.5">
-                      <ClipboardCheck className="w-4 h-4 text-purple-600" />
-                      <span>มอบหมายหมวดกิจกรรมสำหรับกรอกคะแนน</span>
-                    </label>
-                    <select
-                      value={formData.assignedStage}
-                      onChange={e => setFormData(prev => ({ ...prev, assignedStage: e.target.value }))}
-                      className="px-2.5 py-1 rounded-lg bg-white border border-purple-200 text-xs font-bold text-purple-800"
-                    >
-                      <option value="network">ระดับเครือข่าย</option>
-                      <option value="district">ระดับเขตพื้นที่</option>
-                      <option value="both">ทั้งสองระดับ</option>
-                    </select>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {COMPETITION_GROUPS.map(g => {
-                      const active = formData.assignedGroups.includes(g);
-                      return (
-                        <button
-                          key={g}
-                          type="button"
-                          onClick={() =>
-                            setFormData(prev => ({
-                              ...prev,
-                              assignedGroups: active
-                                ? prev.assignedGroups.filter(x => x !== g)
-                                : [...prev.assignedGroups, g],
-                            }))
-                          }
-                          className={`px-2.5 py-1 rounded-full text-[11px] font-bold border cursor-pointer ${
-                            active
-                              ? 'bg-purple-600 text-white border-purple-600'
-                              : 'bg-white text-slate-600 border-slate-200'
-                          }`}
-                        >
-                          {active ? '✓ ' : ''}{g}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <p className="text-[11px] text-purple-700">
-                    หรือจัดการมอบหมายรายกิจกรรมเฉพาะได้ที่เมนู &quot;ศูนย์เครือข่าย → ผู้ใช้ &amp; เจ้าหน้าที่คะแนน&quot; ({enabledCompetitions?.length || 0} รายการ)
-                  </p>
                 </div>
               )}
 

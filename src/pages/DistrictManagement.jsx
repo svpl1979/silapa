@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { useCompetition } from '../context/CompetitionContext';
-import { useAuth, ROLES } from '../context/AuthContext';
+import { useAuth, ROLES, SCORER_QUOTA, countActiveScorers } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import {
   Building, Trophy, Users, Award, CheckCircle2,
@@ -664,6 +664,18 @@ const DistrictManagement = ({ setCurrentPath, currentPath }) => {
           >
             <Building2 className="w-3.5 h-3.5" />
             <span>ดูระดับเครือข่าย</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setCurrentPath('/admin/users')}
+            className="px-3.5 py-2 rounded-xl bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 text-xs font-bold font-prompt transition-all flex items-center gap-1.5 cursor-pointer"
+            title={`แต่งตั้งเจ้าหน้าที่บันทึกคะแนนระดับเขตพื้นที่ (สูงสุด ${SCORER_QUOTA.district} คน) และจัดการผู้ใช้งาน`}
+          >
+            <UserPlus className="w-3.5 h-3.5 text-purple-600" />
+            <span>
+              เจ้าหน้าที่คะแนนเขต ({countActiveScorers(allUsers, { stage: 'district' })}/{SCORER_QUOTA.district})
+            </span>
           </button>
 
           <button

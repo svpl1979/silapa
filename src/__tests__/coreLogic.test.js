@@ -11,7 +11,15 @@ import {
   hashPasswordSha256,
   verifyPasswordHash,
 } from '../firebase/authService';
-import { canUserEditNetworkData, canAccess, isGmailAddress, ROLES } from '../context/AuthContext';
+import {
+  canUserEditNetworkData,
+  canAccess,
+  isGmailAddress,
+  ROLES,
+  SCORER_QUOTA,
+  countActiveScorers,
+  checkScorerQuota,
+} from '../context/AuthContext';
 import {
   normalizeMedalLevel,
   getOfficialRankLabel,
@@ -308,5 +316,89 @@ describe('Firebase Auth Helpers & Published Results Projection (Batch 2)', () =>
     expect(canAccess(ROLES.NETWORK_ADMIN, 'manage_network_users')).toBe(true);
     expect(canAccess(ROLES.SCHOOL_ADMIN, 'manage_network_users')).toBe(false);
     expect(canAccess(ROLES.SCORER, 'manage_network_users')).toBe(false);
+  });
+
+  it('enforces scorer appointment quotas (5 per network, 10 district-wide)', () => {
+    expect(SCORER_QUOTA.network).toBe(5);
+    expect(SCORER_QUOTA.district).toBe(10);
+
+    const netAScorers = Array.from({ length: 5 }, (_, i) => ({
+      uid: `ns-a-${i + 1}`,
+      roles: [ROLES.SCORER],
+      assignedStage: 'network',
+      network: '1 ไตรมิตรสัมพันธ์',
+      status: 'active',
+    }));
+    const suspendedNetA = {
+      uid: 'ns-a-susp',
+      roles: [ROLES.SCORER],
+      assignedStage: 'network',
+      network: '1 ไตรมิตรสัมพันธ์',
+      status: 'suspended',
+    };
+    const districtScorers = Array.from({ length: 10 }, (_, i) => ({
+      uid: `ds-${i + 1}`,
+      roles: [ROLES.SCORER],
+      assignedStage: i === 9 ? 'both' : 'district',
+      network: i === 9 ? '2 ยศบดินทร์' : '',
+      status: 'active',
+    }));
+    const users = [...netAScorers, suspendedNetA, ...districtScorers];
+
+    // Network A is full (5/5), suspended scorer excluded
+    expect(countActiveScorers(users, { stage: 'network', network: '1 ไตรมิตรสัมพันธ์' })).toBe(5);
+    expect(
+      checkScorerQuota(users, {
+        roles: [ROLES.SCORER],
+        assignedStage: 'network',
+        network: '1 ไตรมิตรสัมพันธ์',
+      }).ok
+    ).toBe(false);
+
+    // Editing an existing active scorer in Network A is allowed via excludeUid
+    expect(
+      checkScorerQuota(users, {
+        roles: [ROLES.SCORER],
+        assignedStage: 'network',
+        network: '1 ไตรมิตรสัมพันธ์',
+        excludeUid: 'ns-a-1',
+      }).ok
+    ).toBe(true);
+
+    // Network B only has 1 ('both' scorer) so adding another network scorer is allowed
+    expect(countActiveScorers(users, { stage: 'network', network: '2 ยศบดินทร์' })).toBe(1);
+    expect(
+      checkScorerQuota(users, {
+        roles: [ROLES.SCORER],
+        assignedStage: 'network',
+        network: '2 ยศบดินทร์',
+      }).ok
+    ).toBe(true);
+
+    // District is full (10/10, including 'both')
+    expect(countActiveScorers(users, { stage: 'district' })).toBe(10);
+    expect(
+      checkScorerQuota(users, {
+        roles: [ROLES.SCORER],
+        assignedStage: 'district',
+      }).ok
+    ).toBe(false);
+
+    // Editing an existing district scorer is allowed via excludeUid
+    expect(
+      checkScorerQuota(users, {
+        roles: [ROLES.SCORER],
+        assignedStage: 'district',
+        excludeUid: 'ds-1',
+      }).ok
+    ).toBe(true);
+
+    // Non-scorer roles are never blocked by scorer quotas
+    expect(
+      checkScorerQuota(users, {
+        roles: [ROLES.SCHOOL_ADMIN],
+        network: '1 ไตรมิตรสัมพันธ์',
+      }).ok
+    ).toBe(true);
   });
 });

@@ -1,5 +1,12 @@
 import React, { useState, useMemo } from 'react';
-import { useAuth, ROLES, ROLE_META, getUserRoles } from '../context/AuthContext';
+import {
+  useAuth,
+  ROLES,
+  ROLE_META,
+  getUserRoles,
+  SCORER_QUOTA,
+  countActiveScorers,
+} from '../context/AuthContext';
 import { useCompetition } from '../context/CompetitionContext';
 import { useToast } from '../context/ToastContext';
 import { COMPETITION_GROUPS } from '../data/mockData';
@@ -86,6 +93,12 @@ const NetworkUsersAndScorers = ({ networkName, stageScope = 'network', canManage
       pending: scopedUsers.filter((u) => u.status === 'pending').length,
     };
   }, [scopedUsers]);
+
+  const activeNetworkScorers = useMemo(
+    () => countActiveScorers(allUsers, { stage: 'network', network: networkName }),
+    [allUsers, networkName]
+  );
+  const isScorerQuotaFull = activeNetworkScorers >= SCORER_QUOTA.network;
 
   const filteredUsers = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -258,7 +271,9 @@ const NetworkUsersAndScorers = ({ networkName, stageScope = 'network', canManage
       network: networkName,
       schoolId: form.roles.includes(ROLES.SCHOOL_ADMIN) ? form.schoolId : '',
       schoolName: form.roles.includes(ROLES.SCHOOL_ADMIN) ? form.schoolName : '',
-      assignedStage: form.roles.includes(ROLES.SCORER) ? form.assignedStage : '',
+      assignedStage: form.roles.includes(ROLES.SCORER)
+        ? (stageScope === 'network' ? 'network' : (form.assignedStage || stageScope))
+        : '',
       assignedGroups: form.roles.includes(ROLES.SCORER) ? form.assignedGroups : [],
       assignedCompetitions: form.roles.includes(ROLES.SCORER) ? form.assignedCompetitions : [],
       status: form.status,
@@ -308,10 +323,11 @@ const NetworkUsersAndScorers = ({ networkName, stageScope = 'network', canManage
           </div>
           <div>
             <h2 className="text-lg sm:text-xl font-extrabold font-prompt text-slate-800">
-              จัดการผู้ใช้ &amp; มอบหมายกิจกรรมเจ้าหน้าที่กรอกคะแนน
+              จัดการผู้ใช้ &amp; แต่งตั้งเจ้าหน้าที่บันทึกคะแนนเครือข่าย
             </h2>
             <p className="text-xs sm:text-sm text-slate-500 font-sarabun mt-0.5">
-              เครือข่าย {networkName || 'ทั้งหมด'} — สร้างบัญชีแอดมินโรงเรียน เจ้าหน้าที่กรอกคะแนน หรือให้หนึ่งบัญชีถือทั้งสองบทบาทพร้อมกัน
+              เครือข่าย {networkName || 'ทั้งหมด'} — แต่งตั้งเจ้าหน้าที่บันทึกคะแนนระดับเครือข่ายได้สูงสุด{' '}
+              <strong className="text-purple-700">{SCORER_QUOTA.network} คน</strong> (แต่งตั้งเอง ไม่ต้องรับสมัคร) และดูแลบัญชีแอดมินโรงเรียน
             </p>
           </div>
         </div>
@@ -320,11 +336,21 @@ const NetworkUsersAndScorers = ({ networkName, stageScope = 'network', canManage
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
+              disabled={isScorerQuotaFull}
               onClick={() => openCreateModal([ROLES.SCORER])}
-              className="px-4 py-2.5 rounded-full bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white font-bold text-xs sm:text-sm font-prompt shadow-md flex items-center gap-1.5 cursor-pointer transition-all"
+              title={
+                isScorerQuotaFull
+                  ? `ครบโควตาเจ้าหน้าที่บันทึกคะแนนระดับเครือข่าย ${SCORER_QUOTA.network} คนแล้ว กรุณาลบหรือระงับบัญชีเดิมก่อนเพิ่มใหม่`
+                  : `แต่งตั้งเจ้าหน้าที่บันทึกคะแนนระดับเครือข่าย (${activeNetworkScorers}/${SCORER_QUOTA.network} คน)`
+              }
+              className="px-4 py-2.5 rounded-full bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 disabled:from-slate-400 disabled:to-slate-400 disabled:cursor-not-allowed text-white font-bold text-xs sm:text-sm font-prompt shadow-md flex items-center gap-1.5 cursor-pointer transition-all"
             >
               <Plus className="w-4 h-4" />
-              <span>เพิ่มเจ้าหน้าที่กรอกคะแนน</span>
+              <span>
+                {isScorerQuotaFull
+                  ? `ครบโควตาเจ้าหน้าที่คะแนน (${activeNetworkScorers}/${SCORER_QUOTA.network})`
+                  : `เพิ่มเจ้าหน้าที่กรอกคะแนน (${activeNetworkScorers}/${SCORER_QUOTA.network})`}
+              </span>
             </button>
             <button
               type="button"
@@ -343,7 +369,13 @@ const NetworkUsersAndScorers = ({ networkName, stageScope = 'network', canManage
         {[
           { id: 'ALL', label: 'ทั้งหมดในเครือข่าย', val: stats.total, cls: 'text-slate-900 border-blue-300 bg-white' },
           { id: ROLES.SCHOOL_ADMIN, label: 'แอดมินโรงเรียน', val: stats.schoolAdmins, cls: 'text-blue-700 border-blue-300 bg-blue-50/70' },
-          { id: ROLES.SCORER, label: 'เจ้าหน้าที่กรอกคะแนน', val: stats.scorers, cls: 'text-purple-700 border-purple-300 bg-purple-50/70' },
+          {
+            id: ROLES.SCORER,
+            label: 'เจ้าหน้าที่กรอกคะแนน',
+            val: `${activeNetworkScorers} / ${SCORER_QUOTA.network}`,
+            sub: isScorerQuotaFull ? 'ครบโควตาแล้ว' : `เพิ่มได้อีก ${SCORER_QUOTA.network - activeNetworkScorers} คน`,
+            cls: 'text-purple-700 border-purple-300 bg-purple-50/70',
+          },
           { id: 'multi', label: 'ถือหลายบทบาท', val: stats.multiRole, cls: 'text-indigo-700 border-indigo-300 bg-indigo-50/70' },
           { id: 'pending', label: 'รออนุมัติบัญชี', val: stats.pending, cls: 'text-amber-700 border-amber-300 bg-amber-50/70' },
         ].map((k) => (
@@ -359,6 +391,11 @@ const NetworkUsersAndScorers = ({ networkName, stageScope = 'network', canManage
           >
             <p className="text-[11px] font-bold font-prompt">{k.label}</p>
             <p className="text-xl font-extrabold font-prompt mt-0.5">{k.val}</p>
+            {k.sub && (
+              <p className={`text-[10.5px] font-semibold mt-0.5 ${isScorerQuotaFull ? 'text-rose-600' : 'text-purple-600'}`}>
+                {k.sub}
+              </p>
+            )}
           </button>
         ))}
       </div>
@@ -875,12 +912,24 @@ const NetworkUsersAndScorers = ({ networkName, stageScope = 'network', canManage
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <div className="flex items-center gap-2 text-purple-900 font-bold text-xs sm:text-sm font-prompt">
                       <Layers className="w-4 h-4 text-purple-600" />
-                      <span>มอบหมายหมวดหมู่ / รายการแข่งขันสำหรับกรอกคะแนน</span>
+                      <span>มอบหมายหมวดหมู่ / รายการแข่งขันสำหรับกรอกคะแนน (ระดับเครือข่าย)</span>
                     </div>
-                    <span className="text-[11px] font-bold text-purple-700 bg-white px-2.5 py-0.5 rounded-full border border-purple-200">
-                      เลือกแล้ว {form.assignedGroups.length} หมวด • {form.assignedCompetitions.length} รายการ
-                    </span>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${
+                        isScorerQuotaFull && !editingTarget
+                          ? 'bg-rose-50 text-rose-700 border-rose-200'
+                          : 'bg-purple-100 text-purple-800 border-purple-200'
+                      }`}>
+                        โควตาเครือข่าย: {activeNetworkScorers}/{SCORER_QUOTA.network} คน
+                      </span>
+                      <span className="text-[11px] font-bold text-purple-700 bg-white px-2.5 py-0.5 rounded-full border border-purple-200">
+                        เลือกแล้ว {form.assignedGroups.length} หมวด • {form.assignedCompetitions.length} รายการ
+                      </span>
+                    </div>
                   </div>
+                  <p className="text-[11px] text-purple-800/90 font-sarabun">
+                    แต่งตั้งโดยแอดมินเครือข่ายโดยตรง (ไม่เปิดรับสมัคร) สูงสุด {SCORER_QUOTA.network} คนต่อเครือข่าย — บัญชีนี้จะบันทึกคะแนนได้เฉพาะระดับเครือข่าย {networkName}
+                  </p>
 
                   {/* Multi-select Group Pills */}
                   <div>
