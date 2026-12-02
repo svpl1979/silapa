@@ -320,6 +320,39 @@ const MyScoringTasks = ({ setCurrentPath }) => {
       .sort((a, b) => (order[a.displayStatus] ?? 9) - (order[b.displayStatus] ?? 9));
   }, [tasks, groupFilter, statusFilter, searchQuery]);
 
+  const availableGroups = useMemo(() => {
+    const counts = new Map();
+    tasks.forEach((t) => {
+      const grp = t.comp?.group || 'อื่นๆ';
+      counts.set(grp, (counts.get(grp) || 0) + 1);
+    });
+    const ordered = [];
+    COMPETITION_GROUPS.forEach((g) => {
+      if (counts.has(g)) ordered.push({ name: g, count: counts.get(g) });
+    });
+    counts.forEach((count, grp) => {
+      if (!COMPETITION_GROUPS.includes(grp)) ordered.push({ name: grp, count });
+    });
+    return ordered;
+  }, [tasks]);
+
+  const groupedFilteredTasks = useMemo(() => {
+    const map = new Map();
+    filteredTasks.forEach((t) => {
+      const grp = t.comp?.group || 'อื่นๆ';
+      if (!map.has(grp)) map.set(grp, []);
+      map.get(grp).push(t);
+    });
+    const ordered = [];
+    COMPETITION_GROUPS.forEach((g) => {
+      if (map.has(g)) ordered.push({ group: g, items: map.get(g) });
+    });
+    map.forEach((items, grp) => {
+      if (!COMPETITION_GROUPS.includes(grp)) ordered.push({ group: grp, items });
+    });
+    return ordered;
+  }, [filteredTasks]);
+
   const activeTask = useMemo(
     () => tasks.find((t) => t.comp.id === selectedCompId) || null,
     [tasks, selectedCompId]
@@ -1693,14 +1726,51 @@ const MyScoringTasks = ({ setCurrentPath }) => {
           <select
             value={groupFilter}
             onChange={(e) => setGroupFilter(e.target.value)}
-            className="px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-xs sm:text-sm text-slate-700 cursor-pointer"
+            className="px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-xs sm:text-sm text-slate-700 cursor-pointer font-prompt"
           >
-            <option value="ALL">-- ทุกหมวดหมู่ --</option>
-            {COMPETITION_GROUPS.map((g) => (
-              <option key={g} value={g}>{g}</option>
+            <option value="ALL">-- ทุกหมวดหมู่ ({tasks.length} รายการ) --</option>
+            {(availableGroups.length > 0
+              ? availableGroups
+              : COMPETITION_GROUPS.map((g) => ({ name: g, count: 0 }))
+            ).map((g) => (
+              <option key={g.name} value={g.name}>
+                {availableGroups.length > 0 ? `${g.name} (${g.count})` : g.name}
+              </option>
             ))}
           </select>
         </div>
+
+        {/* Category Quick Pills */}
+        {availableGroups.length > 1 && (
+          <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100">
+            <span className="text-[11px] font-bold font-prompt text-slate-500 mr-1">หมวดหมู่:</span>
+            <button
+              type="button"
+              onClick={() => setGroupFilter('ALL')}
+              className={`px-3 py-1 rounded-full text-xs font-bold font-prompt cursor-pointer transition-all ${
+                groupFilter === 'ALL'
+                  ? 'bg-blue-600 text-white shadow-xs'
+                  : 'bg-blue-50/70 text-blue-700 hover:bg-blue-100 border border-blue-200/80'
+              }`}
+            >
+              ทุกหมวดหมู่ ({tasks.length})
+            </button>
+            {availableGroups.map((g) => (
+              <button
+                key={g.name}
+                type="button"
+                onClick={() => setGroupFilter(g.name)}
+                className={`px-3 py-1 rounded-full text-xs font-bold font-prompt cursor-pointer transition-all ${
+                  groupFilter === g.name
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
+                }`}
+              >
+                {g.name} ({g.count})
+              </button>
+            ))}
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center gap-1.5">
           {[
@@ -1743,7 +1813,7 @@ const MyScoringTasks = ({ setCurrentPath }) => {
         </div>
       </div>
 
-      {/* Tasks Grid */}
+      {/* Tasks Grouped by Category */}
       {filteredTasks.length === 0 ? (
         <div className="glass-panel p-14 rounded-3xl border border-slate-200/80 text-center space-y-2">
           <ClipboardCheck className="w-10 h-10 text-slate-300 mx-auto" />
@@ -1754,103 +1824,128 @@ const MyScoringTasks = ({ setCurrentPath }) => {
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filteredTasks.map((t) => {
-            const catMeta = getCategoryMeta(t.comp.group);
-            const catStyle = getCategoryCardStyle(t.comp.group);
-            const CatIcon = catMeta.icon || Award;
-            const badge = WORKFLOW_BADGES[t.displayStatus] || WORKFLOW_BADGES.unscored;
-            const BadgeIcon = badge.icon;
-            const isPub = ['published', 'confirmed'].includes(t.wfStatus);
-            const issuedCount = isPub
-              ? (issuedCertificates || []).filter(
-                  (c) =>
-                    (c.stage || 'district') === stageView &&
-                    c.competitionId === t.comp.id &&
-                    (stageView !== 'network' || !selectedNetwork || c.network === selectedNetwork) &&
-                    (c.role === 'student' || c.role === 'teacher')
-                ).length
-              : 0;
-
+        <div className="space-y-6">
+          {groupedFilteredTasks.map(({ group, items }) => {
+            const grpMeta = getCategoryMeta(group);
+            const grpStyle = getCategoryCardStyle(group);
+            const GrpIcon = grpMeta.icon || Award;
             return (
-              <div
-                key={t.comp.id}
-                className="glass-panel p-5 rounded-3xl bg-white/95 border border-slate-200/90 hover:border-purple-300 hover:shadow-md transition-all flex flex-col justify-between gap-3.5"
-              >
-                <div className="space-y-2.5">
-                  <div className="flex items-start justify-between gap-2 flex-wrap">
-                    <span className="px-2.5 py-0.5 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 font-mono text-[11px] font-bold">
-                      {t.comp.code}
-                    </span>
-                    <div className="flex flex-wrap items-center justify-end gap-1.5">
-                      <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border font-prompt ${badge.cls}`}>
-                        <BadgeIcon className="w-3 h-3" />
-                        <span>{badge.label}</span>
-                      </span>
-                      {isPub && (
-                        <span
-                          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border font-prompt ${
-                            issuedCount > 0
-                              ? 'bg-blue-50 text-blue-700 border-blue-200'
-                              : 'bg-slate-50 text-slate-500 border-slate-200'
-                          }`}
-                        >
-                          <Award className="w-3 h-3" />
-                          <span>
-                            {issuedCount > 0 ? `ออกเกียรติบัตรแล้ว (${issuedCount})` : 'ยังไม่ออกเกียรติบัตร'}
-                          </span>
-                        </span>
-                      )}
+              <section key={group} className="space-y-3">
+                <div className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-2xl bg-white/95 border border-slate-200/90 shadow-xs">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className={`w-8 h-8 rounded-xl bg-gradient-to-br ${grpStyle.circleGrad} text-white flex items-center justify-center shrink-0 shadow-xs`}>
+                      <GrpIcon className="w-4 h-4" />
                     </div>
+                    <h2 className="text-sm sm:text-base font-extrabold font-prompt text-slate-800 truncate">
+                      {group}
+                    </h2>
                   </div>
-
-                  <div className="flex items-start gap-3">
-                    <div className={`w-10 h-10 rounded-xl bg-gradient-to-br ${catStyle.circleGrad} text-white flex items-center justify-center shrink-0 shadow-xs`}>
-                      <CatIcon className="w-5 h-5" />
-                    </div>
-                    <div className="min-w-0">
-                      <h3 className="font-bold text-sm sm:text-base font-prompt text-slate-900 line-clamp-2 leading-snug">
-                        {t.comp.name}
-                      </h3>
-                      <p className="text-xs text-slate-500 font-sarabun mt-0.5">
-                        {t.comp.group} • {t.comp.level}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="text-xs text-slate-600 font-sarabun space-y-1 pt-2 border-t border-slate-100">
-                    <p className="flex items-center gap-1.5">
-                      <MapPin className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                      <span className="truncate">{t.venue}</span>
-                    </p>
-                    {(t.scheduleDate || t.scheduleTime) && (
-                      <p className="flex items-center gap-1.5 text-blue-700 font-medium">
-                        <Clock className="w-3.5 h-3.5 text-blue-500 shrink-0" />
-                        <span className="truncate">{[t.scheduleDate, t.scheduleTime].filter(Boolean).join(' • ')}</span>
-                      </p>
-                    )}
-                    <p className="flex items-center gap-1.5">
-                      <Trophy className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                      <span>
-                        อนุมัติแล้ว <strong>{t.teamCount}</strong> ทีม • กรอกครบ{' '}
-                        <strong>{t.filledCount}/{t.teamCount}</strong>
-                      </span>
-                    </p>
-                  </div>
+                  <span className="px-3 py-0.5 rounded-full bg-purple-50 text-purple-700 border border-purple-200 text-xs font-bold font-prompt shrink-0">
+                    {items.length} รายการ
+                  </span>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedCompId(t.comp.id);
-                    setWorkspaceTab('score');
-                  }}
-                  className="w-full py-2.5 px-4 rounded-full bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white text-xs sm:text-sm font-bold font-prompt flex items-center justify-center gap-1.5 shadow-sm cursor-pointer transition-all"
-                >
-                  <span>เปิดหน้ากรอก / ตรวจคะแนน</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-              </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {items.map((t) => {
+                    const catMeta = getCategoryMeta(t.comp.group);
+                    const catStyle = getCategoryCardStyle(t.comp.group);
+                    const CatIcon = catMeta.icon || Award;
+                    const badge = WORKFLOW_BADGES[t.displayStatus] || WORKFLOW_BADGES.unscored;
+                    const BadgeIcon = badge.icon;
+                    const isPub = ['published', 'confirmed'].includes(t.wfStatus);
+                    const issuedCount = isPub
+                      ? (issuedCertificates || []).filter(
+                          (c) =>
+                            (c.stage || 'district') === stageView &&
+                            c.competitionId === t.comp.id &&
+                            (stageView !== 'network' || !selectedNetwork || c.network === selectedNetwork) &&
+                            (c.role === 'student' || c.role === 'teacher')
+                        ).length
+                      : 0;
+
+                    return (
+                      <div
+                        key={t.comp.id}
+                        className="glass-panel p-5 rounded-3xl bg-white/95 border border-slate-200/90 hover:border-purple-300 hover:shadow-md transition-all flex flex-col justify-between gap-3.5"
+                      >
+                        <div className="space-y-2.5">
+                          <div className="flex items-start justify-between gap-2 flex-wrap">
+                            <span className="px-2.5 py-0.5 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 font-mono text-[11px] font-bold">
+                              {t.comp.code}
+                            </span>
+                            <div className="flex flex-wrap items-center justify-end gap-1.5">
+                              <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border font-prompt ${badge.cls}`}>
+                                <BadgeIcon className="w-3 h-3" />
+                                <span>{badge.label}</span>
+                              </span>
+                              {isPub && (
+                                <span
+                                  className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border font-prompt ${
+                                    issuedCount > 0
+                                      ? 'bg-blue-50 text-blue-700 border-blue-200'
+                                      : 'bg-slate-50 text-slate-500 border-slate-200'
+                                  }`}
+                                >
+                                  <Award className="w-3 h-3" />
+                                  <span>
+                                    {issuedCount > 0 ? `ออกเกียรติบัตรแล้ว (${issuedCount})` : 'ยังไม่ออกเกียรติบัตร'}
+                                  </span>
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex items-start gap-3">
+                            <div className={`w-10 h-10 rounded-xl bg-gradient-to-br ${catStyle.circleGrad} text-white flex items-center justify-center shrink-0 shadow-xs`}>
+                              <CatIcon className="w-5 h-5" />
+                            </div>
+                            <div className="min-w-0">
+                              <h3 className="font-bold text-sm sm:text-base font-prompt text-slate-900 line-clamp-2 leading-snug">
+                                {t.comp.name}
+                              </h3>
+                              <p className="text-xs text-slate-500 font-sarabun mt-0.5">
+                                {t.comp.group} • {t.comp.level}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="text-xs text-slate-600 font-sarabun space-y-1 pt-2 border-t border-slate-100">
+                            <p className="flex items-center gap-1.5">
+                              <MapPin className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                              <span className="truncate">{t.venue}</span>
+                            </p>
+                            {(t.scheduleDate || t.scheduleTime) && (
+                              <p className="flex items-center gap-1.5 text-blue-700 font-medium">
+                                <Clock className="w-3.5 h-3.5 text-blue-500 shrink-0" />
+                                <span className="truncate">{[t.scheduleDate, t.scheduleTime].filter(Boolean).join(' • ')}</span>
+                              </p>
+                            )}
+                            <p className="flex items-center gap-1.5">
+                              <Trophy className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                              <span>
+                                อนุมัติแล้ว <strong>{t.teamCount}</strong> ทีม • กรอกครบ{' '}
+                                <strong>{t.filledCount}/{t.teamCount}</strong>
+                              </span>
+                            </p>
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedCompId(t.comp.id);
+                            setWorkspaceTab('score');
+                          }}
+                          className="w-full py-2.5 px-4 rounded-full bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white text-xs sm:text-sm font-bold font-prompt flex items-center justify-center gap-1.5 shadow-sm cursor-pointer transition-all"
+                        >
+                          <span>เปิดหน้ากรอก / ตรวจคะแนน</span>
+                          <ArrowRight className="w-4 h-4" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
             );
           })}
         </div>

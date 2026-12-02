@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useCompetition } from '../context/CompetitionContext';
 import { useToast } from '../context/ToastContext';
 import { useAuth, ROLES } from '../context/AuthContext';
+import { COMPETITION_GROUPS } from '../data/mockData';
 import TeamMembersEditor from '../components/TeamMembersEditor';
 import IdCardPrintModal from '../components/IdCardPrintModal';
 import { getDistrictScheduleStatus, getNetworkScheduleStatus } from '../utils/scheduleUtils';
@@ -12,7 +13,7 @@ import {
 } from '../utils/memberUtils';
 import { 
   Users, Search, Filter, Download, Trash2, CheckCircle2, UserPlus, Building2, School,
-  Edit3, X, Save, Clock, Lock, Shield, Trophy, RotateCcw, Printer, CreditCard, Camera, Pin, Phone
+  Edit3, X, Save, Clock, Lock, Shield, Trophy, RotateCcw, Printer, CreditCard, Camera, Pin, Phone, Layers
 } from 'lucide-react';
 
 const Participants = ({ setCurrentPath }) => {
@@ -49,8 +50,15 @@ const Participants = ({ setCurrentPath }) => {
     }
   }, [systemLocks?.districtCompetitionOpen, isNetworkScoped]);
   const [search, setSearch] = useState('');
+  const [selectedGroup, setSelectedGroup] = useState('ALL');
   const [selectedSchool, setSelectedSchool] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
+
+  const compGroupById = useMemo(
+    () => new Map((competitions || []).map((c) => [c.id, c.group || 'อื่นๆ'])),
+    [competitions]
+  );
+  const getRowGroup = (p) => p?.competitionGroup || compGroupById.get(p?.competitionId) || 'อื่นๆ';
 
   const getRowEditWindow = (row) => {
     if (row?._isNetworkRow) {
@@ -163,18 +171,52 @@ const Participants = ({ setCurrentPath }) => {
 
   const schools = useMemo(() => ['ALL', ...new Set(activeSourceList.map(p => p.schoolName).filter(Boolean))], [activeSourceList]);
 
+  const availableGroups = useMemo(() => {
+    const counts = new Map();
+    activeSourceList.forEach((p) => {
+      const grp = getRowGroup(p);
+      counts.set(grp, (counts.get(grp) || 0) + 1);
+    });
+    const ordered = [];
+    COMPETITION_GROUPS.forEach((g) => {
+      if (counts.has(g)) ordered.push({ name: g, count: counts.get(g) });
+    });
+    counts.forEach((count, grp) => {
+      if (!COMPETITION_GROUPS.includes(grp)) ordered.push({ name: grp, count });
+    });
+    return ordered;
+  }, [activeSourceList, compGroupById]);
+
   const filteredParticipants = useMemo(() => {
     return activeSourceList.filter(p => {
-      const textMatch = ((p.studentName || '') + ' ' + (p.teacherName || '') + ' ' + (p.schoolName || '') + ' ' + (p.competitionName || '')).toLowerCase().includes(search.toLowerCase());
+      const textMatch = ((p.studentName || '') + ' ' + (p.teacherName || '') + ' ' + (p.schoolName || '') + ' ' + (p.competitionName || '') + ' ' + getRowGroup(p)).toLowerCase().includes(search.toLowerCase());
+      const groupMatch = selectedGroup === 'ALL' || getRowGroup(p) === selectedGroup;
       const schoolMatch = selectedSchool === 'ALL' || p.schoolName === selectedSchool;
       const statusMatch = statusFilter === 'ALL' || p.status === statusFilter;
       // Network admin filters by network unless super/district admin
       const networkMatch = (effectiveRole === ROLES.NETWORK_ADMIN && user?.network && !canManageAll) 
         ? (p.network === user.network) 
         : true;
-      return textMatch && schoolMatch && statusMatch && networkMatch;
+      return textMatch && groupMatch && schoolMatch && statusMatch && networkMatch;
     });
-  }, [activeSourceList, search, selectedSchool, statusFilter, effectiveRole, user, canManageAll]);
+  }, [activeSourceList, search, selectedGroup, selectedSchool, statusFilter, effectiveRole, user, canManageAll, compGroupById]);
+
+  const groupedParticipants = useMemo(() => {
+    const map = new Map();
+    filteredParticipants.forEach((p) => {
+      const grp = getRowGroup(p);
+      if (!map.has(grp)) map.set(grp, []);
+      map.get(grp).push(p);
+    });
+    const ordered = [];
+    COMPETITION_GROUPS.forEach((g) => {
+      if (map.has(g)) ordered.push({ group: g, items: map.get(g) });
+    });
+    map.forEach((items, grp) => {
+      if (!COMPETITION_GROUPS.includes(grp)) ordered.push({ group: grp, items });
+    });
+    return ordered;
+  }, [filteredParticipants, compGroupById]);
 
   const handleExportCSV = () => {
     if (filteredParticipants.length === 0) {
@@ -506,10 +548,10 @@ const Participants = ({ setCurrentPath }) => {
             <span className="text-xs text-slate-500 font-sarabun">
               แสดง <strong className="text-slate-800">{filteredParticipants.length}</strong> รายชื่อ
             </span>
-            {(search || selectedSchool !== 'ALL' || statusFilter !== 'ALL') && (
+            {(search || selectedGroup !== 'ALL' || selectedSchool !== 'ALL' || statusFilter !== 'ALL') && (
               <button
                 type="button"
-                onClick={() => { setSearch(''); setSelectedSchool('ALL'); setStatusFilter('ALL'); }}
+                onClick={() => { setSearch(''); setSelectedGroup('ALL'); setSelectedSchool('ALL'); setStatusFilter('ALL'); }}
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold font-prompt cursor-pointer"
               >
                 <RotateCcw className="w-3 h-3" />
@@ -519,7 +561,7 @@ const Participants = ({ setCurrentPath }) => {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t border-slate-100">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 pt-2 border-t border-slate-100">
           <div className="relative">
             <Search className="w-4.5 h-4.5 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
@@ -529,6 +571,20 @@ const Participants = ({ setCurrentPath }) => {
               onChange={(e) => setSearch(e.target.value)}
               className="w-full pl-10 pr-4 py-2 rounded-xl bg-white border border-slate-200 text-slate-800 text-xs sm:text-sm placeholder-slate-400 focus:outline-none focus:border-blue-500 font-sarabun"
             />
+          </div>
+
+          <div className="relative">
+            <Layers className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+            <select
+              value={selectedGroup}
+              onChange={(e) => setSelectedGroup(e.target.value)}
+              className="w-full pl-10 pr-4 py-2 rounded-xl bg-white border border-slate-200 text-slate-700 text-xs sm:text-sm focus:outline-none focus:border-blue-500 appearance-none cursor-pointer font-sarabun"
+            >
+              <option value="ALL">-- ทุกหมวดหมู่ ({activeSourceList.length} รายการ) --</option>
+              {availableGroups.map((g) => (
+                <option key={g.name} value={g.name}>{g.name} ({g.count})</option>
+              ))}
+            </select>
           </div>
 
           <div className="relative">
@@ -577,7 +633,22 @@ const Participants = ({ setCurrentPath }) => {
             </thead>
             <tbody className="divide-y divide-slate-100 font-sarabun text-slate-700">
               {filteredParticipants.length > 0 ? (
-                filteredParticipants.map((p, idx) => {
+                groupedParticipants.map(({ group, items }) => (
+                  <React.Fragment key={group}>
+                    <tr className="bg-blue-50/75 border-y border-blue-100">
+                      <td colSpan={7} className="px-3.5 py-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1.5 text-xs font-extrabold font-prompt text-blue-800">
+                            <Layers className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                            <span>{group}</span>
+                          </span>
+                          <span className="px-2.5 py-0.5 rounded-full bg-white text-blue-700 border border-blue-200 text-[11px] font-bold font-prompt">
+                            {items.length} รายการ
+                          </span>
+                        </div>
+                      </td>
+                    </tr>
+                    {items.map((p, idx) => {
                   const members = normalizeEntryMembers(p, false);
                   const photoCount = members.students.filter(s => s.photo).length + members.teachers.filter(t => t.photo).length;
                   const totalMembers = members.students.length + members.teachers.length;
@@ -701,7 +772,9 @@ const Participants = ({ setCurrentPath }) => {
                     </td>
                   </tr>
                   );
-                })
+                })}
+                  </React.Fragment>
+                ))
               ) : (
                 <tr>
                   <td colSpan={7} className="p-10 text-center text-slate-400 text-sm sm:text-base font-sarabun">
