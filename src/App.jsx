@@ -1,35 +1,36 @@
-import React, { useState, useEffect, Suspense, lazy } from 'react';
+import React, { useState, useEffect, Suspense } from 'react';
 import { ToastProvider } from './context/ToastContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { CompetitionProvider } from './context/CompetitionContext';
 import DashboardLayout from './components/DashboardLayout';
 import ErrorBoundary from './components/ErrorBoundary';
 import StageGateway from './components/StageGateway';
+import { lazyWithRetry } from './utils/lazyWithRetry';
 
-// Route-level code-splitting (Upgrade Item 9)
-const Landing = lazy(() => import('./pages/Landing'));
-const Login = lazy(() => import('./pages/Login'));
-const Competitions = lazy(() => import('./pages/Competitions'));
-const PublicRegistration = lazy(() => import('./pages/PublicRegistration'));
-const Participants = lazy(() => import('./pages/Participants'));
-const Results = lazy(() => import('./pages/Results'));
-const Committees = lazy(() => import('./pages/Committees'));
-const DownloadCertificate = lazy(() => import('./pages/DownloadCertificate'));
-const VerifyCertificate = lazy(() => import('./pages/VerifyCertificate'));
-const CertificateDesigner = lazy(() => import('./pages/CertificateDesigner'));
-const Admin = lazy(() => import('./pages/Admin'));
-const NetworkCompetition = lazy(() => import('./pages/NetworkCompetition'));
-const UserManagement = lazy(() => import('./pages/UserManagement'));
-const Register = lazy(() => import('./pages/Register'));
-const DistrictManagement = lazy(() => import('./pages/DistrictManagement'));
-const MyScoringTasks = lazy(() => import('./pages/MyScoringTasks'));
-const ChangeRequests = lazy(() => import('./pages/ChangeRequests'));
-const ScheduleAndDocs = lazy(() => import('./pages/ScheduleAndDocs'));
-const SchoolPhotosHub = lazy(() => import('./pages/SchoolPhotosHub'));
-const ReportsHub = lazy(() => import('./pages/ReportsHub'));
-const SchoolDashboard = lazy(() => import('./pages/SchoolDashboard'));
-const MatchDayDocs = lazy(() => import('./pages/MatchDayDocs'));
-const RegistrationSummary = lazy(() => import('./pages/RegistrationSummary'));
+// Route-level code-splitting with stale-chunk auto-recovery
+const Landing = lazyWithRetry(() => import('./pages/Landing'));
+const Login = lazyWithRetry(() => import('./pages/Login'));
+const Competitions = lazyWithRetry(() => import('./pages/Competitions'));
+const PublicRegistration = lazyWithRetry(() => import('./pages/PublicRegistration'));
+const Participants = lazyWithRetry(() => import('./pages/Participants'));
+const Results = lazyWithRetry(() => import('./pages/Results'));
+const Committees = lazyWithRetry(() => import('./pages/Committees'));
+const DownloadCertificate = lazyWithRetry(() => import('./pages/DownloadCertificate'));
+const VerifyCertificate = lazyWithRetry(() => import('./pages/VerifyCertificate'));
+const CertificateDesigner = lazyWithRetry(() => import('./pages/CertificateDesigner'));
+const Admin = lazyWithRetry(() => import('./pages/Admin'));
+const NetworkCompetition = lazyWithRetry(() => import('./pages/NetworkCompetition'));
+const UserManagement = lazyWithRetry(() => import('./pages/UserManagement'));
+const Register = lazyWithRetry(() => import('./pages/Register'));
+const DistrictManagement = lazyWithRetry(() => import('./pages/DistrictManagement'));
+const MyScoringTasks = lazyWithRetry(() => import('./pages/MyScoringTasks'));
+const ChangeRequests = lazyWithRetry(() => import('./pages/ChangeRequests'));
+const ScheduleAndDocs = lazyWithRetry(() => import('./pages/ScheduleAndDocs'));
+const SchoolPhotosHub = lazyWithRetry(() => import('./pages/SchoolPhotosHub'));
+const ReportsHub = lazyWithRetry(() => import('./pages/ReportsHub'));
+const SchoolDashboard = lazyWithRetry(() => import('./pages/SchoolDashboard'));
+const MatchDayDocs = lazyWithRetry(() => import('./pages/MatchDayDocs'));
+const RegistrationSummary = lazyWithRetry(() => import('./pages/RegistrationSummary'));
 
 const PageLoader = () => (
   <div className="flex flex-col items-center justify-center py-24 gap-3 text-slate-500">

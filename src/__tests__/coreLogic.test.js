@@ -33,6 +33,7 @@ import {
   getEffectiveServiceFlag,
   getNetworkScheduleStatus,
 } from '../utils/scheduleUtils';
+import { isChunkLoadError, reloadOnceForChunkError } from '../utils/lazyWithRetry';
 
 describe('computeAwardLevel (เกณฑ์เหรียญรางวัลระดับ สพฐ.)', () => {
   it('assigns Gold / Silver / Bronze / Participation accurately at boundary scores', () => {
@@ -400,5 +401,31 @@ describe('Firebase Auth Helpers & Published Results Projection (Batch 2)', () =>
         network: '1 ไตรมิตรสัมพันธ์',
       }).ok
     ).toBe(true);
+  });
+
+  it('detects stale Vite lazy chunk errors and reloads safely at most once within cooldown', () => {
+    expect(isChunkLoadError(new TypeError('Failed to fetch dynamically imported module: https://silapa.web.app/assets/Foo.js'))).toBe(true);
+    expect(isChunkLoadError(new Error('Importing a module script failed.'))).toBe(true);
+    expect(isChunkLoadError(new Error('Unable to preload CSS for /assets/index.css'))).toBe(true);
+    expect(isChunkLoadError(new Error('Cannot read properties of undefined'))).toBe(false);
+
+    const store = new Map();
+    const mockStorage = {
+      getItem: (k) => (store.has(k) ? store.get(k) : null),
+      setItem: (k, v) => store.set(k, v),
+    };
+    const reloadSpy = vi.fn();
+
+    // First failure triggers reload
+    expect(reloadOnceForChunkError(mockStorage, reloadSpy, 100000)).toBe(true);
+    expect(reloadSpy).toHaveBeenCalledTimes(1);
+
+    // Immediate second failure within 15s cooldown does NOT loop
+    expect(reloadOnceForChunkError(mockStorage, reloadSpy, 105000)).toBe(false);
+    expect(reloadSpy).toHaveBeenCalledTimes(1);
+
+    // After cooldown expires, reload is allowed again
+    expect(reloadOnceForChunkError(mockStorage, reloadSpy, 120000)).toBe(true);
+    expect(reloadSpy).toHaveBeenCalledTimes(2);
   });
 });

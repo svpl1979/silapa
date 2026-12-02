@@ -428,6 +428,34 @@ const CertificateDesigner = ({ setCurrentPath, currentPath }) => {
     [roleRecipients, issuedByRecipientKey]
   );
 
+  // Must remain above any early return to satisfy React Rules of Hooks
+  const samplePreviewData = useMemo(
+    () => ({
+      recipientName:
+        certRole === 'student'
+          ? 'เด็กชายภูวดล ใจเพียร'
+          : certRole === 'teacher'
+          ? 'นางสาวสุภาวดี แก้วใส'
+          : certRole === 'judge'
+          ? 'นายสมศักดิ์ ทรงคุณ'
+          : 'นางปรียาภรณ์ อำนวยการ',
+      role: certRole,
+      stage: activeScope,
+      network: activeNetwork || 'กลุ่ม ๑ ไตรมิตรสัมพันธ์',
+      schoolName: 'โรงเรียนอนุบาลยโสธร',
+      competitionName:
+        certRole === 'staff'
+          ? 'ฝ่ายประมวลผลและจัดทำเกียรติบัตร'
+          : 'การสร้างการ์ตูนด้วยโปรแกรมคอมพิวเตอร์กราฟิก ป.๑-ป.๓',
+      awardLevel: 'เหรียญทอง',
+      rank: 1,
+      position: CERT_ROLE_MAP[certRole]?.label,
+      certNumber: formatCertNumber(numbering, numbering.startNumber, certRole),
+      issuedAt: new Date().toISOString(),
+    }),
+    [certRole, activeScope, activeNetwork, numbering]
+  );
+
   if (!canAccess) {
     return (
       <div className="flex flex-col items-center justify-center py-24 gap-4">
@@ -986,33 +1014,6 @@ const CertificateDesigner = ({ setCurrentPath, currentPath }) => {
       setIsExporting(false);
     }
   };
-
-  const samplePreviewData = useMemo(
-    () => ({
-      recipientName:
-        certRole === 'student'
-          ? 'เด็กชายภูวดล ใจเพียร'
-          : certRole === 'teacher'
-          ? 'นางสาวสุภาวดี แก้วใส'
-          : certRole === 'judge'
-          ? 'นายสมศักดิ์ ทรงคุณ'
-          : 'นางปรียาภรณ์ อำนวยการ',
-      role: certRole,
-      stage: activeScope,
-      network: activeNetwork || 'กลุ่ม ๑ ไตรมิตรสัมพันธ์',
-      schoolName: 'โรงเรียนอนุบาลยโสธร',
-      competitionName:
-        certRole === 'staff'
-          ? 'ฝ่ายประมวลผลและจัดทำเกียรติบัตร'
-          : 'การสร้างการ์ตูนด้วยโปรแกรมคอมพิวเตอร์กราฟิก ป.๑-ป.๓',
-      awardLevel: 'เหรียญทอง',
-      rank: 1,
-      position: CERT_ROLE_MAP[certRole]?.label,
-      certNumber: formatCertNumber(numbering, numbering.startNumber, certRole),
-      issuedAt: new Date().toISOString(),
-    }),
-    [certRole, activeScope, activeNetwork, numbering]
-  );
 
   return (
     <div className="space-y-5 py-2">
