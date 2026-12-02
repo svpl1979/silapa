@@ -66,10 +66,64 @@ const SchoolDashboard = ({ setCurrentPath }) => {
     [participants, schoolProfile.schoolId, schoolProfile.schoolName]
   );
 
-  const myPendingDistrictCount = useMemo(
-    () => (participants || []).filter((p) => matchesMySchool(p) && p.status === 'pending').length,
+  const myPendingDistrictEntries = useMemo(
+    () => (participants || []).filter((p) => matchesMySchool(p) && p.status === 'pending'),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [participants, schoolProfile.schoolId, schoolProfile.schoolName]
+  );
+
+  const myPendingDistrictCount = myPendingDistrictEntries.length;
+
+  const mySelectedNetworkReps = useMemo(() => {
+    const existingParticipantList = [...myDistrictEntries, ...myPendingDistrictEntries];
+    return (networkResults || [])
+      .filter((r) => {
+        if (!matchesMySchool(r)) return false;
+        if (!r.isSelectedForDistrict && !r.isTransferredToDistrict) return false;
+        const net = r.network || schoolProfile.networkName || '';
+        if (!isCompetitionPublished('network', r.competitionId, net)) return false;
+        const alreadyInDistrict = existingParticipantList.some(
+          (p) =>
+            (r.id && (p.sourceNetworkResultId === r.id || p.sourceNetworkResultId === r.sourceResultId)) ||
+            (r.networkRegId && p.sourceNetworkRegId === r.networkRegId) ||
+            (p.competitionId && r.competitionId && p.competitionId === r.competitionId)
+        );
+        return !alreadyInDistrict;
+      })
+      .map((r) => {
+        const reg = myNetworkRegs.find(
+          (rg) => rg.id === r.networkRegId || rg.competitionId === r.competitionId
+        );
+        return {
+          ...(reg || {}),
+          ...r,
+          id: `rep-${r.id}`,
+          group: reg?.group || '',
+          students: reg?.students || [],
+          teachers: reg?.teachers || [],
+          _repStage: 'selected',
+          _netResult: r,
+        };
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    networkResults,
+    myNetworkRegs,
+    myDistrictEntries,
+    myPendingDistrictEntries,
+    schoolProfile.schoolId,
+    schoolProfile.schoolName,
+    schoolProfile.networkName,
+    isCompetitionPublished,
+  ]);
+
+  const myDistrictTabRows = useMemo(
+    () => [
+      ...myDistrictEntries.map((p) => ({ ...p, _repStage: 'approved' })),
+      ...myPendingDistrictEntries.map((p) => ({ ...p, _repStage: 'pending_approval' })),
+      ...mySelectedNetworkReps,
+    ],
+    [myDistrictEntries, myPendingDistrictEntries, mySelectedNetworkReps]
   );
 
   const netStatus = useMemo(
@@ -83,10 +137,10 @@ const SchoolDashboard = ({ setCurrentPath }) => {
   );
 
   useEffect(() => {
-    if (!systemLocks?.districtCompetitionOpen && tableStage === 'district' && myDistrictEntries.length === 0) {
+    if (!systemLocks?.districtCompetitionOpen && tableStage === 'district' && myDistrictTabRows.length === 0) {
       setTableStage('network');
     }
-  }, [systemLocks?.districtCompetitionOpen, tableStage, myDistrictEntries.length]);
+  }, [systemLocks?.districtCompetitionOpen, tableStage, myDistrictTabRows.length]);
 
   // Stats calculation (roster counts + photo completeness across active entries)
   const stats = useMemo(() => {
@@ -140,7 +194,7 @@ const SchoolDashboard = ({ setCurrentPath }) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [myNetworkRegs, myDistrictEntries, networkResults, results, schoolProfile.schoolId, schoolProfile.schoolName, isCompetitionPublished]);
 
-  const activeRows = tableStage === 'network' ? myNetworkRegs : myDistrictEntries;
+  const activeRows = tableStage === 'network' ? myNetworkRegs : myDistrictTabRows;
   const isScorerToo = effectiveRoles?.includes(ROLES.SCORER);
 
   // Build lookup of published network results by competitionName for status display
@@ -663,7 +717,7 @@ const SchoolDashboard = ({ setCurrentPath }) => {
 
         <button
           type="button"
-          onClick={() => setCurrentPath('/results')}
+          onClick={() => setTableStage('district')}
           className="text-left rounded-3xl p-4 sm:p-5 bg-white/95 backdrop-blur-xl border border-purple-200/80 shadow-xs hover:shadow-md hover:-translate-y-0.5 transition-all cursor-pointer"
         >
           <div className="flex items-center justify-between">
@@ -673,10 +727,12 @@ const SchoolDashboard = ({ setCurrentPath }) => {
             </div>
           </div>
           <p className="text-2xl sm:text-3xl font-black font-prompt text-slate-900 mt-2">
-            {myDistrictEntries.length} <span className="text-xs font-semibold text-slate-500">รายการ</span>
+            {myDistrictTabRows.length} <span className="text-xs font-semibold text-slate-500">รายการ</span>
           </p>
           <p className="text-[11px] text-slate-500 font-sarabun mt-1">
-            เหรียญเครือข่าย {stats.myNetMedals} • เขตฯ {stats.myDistMedals}
+            {mySelectedNetworkReps.length > 0 || myPendingDistrictCount > 0
+              ? `รอโอน ${mySelectedNetworkReps.length} • รออนุมัติ ${myPendingDistrictCount} • อนุมัติแล้ว ${myDistrictEntries.length}`
+              : `เหรียญเครือข่าย ${stats.myNetMedals} • เขตฯ ${stats.myDistMedals}`}
           </p>
         </button>
       </div>
@@ -743,10 +799,19 @@ const SchoolDashboard = ({ setCurrentPath }) => {
                   : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
               }`}
             >
-              ตัวแทนระดับเขตฯ ({myDistrictEntries.length})
+              ตัวแทนระดับเขตฯ ({myDistrictTabRows.length})
             </button>
           </div>
         </div>
+
+        {tableStage === 'district' && mySelectedNetworkReps.length > 0 && (
+          <div className="mx-5 mt-3 p-3 rounded-2xl bg-blue-50 border border-blue-200 text-blue-900 text-xs font-sarabun flex items-center gap-2">
+            <Sparkles className="w-4 h-4 text-blue-600 shrink-0" />
+            <span>
+              โรงเรียนได้รับเลือกเป็นตัวแทนเครือข่ายแล้ว <strong>{mySelectedNetworkReps.length}</strong> รายการ (รอแอดมินเครือข่ายกดโอนข้อมูลเมื่อระดับเขตพื้นที่เปิดรับ)
+            </span>
+          </div>
+        )}
 
         {tableStage === 'district' && myPendingDistrictCount > 0 && (
           <div className="mx-5 mt-3 p-3 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-sarabun flex items-center gap-2">
@@ -834,15 +899,50 @@ const SchoolDashboard = ({ setCurrentPath }) => {
                         )}
                       </td>
                       <td className="py-3 px-4">
-                        {res ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-bold font-prompt">
-                            {res.score ? `${res.score} คะแนน` : 'บันทึกผลแล้ว'}
-                            {res.rank ? ` (อันดับ ${res.rank})` : ''}
-                          </span>
+                        {tableStage === 'district' ? (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {row._repStage === 'selected' ? (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-bold font-prompt">
+                                ⭐ ตัวแทนเครือข่าย (รอโอนเข้าเขตฯ)
+                              </span>
+                            ) : row._repStage === 'pending_approval' ? (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-bold font-prompt">
+                                📤 โอนเข้าเขตฯ แล้ว (รอเขตฯ อนุมัติ)
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold font-prompt">
+                                ✅ อนุมัติเข้าแข่งระดับเขตฯ แล้ว
+                              </span>
+                            )}
+                            {(res || row._netResult) && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[11px] font-semibold font-prompt">
+                                {(res || row._netResult).score ? `${(res || row._netResult).score} คะแนน` : 'บันทึกผลแล้ว'}
+                                {(res || row._netResult).rank ? ` (อันดับ ${(res || row._netResult).rank})` : ''}
+                              </span>
+                            )}
+                          </div>
                         ) : (
-                          <span className="text-xs text-slate-500">
-                            {row.transferredFromNetwork ? 'ตัวแทนเครือข่าย' : 'ลงทะเบียนแล้ว'}
-                          </span>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {res ? (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-bold font-prompt">
+                                {res.score ? `${res.score} คะแนน` : 'บันทึกผลแล้ว'}
+                                {res.rank ? ` (อันดับ ${res.rank})` : ''}
+                              </span>
+                            ) : (
+                              <span className="text-xs text-slate-500">
+                                {row.transferredFromNetwork ? 'ตัวแทนเครือข่าย' : 'ลงทะเบียนแล้ว'}
+                              </span>
+                            )}
+                            {res?.isTransferredToDistrict ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10.5px] font-bold font-prompt">
+                                ✅ ตัวแทนเขตฯ (โอนแล้ว)
+                              </span>
+                            ) : res?.isSelectedForDistrict ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10.5px] font-bold font-prompt">
+                                ⭐ ตัวแทนเข้าแข่งระดับเขตฯ
+                              </span>
+                            ) : null}
+                          </div>
                         )}
                       </td>
                       <td className="py-3 px-4 text-right">

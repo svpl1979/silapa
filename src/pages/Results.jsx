@@ -1037,7 +1037,7 @@ const Results = ({ setCurrentPath, currentPath }) => {
                     }`}
                 >
                   <Building2 className="w-4 h-4" />
-                  <span>ระดับกลุ่มเครือข่าย ({stageCounts.netComps} รายการ)</span>
+                  <span>ผลคะแนนระดับกลุ่มเครือข่าย ({stageCounts.netComps} รายการ)</span>
                 </button>
                 {!isNetworkScoped && (
                   <button
@@ -1049,7 +1049,7 @@ const Results = ({ setCurrentPath, currentPath }) => {
                       }`}
                   >
                     <Trophy className="w-4 h-4" />
-                    <span>ระดับเขตพื้นที่การศึกษา ({stageCounts.distComps} รายการ)</span>
+                    <span>ผลคะแนนระดับเขตพื้นที่ฯ ({stageCounts.distComps} รายการ)</span>
                   </button>
                 )}
               </div>
@@ -1190,9 +1190,11 @@ const Results = ({ setCurrentPath, currentPath }) => {
                       ? 'ยังไม่มีรายการแข่งขันที่มีผลคะแนนตามตัวกรองที่เลือก'
                       : 'ยังไม่มีรายการแข่งขันที่ประกาศผลในขณะนี้'}
                   </p>
-                  <p className="text-xs sm:text-sm font-sarabun">
+                  <p className="text-xs sm:text-sm font-sarabun max-w-xl mx-auto">
                     {canManageStage
                       ? 'เมื่อกรอกคะแนนในหน้างานของฉันหรือหน้าบันทึกคะแนนแล้ว รายการแข่งขันจะปรากฏเป็นการ์ดให้ตรวจสอบและประกาศผลที่นี่'
+                      : stageView === 'district' && competitionCards.length === 0
+                      ? 'ผลคะแนนระดับเขตพื้นที่ฯ จะแสดงหลังการแข่งขันและประกาศผลระดับเขต (สามารถตรวจสอบสิทธิ์ตัวแทนเครือข่ายได้ที่แท็บ "ผลคะแนนระดับกลุ่มเครือข่าย" หรือหน้าแดชบอร์ดโรงเรียน)'
                       : 'รอคณะกรรมการและเจ้าหน้าที่ตรวจสอบความถูกต้องและกดประกาศผลเป็นทางการ'}
                   </p>
                 </div>

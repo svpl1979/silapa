@@ -733,9 +733,14 @@ export const CompetitionProvider = ({ children }) => {
       }
     }
 
-    await firestoreService.updateNetworkResult(netresId, { isSelectedForDistrict: selected });
+    await firestoreService.updateNetworkResult(netresId, {
+      isSelectedForDistrict: selected,
+      repDeclined: !selected,
+    });
     const nextList = currentList.map((r) =>
-      r.id === netresId ? { ...r, isSelectedForDistrict: selected } : r
+      r.id === netresId
+        ? { ...r, isSelectedForDistrict: selected, repDeclined: !selected }
+        : r
     );
     networkResultsRef.current = nextList;
     setNetworkResults(nextList);
@@ -880,6 +885,35 @@ export const CompetitionProvider = ({ children }) => {
       const wasPublished = prevWf.status === 'published' || prevWf.status === 'confirmed';
       const netScope = stage === 'network' ? network : '';
       if (isNowPublished) {
+        // Approach 1: Auto-select sole Rank #1 winner as Network Representative on publish (unless tied or explicitly declined)
+        if (stage === 'network' && !wasPublished) {
+          const currentNetList = networkResultsRef.current || [];
+          const sameCompGroup = currentNetList.filter(
+            (r) => r.competitionId === competitionId && (r.network || '') === netScope
+          );
+          if (!getTopScoreTieInfo(sameCompGroup).hasTopScoreTie) {
+            const winner = sameCompGroup.find(
+              (r) => (r.attendanceStatus || 'competed') === 'competed' && r.rank === 1
+            );
+            if (
+              winner &&
+              !winner.isSelectedForDistrict &&
+              !winner.isTransferredToDistrict &&
+              winner.repDeclined !== true
+            ) {
+              await firestoreService
+                .updateNetworkResult(winner.id, { isSelectedForDistrict: true, repDeclined: false })
+                .catch((err) => {
+                  console.warn('Warning: failed to auto-select rank #1 winner on publish:', err);
+                });
+              const updatedNetList = currentNetList.map((r) =>
+                r.id === winner.id ? { ...r, isSelectedForDistrict: true, repDeclined: false } : r
+              );
+              networkResultsRef.current = updatedNetList;
+              setNetworkResults(updatedNetList);
+            }
+          }
+        }
         const sourceList = stage === 'network' ? networkResultsRef.current : resultsRef.current;
         await firestoreService.syncPublishedResultsForCompetition(stage, competitionId, netScope, sourceList).catch((err) => {
           console.warn('Warning: failed to sync publishedResults:', err);
