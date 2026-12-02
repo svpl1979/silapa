@@ -99,6 +99,52 @@ service cloud.firestore {
       return isActiveProfile() && authProfile().schoolName is string ? authProfile().schoolName : '';
     }
 
+    function profileAssignedStage() {
+      return isActiveProfile() && authProfile().get('assignedStage', '') is string
+        ? authProfile().get('assignedStage', '')
+        : '';
+    }
+
+    function profileAssignedGroups() {
+      return isActiveProfile() && authProfile().get('assignedGroups', null) is list
+        ? authProfile().get('assignedGroups', [])
+        : [];
+    }
+
+    function profileAssignedCompetitions() {
+      return isActiveProfile() && authProfile().get('assignedCompetitions', null) is list
+        ? authProfile().get('assignedCompetitions', [])
+        : [];
+    }
+
+    function canScorerAccessCompetition(compId) {
+      let cId = strOf(compId);
+      let cPath = /databases/$(database)/documents/competitions/$(cId);
+      return cId != '' && (
+        cId in profileAssignedCompetitions() ||
+        (
+          profileAssignedGroups().size() > 0 &&
+          exists(cPath) &&
+          get(cPath).data.get('group', '') in profileAssignedGroups()
+        )
+      );
+    }
+
+    function canScorerWriteNetworkResult(resData) {
+      let stage = profileAssignedStage();
+      return isScorer() &&
+        (stage == '' || stage == 'network' || stage == 'both') &&
+        isSameNetwork(resData.get('network', '')) &&
+        canScorerAccessCompetition(resData.get('competitionId', ''));
+    }
+
+    function canScorerWriteDistrictResult(resData) {
+      let stage = profileAssignedStage();
+      return isScorer() &&
+        (stage == 'district' || stage == 'both') &&
+        canScorerAccessCompetition(resData.get('competitionId', ''));
+    }
+
     function isSuperAdmin() {
       return isBootstrapSuperAdmin() ||
         profileRole() == 'super_admin' ||
@@ -172,40 +218,19 @@ service cloud.firestore {
     }
 
     // Validate self-sync of authProfiles/{uid} against an existing active users/{userDocId} record
-    // Prevents any user from self-escalating their own role, tier, school or network
+    // Prevents any user from self-escalating their own role, tier, school, network, or scorer scope.
+    // Open 10-digit school self-sync is disabled — schools must register & be approved first.
     function canSelfSyncAuthProfile(authUid) {
       let data = request.resource.data;
       return isSignedIn() && request.auth.uid == authUid && (
         // Bootstrap Super Admin via verified Google email
         isBootstrapSuperAdmin() ||
-        canSelfSyncSchoolLogin(data) ||
         canSelfSyncAppointedUser(data)
       );
     }
 
-    // First-time 10-digit school login: strictly tier-1 school_admin, bound to <schoolId>@silapa.local
-    // and to the official schools/{schoolId} record (name + network cannot be forged)
-    function canSelfSyncSchoolLogin(data) {
-      let schId = data.get('schoolId', '');
-      let schPath = /databases/$(database)/documents/schools/$(schId);
-      return schId is string && schId != '' &&
-        authEmail() == schId.lower() + '@silapa.local' &&
-        data.get('role', '') == 'school_admin' &&
-        data.get('roles', []) == ['school_admin'] &&
-        data.get('tier', 0) == 1 &&
-        data.get('status', 'active') == 'active' &&
-        data.get('allowNetworkOverride', false) == false &&
-        data.get('overrideNetworks', []).size() == 0 &&
-        exists(schPath) &&
-        data.get('network', '') == get(schPath).data.get('network', '') &&
-        (
-          data.get('schoolName', '') == get(schPath).data.get('name', '') ||
-          data.get('schoolName', '') == get(schPath).data.get('schoolName', '')
-        );
-    }
-
-    // Existing appointed user: Firebase Auth must own users/{userDocId}; roles, tier, school,
-    // network and override flags must all mirror that record exactly
+    // Existing appointed/approved user: Firebase Auth must own users/{userDocId}; roles, tier, school,
+    // network, scorer assignments, and override flags must all mirror that record exactly
     function canSelfSyncAppointedUser(data) {
       let docId = data.get('userDocId', '');
       let userDocPath = /databases/$(database)/documents/users/$(docId);
@@ -219,6 +244,8 @@ service cloud.firestore {
       let allowedRoles = 'central_admin' in baseRoles ? baseRoles.concat(['district_admin']) : baseRoles;
       let udSchoolId = strOf(ud.get('schoolId', '')) != '' ? strOf(ud.get('schoolId', '')) : strOf(ud.get('code', ''));
       let udOverrides = ud.get('overrideNetworks', null) is list ? ud.get('overrideNetworks', []) : [];
+      let udGroups = ud.get('assignedGroups', null) is list ? ud.get('assignedGroups', []) : [];
+      let udComps = ud.get('assignedCompetitions', null) is list ? ud.get('assignedCompetitions', []) : [];
       return !(ud.get('status', 'active') in ['pending', 'suspended', 'rejected']) &&
         ownsUserDoc(ud) &&
         data.get('status', 'active') == 'active' &&
@@ -232,7 +259,10 @@ service cloud.firestore {
         data.get('schoolId', '') == udSchoolId &&
         data.get('schoolName', '') == strOf(ud.get('schoolName', '')) &&
         data.get('allowNetworkOverride', false) == (ud.get('allowNetworkOverride', false) == true) &&
-        data.get('overrideNetworks', []) == udOverrides;
+        data.get('overrideNetworks', []) == udOverrides &&
+        data.get('assignedStage', '') == strOf(ud.get('assignedStage', '')) &&
+        data.get('assignedGroups', []) == udGroups &&
+        data.get('assignedCompetitions', []) == udComps;
     }
 
     // ===============================================================
@@ -272,18 +302,26 @@ service cloud.firestore {
 
     // ===============================================================
     // RAW SCORING RESULTS (Protected from public & school_admin!)
+    // Scorers are strictly scoped to their assigned stage, network & groups/competitions
     // ===============================================================
     match /results/{docId} {
       allow read: if isStaff();
-      allow write: if isDistrictOrSuper() || isScorer();
+      allow create: if isDistrictOrSuper() || canScorerWriteDistrictResult(request.resource.data);
+      allow update: if isDistrictOrSuper() ||
+        (canScorerWriteDistrictResult(resource.data) && canScorerWriteDistrictResult(request.resource.data));
+      allow delete: if isDistrictOrSuper();
     }
 
     match /networkResults/{docId} {
       allow read: if isStaff();
-      allow create, update: if isSuperAdmin() ||
+      allow create: if isSuperAdmin() ||
         isDistrictWithNetworkOverride(request.resource.data.network) ||
-        isScorer() ||
+        canScorerWriteNetworkResult(request.resource.data) ||
         (isNetworkAdmin() && isSameNetwork(request.resource.data.network));
+      allow update: if isSuperAdmin() ||
+        isDistrictWithNetworkOverride(request.resource.data.network) ||
+        (canScorerWriteNetworkResult(resource.data) && canScorerWriteNetworkResult(request.resource.data)) ||
+        (isNetworkAdmin() && isSameNetwork(resource.data.network) && isSameNetwork(request.resource.data.network));
       allow delete: if isSuperAdmin() ||
         isDistrictWithNetworkOverride(resource.data.network) ||
         (isNetworkAdmin() && isSameNetwork(resource.data.network));
@@ -361,7 +399,17 @@ service cloud.firestore {
           'network_cert_templates',
           'change_requests'
         ]) ||
-        (isScorer() && docId == 'scoring_workflows');
+        (docId == 'scoring_workflows' && canScorerEditWorkflows());
+    }
+
+    function canScorerEditWorkflows() {
+      let before = resource == null ? {} : resource.data;
+      let changed = request.resource.data.diff(before).affectedKeys();
+      let itemsDiff = request.resource.data.get('items', {}).diff(before.get('items', {}));
+      return isScorer() &&
+        changed.hasOnly(['items', 'updatedAt']) &&
+        itemsDiff.removedKeys().size() == 0 &&
+        itemsDiff.affectedKeys().size() <= 1;
     }
 
     // Network Admin may only toggle THEIR OWN network's schedule/services inside settings/config.
@@ -403,10 +451,32 @@ service cloud.firestore {
     }
 
     // ===============================================================
-    // USER ACCOUNTS (Never readable by unauthenticated visitors!)
+    // LOGIN ID -> CANONICAL AUTH EMAIL LOOKUP (zero PII; single-doc get only)
+    // Supports admin password resets & re-registered schools on Spark plan
+    // ===============================================================
+    match /loginLookup/{loginKey} {
+      allow get: if true;
+      allow list: if false;
+      allow write: if isNetworkOrAbove();
+    }
+
+    // ===============================================================
+    // USER ACCOUNTS (Scoped read: admins see their scope, users see ONLY themselves)
     // ===============================================================
     match /users/{userId} {
-      allow read: if isSignedIn();
+      allow get: if isDistrictOrSuper() ||
+        (isNetworkAdmin() && isSameNetwork(resource.data.get('network', ''))) ||
+        ownsUserDoc(resource.data);
+      allow list: if isDistrictOrSuper() ||
+        (isNetworkAdmin() && profileNetwork() != '' && resource.data.network == profileNetwork()) ||
+        (isSignedIn() && resource.data.authUid == request.auth.uid) ||
+        (verifiedEmail() != '' && resource.data.linkedGmail == verifiedEmail()) ||
+        (verifiedEmail() != '' && resource.data.email == verifiedEmail()) ||
+        (
+          isSignedIn() &&
+          resource.data.authEmail == authEmail() &&
+          (isEmailVerified() || authEmail().matches('.*@silapa[.]local$'))
+        );
       allow create: if isSuperAdmin() ||
         canDistrictAdminCreateUserDoc() ||
         (
@@ -419,25 +489,45 @@ service cloud.firestore {
           request.resource.data.get('overrideNetworks', []).size() == 0 &&
           request.resource.data.get('tier', 1) == 1
         ) ||
-        (
-          isSignedIn() &&
-          request.resource.data.get('status', '') == 'pending' &&
-          request.resource.data.get('role', '') == 'school_admin' &&
-          (!('roles' in request.resource.data) || request.resource.data.roles == ['school_admin']) &&
-          request.resource.data.get('tier', 1) == 1 &&
-          request.resource.data.get('allowNetworkOverride', false) == false &&
-          request.resource.data.get('overrideNetworks', []).size() == 0
-        );
+        canSelfRegisterPendingSchoolAdmin();
       allow update: if isSuperAdmin() ||
         canDistrictAdminUpdateUserDoc() ||
         canNetworkAdminUpdateUserDoc() ||
         canSelfUpdateUserDoc();
       allow delete: if isSuperAdmin() ||
+        canDistrictAdminDeleteUserDoc() ||
         canNetworkAdminDeleteUserDoc();
     }
 
+    // Self-registration for School Admin: must verify against official schools/{schoolId},
+    // remain strictly pending with no active linkedGmail, and declare a requested Gmail.
+    function canSelfRegisterPendingSchoolAdmin() {
+      let nd = request.resource.data;
+      let schId = strOf(nd.get('schoolId', ''));
+      let schPath = /databases/$(database)/documents/schools/$(schId);
+      let reqGmail = strOf(nd.get('requestedGmail', ''));
+      return isSignedIn() &&
+        nd.get('status', '') == 'pending' &&
+        nd.get('role', '') == 'school_admin' &&
+        (!('roles' in nd) || nd.roles == ['school_admin']) &&
+        nd.get('tier', 1) == 1 &&
+        nd.get('allowNetworkOverride', false) == false &&
+        nd.get('overrideNetworks', []).size() == 0 &&
+        nd.get('authUid', '') == request.auth.uid &&
+        nd.get('authEmail', '') == authEmail() &&
+        nd.get('linkedGmail', '') == '' &&
+        reqGmail.lower().matches('.*@(gmail|googlemail)[.]com$') &&
+        schId != '' &&
+        exists(schPath) &&
+        nd.get('network', '') == get(schPath).data.get('network', '') &&
+        (
+          nd.get('schoolName', '') == get(schPath).data.get('name', '') ||
+          nd.get('schoolName', '') == get(schPath).data.get('schoolName', '')
+        );
+    }
+
     // District Admin (non-Super) may manage district/network/school/scorer users,
-    // but can NEVER create/promote/modify super_admin or grant emergency network overrides.
+    // but can NEVER create/promote/modify/delete super_admin or grant emergency network overrides.
     function canDistrictAdminCreateUserDoc() {
       let nd = request.resource.data;
       let newRoles = (nd.get('roles', null) is list ? nd.get('roles', []) : []).concat([nd.get('role', '')]);
@@ -458,6 +548,14 @@ service cloud.firestore {
         !('super_admin' in oldRoles) &&
         !('super_admin' in newRoles) &&
         !changed.hasAny(['tier', 'allowNetworkOverride', 'overrideNetworks']);
+    }
+
+    function canDistrictAdminDeleteUserDoc() {
+      let oldRoles = (resource.data.get('roles', null) is list ? resource.data.get('roles', []) : [])
+        .concat([resource.data.get('role', '')]);
+      return isDistrictOrSuper() &&
+        !('super_admin' in oldRoles) &&
+        resource.data.get('authUid', '') != request.auth.uid;
     }
 
     // Network Admin may manage users in their own network but can NEVER grant district/super roles,
@@ -496,7 +594,7 @@ service cloud.firestore {
           'allowNetworkOverride', 'overrideNetworks',
           'schoolId', 'schoolName', 'code', 'loginId',
           'assignedStage', 'assignedCompetitions', 'assignedNetworks', 'assignedGroups',
-          'appointedBy', 'uid'
+          'appointedBy', 'uid', 'requestedGmail'
         ]) &&
         (
           !changed.hasAny(['linkedGmail']) ||

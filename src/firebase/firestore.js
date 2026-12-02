@@ -923,12 +923,95 @@ export const deleteNetworkResult = async (id) => {
   return true;
 };
 
+// ─── LOGIN LOOKUP (loginId -> canonical authEmail, zero PII) ───
+const normalizeLoginKey = (loginId = '') =>
+  String(loginId || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9@._-]/g, '_')
+    .slice(0, 120);
+
+export const getLoginLookup = async (loginId) => {
+  const key = normalizeLoginKey(loginId);
+  if (!key || isMockFirebase || !db) return null;
+  try {
+    const snap = await getDoc(doc(db, 'loginLookup', key));
+    return snap.exists() ? (snap.data()?.authEmail || null) : null;
+  } catch {
+    return null;
+  }
+};
+
+export const saveLoginLookup = async (loginId, authEmail) => {
+  const key = normalizeLoginKey(loginId);
+  const cleanAuthEmail = String(authEmail || '').trim().toLowerCase();
+  if (!key || !cleanAuthEmail || isMockFirebase || !db) return false;
+  try {
+    await setDoc(
+      doc(db, 'loginLookup', key),
+      { authEmail: cleanAuthEmail, updatedAt: serverTimestamp() },
+      { merge: true }
+    );
+    return true;
+  } catch (e) {
+    console.warn('Firestore error saving loginLookup:', e);
+    return false;
+  }
+};
+
 // ─── USERS & ADMINS MANAGEMENT (จัดการบัญชีแอดมินและผู้ใช้งานทุกสิทธิ์) ───
-export const getUsers = async () => {
+// Fetch ONLY the currently signed-in Firebase user's own `users/{doc}` record(s)
+// (Strictly satisfies scoped Firestore `allow list` rules for schools, scorers & login flow)
+export const getMyUserDocs = async (firebaseUser) => {
+  if (isMockFirebase || !db || !firebaseUser?.uid) return [];
+  const byUid = new Map();
+  const queries = [
+    query(collection(db, 'users'), where('authUid', '==', firebaseUser.uid)),
+  ];
+  const email = (firebaseUser.email || '').trim().toLowerCase();
+  if (email) {
+    if (firebaseUser.emailVerified) {
+      queries.push(query(collection(db, 'users'), where('linkedGmail', '==', email)));
+      queries.push(query(collection(db, 'users'), where('email', '==', email)));
+      queries.push(query(collection(db, 'users'), where('authEmail', '==', email)));
+    } else if (email.endsWith('@silapa.local')) {
+      queries.push(query(collection(db, 'users'), where('authEmail', '==', email)));
+    }
+  }
+  await Promise.all(
+    queries.map(async (qRef) => {
+      try {
+        const snap = await getDocs(qRef);
+        snap.docs.forEach((d) => {
+          const data = d.data() || {};
+          const docUid = data.uid || d.id;
+          byUid.set(docUid, { ...data, uid: docUid });
+        });
+      } catch {
+        // Individual query branch may be rejected if claim doesn't match; ignore silently
+      }
+    })
+  );
+  return Array.from(byUid.values());
+};
+
+export const getUsers = async ({ scope = 'district', network = '', firebaseUser = null } = {}) => {
   if (isMockFirebase || !db) {
     return getLS(LS_KEYS.USERS, []);
   }
   try {
+    if (scope === 'self') {
+      const own = await getMyUserDocs(firebaseUser);
+      return own;
+    }
+    if (scope === 'network') {
+      if (!network) return getMyUserDocs(firebaseUser);
+      const qRef = query(collection(db, 'users'), where('network', '==', String(network)));
+      const snap = await getDocs(qRef);
+      const list = snap.docs.map(d => ({ ...d.data(), uid: d.data().uid || d.id }));
+      setLS(LS_KEYS.USERS, list);
+      return list;
+    }
     const snap = await getDocs(collection(db, 'users'));
     if (snap.empty) {
       return getLS(LS_KEYS.USERS, []);
@@ -938,21 +1021,14 @@ export const getUsers = async () => {
     return list;
   } catch (e) {
     console.warn('Firestore error reading users:', e);
-    return getLS(LS_KEYS.USERS, []);
+    return [];
   }
 };
 
-export const saveUser = async (userObj) => {
+export const saveUser = async (userObj, { throwOnError = false } = {}) => {
   if (!userObj?.uid) return userObj;
-  // Never persist plaintext passwords to Firestore or localStorage (Upgrade Item 2)
-  const { password: _strippedPassword, ...safeUserObj } = userObj;
-  const current = getLS(LS_KEYS.USERS, []);
-  const exists = current.some(u => u.uid === safeUserObj.uid);
-  const updated = exists
-    ? current.map(u => u.uid === safeUserObj.uid ? { ...u, ...safeUserObj } : u)
-    : [...current, safeUserObj];
-  setLS(LS_KEYS.USERS, updated);
-
+  // Never persist plaintext passwords or client password hashes to Firestore (Firebase Auth stores credentials securely)
+  const { password: _strippedPassword, passwordHash: _strippedHash, ...safeUserObj } = userObj;
   if (!isMockFirebase && db) {
     try {
       await setDoc(
@@ -962,14 +1038,21 @@ export const saveUser = async (userObj) => {
       );
     } catch (e) {
       console.error('Firestore error saving user:', e);
+      if (throwOnError) throw e;
     }
   }
+  const current = getLS(LS_KEYS.USERS, []);
+  const exists = current.some(u => u.uid === safeUserObj.uid);
+  const updated = exists
+    ? current.map(u => u.uid === safeUserObj.uid ? { ...u, ...safeUserObj } : u)
+    : [...current, safeUserObj];
+  setLS(LS_KEYS.USERS, updated);
   return safeUserObj;
 };
 
 export const updateUserDoc = async (uid, data, { throwOnError = false } = {}) => {
-  // Never persist plaintext passwords to Firestore or localStorage (Upgrade Item 2)
-  const { password: _strippedPassword, ...safeData } = data || {};
+  // Never persist plaintext passwords or client password hashes to Firestore
+  const { password: _strippedPassword, passwordHash: _strippedHash, ...safeData } = data || {};
   if (!isMockFirebase && db) {
     try {
       await setDoc(

@@ -100,7 +100,7 @@ const AppContent = () => {
       case '/register':
         return <PublicRegistration setCurrentPath={setCurrentPath} currentPath={currentPath} />;
       case '/register-admin':
-        return <Register setCurrentPath={setCurrentPath} />;
+        return <Register setCurrentPath={setCurrentPath} currentPath={currentPath} />;
       case '/participants':
         return <Participants setCurrentPath={setCurrentPath} />;
       case '/registration-summary':

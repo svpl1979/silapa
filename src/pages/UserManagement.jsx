@@ -76,11 +76,18 @@ const UserManagement = ({ setCurrentPath }) => {
   const [editingUser, setEditingUser] = useState(null);
   const [showPassword, setShowPassword] = useState(false);
   const [schoolSearch, setSchoolSearch] = useState('');
+  const isActorSuperAdmin = useMemo(
+    () => getUserRoles(user).includes(ROLES.SUPER_ADMIN),
+    [user]
+  );
+
   const [formData, setFormData] = useState({
     roles: [ROLES.NETWORK_ADMIN],
     displayName: '',
     loginId: '',
     email: '',
+    linkedGmail: '',
+    phone: '',
     password: '',
     network: '',
     schoolId: '',
@@ -118,6 +125,9 @@ const UserManagement = ({ setCurrentPath }) => {
         !q ||
         (u.displayName || '').toLowerCase().includes(q) ||
         (u.email || '').toLowerCase().includes(q) ||
+        (u.linkedGmail || '').toLowerCase().includes(q) ||
+        (u.requestedGmail || '').toLowerCase().includes(q) ||
+        (u.phone || '').toLowerCase().includes(q) ||
         (u.loginId || '').toLowerCase().includes(q) ||
         (u.schoolName || '').toLowerCase().includes(q) ||
         (u.schoolId || '').toLowerCase().includes(q) ||
@@ -138,6 +148,8 @@ const UserManagement = ({ setCurrentPath }) => {
       displayName: '',
       loginId: '',
       email: '',
+      linkedGmail: '',
+      phone: '',
       password: '',
       network: networks[0] || '',
       schoolId: '',
@@ -162,6 +174,8 @@ const UserManagement = ({ setCurrentPath }) => {
       displayName: target.displayName || '',
       loginId: target.loginId || target.email || '',
       email: target.email || '',
+      linkedGmail: target.linkedGmail || target.requestedGmail || '',
+      phone: target.phone || '',
       password: '',
       network: target.network || '',
       schoolId: target.schoolId || target.code || '',
@@ -222,6 +236,8 @@ const UserManagement = ({ setCurrentPath }) => {
         displayName: formData.displayName,
         loginId: formData.loginId,
         email: formData.email,
+        linkedGmail: formData.linkedGmail,
+        phone: formData.phone,
         roles: formData.roles,
         status: formData.status,
         network: needNet ? formData.network : '',
@@ -231,10 +247,13 @@ const UserManagement = ({ setCurrentPath }) => {
         assignedGroups: hasScorer ? formData.assignedGroups : [],
         assignedCompetitions: hasScorer ? formData.assignedCompetitions : [],
         allowNetworkOverride:
-          formData.roles.includes(ROLES.DISTRICT_ADMIN) && !formData.roles.includes(ROLES.SUPER_ADMIN)
+          isActorSuperAdmin &&
+          formData.roles.includes(ROLES.DISTRICT_ADMIN) &&
+          !formData.roles.includes(ROLES.SUPER_ADMIN)
             ? Boolean(formData.allowNetworkOverride)
             : false,
         overrideNetworks:
+          isActorSuperAdmin &&
           formData.roles.includes(ROLES.DISTRICT_ADMIN) &&
           !formData.roles.includes(ROLES.SUPER_ADMIN) &&
           formData.allowNetworkOverride
@@ -308,23 +327,28 @@ const UserManagement = ({ setCurrentPath }) => {
     addToast(`ลบบัญชี "${target.displayName}" เรียบร้อยแล้ว`, 'info');
   };
 
-  const handleApprove = (target) => {
-    approveUser(target.uid);
-    addToast(`อนุมัติบัญชี "${target.displayName}" เรียบร้อย`, 'success');
+  const handleApprove = async (target) => {
+    const res = await approveUser(target.uid);
+    if (!res?.success) {
+      addToast(res?.message || 'ไม่สามารถอนุมัติบัญชีได้', 'error');
+      return;
+    }
+    const gmailNote = res.linkedGmail ? ` และผูก Gmail (${res.linkedGmail})` : '';
+    addToast(`อนุมัติบัญชี "${target.displayName}"${gmailNote} เรียบร้อยแล้ว`, 'success');
   };
 
-  const handleReject = (target) => {
-    rejectUser(target.uid);
+  const handleReject = async (target) => {
+    await rejectUser(target.uid);
     addToast(`ปฏิเสธบัญชี "${target.displayName}" แล้ว`, 'info');
   };
 
-  // Guard: only Super Admin
+  // Guard: District Admin or Super Admin
   if (!can('user_management')) {
     return (
       <div className="flex flex-col items-center justify-center py-20 gap-4">
         <Lock className="w-12 h-12 text-slate-300" />
         <h2 className="text-slate-600 font-bold font-prompt text-lg">ไม่มีสิทธิ์เข้าถึงหน้านี้</h2>
-        <p className="text-slate-400 text-xs">เฉพาะแอดมินสูงสุด (Super Admin) เท่านั้น</p>
+        <p className="text-slate-400 text-xs">เฉพาะแอดมินเขตพื้นที่ หรือแอดมินสูงสุด (Super Admin) เท่านั้น</p>
         <button onClick={() => setCurrentPath('/')} className="px-5 py-2 rounded-full bg-blue-600 text-white text-xs font-bold cursor-pointer">
           กลับหน้าแรก
         </button>
@@ -345,13 +369,13 @@ const UserManagement = ({ setCurrentPath }) => {
           </div>
           <div>
             <div className="flex items-center gap-2 text-amber-600 text-sm font-bold uppercase tracking-wider mb-0.5">
-              <span>Super Admin • Access Control</span>
+              <span>{isActorSuperAdmin ? 'Super Admin • Access Control' : 'District Admin • Access Control'}</span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-extrabold font-prompt text-slate-800">
-              จัดการผู้ใช้งาน &amp; แอดมินทุกสิทธิ์
+              จัดการผู้ใช้งาน &amp; อนุมัติแอดมินโรงเรียน
             </h1>
             <p className="text-sm sm:text-base text-slate-600 font-sarabun mt-0.5">
-              เพิ่ม แก้ไข เปลี่ยนระดับสิทธิ์ รีเซ็ตรหัสผ่าน ระงับ และลบบัญชีแอดมินทั้ง 4 ระดับ (ซิงค์ Firestore)
+              อนุมัติ แก้ไข ผูก Gmail รีเซ็ตรหัสผ่าน ระงับ และลบบัญชีผู้ใช้งาน (ซิงค์ Firestore)
             </p>
           </div>
         </div>
@@ -359,7 +383,7 @@ const UserManagement = ({ setCurrentPath }) => {
         <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
           <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-xs sm:text-sm font-bold">
             <ShieldCheck className="w-4 h-4 text-amber-600 shrink-0" />
-            <span>Super Admin Only</span>
+            <span>{isActorSuperAdmin ? 'Super Admin' : 'District Admin'}</span>
           </span>
           <button
             type="button"
@@ -396,6 +420,34 @@ const UserManagement = ({ setCurrentPath }) => {
           );
         })}
       </div>
+
+      {/* Pending Applications Alert */}
+      {(() => {
+        const pendingCount = allUsers.filter((u) => u.status === 'pending').length;
+        if (pendingCount === 0 || filterStatus === 'pending') return null;
+        return (
+          <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5 text-amber-950 text-xs sm:text-sm font-sarabun">
+              <AlertCircle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-extrabold font-prompt text-amber-900">
+                  มีคำขอสมัครแอดมินโรงเรียนรออนุมัติ {pendingCount} รายการ
+                </p>
+                <p className="text-xs text-amber-800">
+                  ตรวจสอบรหัสโรงเรียนและ Gmail ที่แจ้งขอผูก แล้วกด &quot;อนุมัติ&quot; หรือ &quot;แก้ไข / ผูก Gmail&quot; ได้ทันที
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setFilterStatus('pending')}
+              className="px-4 py-2 rounded-full bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs font-prompt shrink-0 cursor-pointer transition-colors"
+            >
+              ดูคำขอรออนุมัติ ({pendingCount})
+            </button>
+          </div>
+        );
+      })()}
 
       {/* Filters + Search Toolbar */}
       <div className="glass-panel p-4 rounded-2xl border border-slate-200/80 space-y-2.5">
@@ -485,9 +537,11 @@ const UserManagement = ({ setCurrentPath }) => {
                 </tr>
               ) : filtered.map(u => {
                 const isSelf = u.uid === user?.uid;
+                const isTargetSuper = getUserRoles(u).includes(ROLES.SUPER_ADMIN);
+                const canModifyRow = isActorSuperAdmin || !isTargetSuper;
                 return (
-                  <tr key={u.uid} className="hover:bg-slate-50/60 transition-colors">
-                    {/* Name + LoginId + Email */}
+                  <tr key={u.uid} className={`hover:bg-slate-50/60 transition-colors ${u.status === 'pending' ? 'bg-amber-50/35' : ''}`}>
+                    {/* Name + LoginId + Email + Linked/Requested Gmail */}
                     <td className="px-5 py-4">
                       <div className="flex items-center gap-2 flex-wrap">
                         <p className="font-bold text-slate-900 font-prompt text-base">{u.displayName}</p>
@@ -499,11 +553,26 @@ const UserManagement = ({ setCurrentPath }) => {
                       </div>
                       <div className="flex items-center gap-2 flex-wrap mt-0.5">
                         {u.loginId && (
-                          <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-mono text-xs border border-slate-200">
+                          <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-xs border border-slate-200 font-semibold">
                             ID: {u.loginId}
                           </span>
                         )}
-                        <span className="text-slate-500 text-xs sm:text-sm">{u.email}</span>
+                        {u.phone && (
+                          <span className="text-slate-500 text-xs">โทร: {u.phone}</span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5 flex-wrap mt-1">
+                        {u.linkedGmail ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold">
+                            <span>Gmail ที่ผูก: {u.linkedGmail}</span>
+                          </span>
+                        ) : u.requestedGmail ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-bold">
+                            <span>ขอผูก Gmail: {u.requestedGmail}</span>
+                          </span>
+                        ) : (
+                          <span className="text-slate-400 text-xs">{u.email || 'ยังไม่ผูก Gmail'}</span>
+                        )}
                       </div>
                     </td>
 
@@ -566,7 +635,7 @@ const UserManagement = ({ setCurrentPath }) => {
                               onClick={() => handleApprove(u)}
                               className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-bold text-xs hover:bg-emerald-700 cursor-pointer transition-colors shadow-xs"
                             >
-                              อนุมัติ
+                              อนุมัติ{u.requestedGmail ? ' + ผูก Gmail' : ''}
                             </button>
                             <button
                               type="button"
@@ -581,18 +650,19 @@ const UserManagement = ({ setCurrentPath }) => {
                         <button
                           type="button"
                           onClick={() => openEditModal(u)}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 font-bold text-xs hover:bg-blue-100 cursor-pointer transition-colors"
-                          title="แก้ไขข้อมูล / เปลี่ยนสิทธิ์ / รีเซ็ตรหัสผ่าน"
+                          disabled={!canModifyRow}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 font-bold text-xs hover:bg-blue-100 cursor-pointer transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                          title="แก้ไขข้อมูล / ผูก Gmail / เปลี่ยนสิทธิ์ / รีเซ็ตรหัสผ่าน"
                         >
                           <Edit3 className="w-3.5 h-3.5" />
-                          <span>แก้ไข / สิทธิ์</span>
+                          <span>แก้ไข / ผูก Gmail</span>
                         </button>
 
                         {u.status !== 'pending' && (
                           <button
                             type="button"
                             onClick={() => handleToggleSuspend(u)}
-                            disabled={isSelf}
+                            disabled={isSelf || !canModifyRow}
                             className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-bold cursor-pointer transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
                               u.status === 'active'
                                 ? 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-amber-50 hover:text-amber-700 hover:border-amber-200'
@@ -617,7 +687,7 @@ const UserManagement = ({ setCurrentPath }) => {
                         <button
                           type="button"
                           onClick={() => handleDeleteUser(u)}
-                          disabled={isSelf}
+                          disabled={isSelf || !canModifyRow}
                           className="p-1.5 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 border border-red-200 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                           title="ลบบัญชี"
                         >
@@ -690,7 +760,7 @@ const UserManagement = ({ setCurrentPath }) => {
                     บทบาทที่ถือในระบบ (เลือกได้หลายบทบาทพร้อมกัน) *
                   </label>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {ROLE_ORDER.map(r => {
+                    {ROLE_ORDER.filter((r) => isActorSuperAdmin || r !== ROLES.SUPER_ADMIN).map(r => {
                       const meta = ROLE_META[r];
                       const checked = formData.roles.includes(r);
                       const disabledSelf = isEditingSelf && r === ROLES.SUPER_ADMIN;
@@ -788,7 +858,7 @@ const UserManagement = ({ setCurrentPath }) => {
                   })()}
                 </div>
                 <div>
-                  <label className="text-slate-800 block mb-1.5 font-bold text-xs sm:text-sm">อีเมล *</label>
+                  <label className="text-slate-800 block mb-1.5 font-bold text-xs sm:text-sm">อีเมลติดต่อ</label>
                   <input
                     type="email"
                     name="silapa_user_email"
@@ -796,13 +866,48 @@ const UserManagement = ({ setCurrentPath }) => {
                     value={formData.email}
                     onChange={e => setFormData(prev => ({ ...prev, email: e.target.value }))}
                     placeholder="user@silapa.go.th"
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-800 text-sm font-mono focus:outline-none focus:border-blue-500"
-                    required
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-800 text-sm focus:outline-none focus:border-blue-500"
                   />
-                  <p className="text-[11px] text-slate-500 mt-1">
-                    หากกรอก @gmail.com ระบบจะผูกสิทธิ์เข้าสู่ระบบด้วย Google ให้อัตโนมัติ
-                  </p>
                 </div>
+              </div>
+
+              {/* Explicit Linked Gmail + Phone */}
+              <div className="p-3.5 rounded-2xl bg-indigo-50/70 border border-indigo-200 space-y-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-indigo-950 block mb-1 font-bold text-xs sm:text-sm">
+                      ผูกบัญชี Gmail (เข้าสู่ระบบด้วย Google)
+                    </label>
+                    <input
+                      type="email"
+                      name="silapa_user_linked_gmail"
+                      autoComplete="off"
+                      value={formData.linkedGmail}
+                      onChange={e => setFormData(prev => ({ ...prev, linkedGmail: e.target.value }))}
+                      placeholder="example@gmail.com"
+                      className="w-full px-3.5 py-2 rounded-xl bg-white border border-indigo-200 text-slate-800 text-sm focus:outline-none focus:border-indigo-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-indigo-950 block mb-1 font-bold text-xs sm:text-sm">
+                      เบอร์โทรศัพท์ติดต่อ
+                    </label>
+                    <input
+                      type="tel"
+                      name="silapa_user_phone"
+                      autoComplete="off"
+                      value={formData.phone}
+                      onChange={e => setFormData(prev => ({ ...prev, phone: e.target.value }))}
+                      placeholder="08x-xxx-xxxx"
+                      className="w-full px-3.5 py-2 rounded-xl bg-white border border-indigo-200 text-slate-800 text-sm focus:outline-none focus:border-indigo-500"
+                    />
+                  </div>
+                </div>
+                {editingUser?.requestedGmail && (
+                  <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-2.5 py-1.5">
+                    โรงเรียนแจ้งขอผูก Gmail ตอนสมัคร: <strong>{editingUser.requestedGmail}</strong> (เว้นว่างในช่องด้านบนหากต้องการยกเลิกการผูก Gmail)
+                  </p>
+                )}
               </div>
 
               {/* Password */}
@@ -820,9 +925,10 @@ const UserManagement = ({ setCurrentPath }) => {
                     autoComplete="new-password"
                     value={formData.password}
                     onChange={e => setFormData(prev => ({ ...prev, password: e.target.value }))}
-                    placeholder={editingUser ? '•••••••• (กรอกเฉพาะเมื่อต้องการรีเซ็ต)' : 'กำหนดรหัสผ่านอย่างน้อย 4 ตัวอักษร'}
-                    className="w-full pl-3.5 pr-10 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-800 text-sm font-mono focus:outline-none focus:border-blue-500"
+                    placeholder={editingUser ? '•••••••• (กรอกเฉพาะเมื่อต้องการรีเซ็ต)' : 'กำหนดรหัสผ่านอย่างน้อย 6 ตัวอักษร'}
+                    className="w-full pl-3.5 pr-10 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-800 text-sm focus:outline-none focus:border-blue-500"
                     required={!editingUser}
+                    minLength={6}
                   />
                   <button
                     type="button"
@@ -955,7 +1061,7 @@ const UserManagement = ({ setCurrentPath }) => {
                 </div>
               )}
 
-              {formData.roles.includes(ROLES.DISTRICT_ADMIN) && !formData.roles.includes(ROLES.SUPER_ADMIN) && (
+              {isActorSuperAdmin && formData.roles.includes(ROLES.DISTRICT_ADMIN) && !formData.roles.includes(ROLES.SUPER_ADMIN) && (
                 <div className="p-3.5 rounded-2xl bg-amber-50/80 border border-amber-200 space-y-2.5">
                   <label className="flex items-start gap-2.5 cursor-pointer select-none">
                     <input

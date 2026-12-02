@@ -480,7 +480,7 @@ const Login = ({ setCurrentPath, currentPath = '' }) => {
 
             <p className="flex items-center justify-center gap-1.5 text-[11px] text-center text-slate-400 font-sarabun">
               <Lock className="w-3.5 h-3.5 shrink-0" />
-              <span>ระบบจะคงการเข้าสู่ระบบไว้จนกว่าคุณจะกดออกจากระบบ (แอดมิน/เจ้าหน้าที่ผูก Gmail ได้หลังล็อกอิน · โรงเรียนติดต่อแอดมินเครือข่าย)</span>
+              <span>ระบบจะคงการเข้าสู่ระบบไว้จนกว่าคุณจะกดออกจากระบบ (แอดมิน/เจ้าหน้าที่ผูก Gmail ได้หลังล็อกอิน · โรงเรียนสมัครใหม่ระบุ Gmail รอแอดมินอนุมัติ)</span>
             </p>
           </div>
 
@@ -489,12 +489,17 @@ const Login = ({ setCurrentPath, currentPath = '' }) => {
         {/* Footer Link */}
         <div className="pt-2.5 border-t border-slate-100 text-center">
           <p className="text-slate-500 text-xs font-sarabun">
-            มีปัญหาการเข้าสู่ระบบ?{' '}
-            <button 
-              onClick={() => setCurrentPath('/register-admin')}
-              className="text-blue-700 font-bold hover:underline cursor-pointer"
+            โรงเรียนเข้าใช้งานครั้งแรก?{' '}
+            <button
+              type="button"
+              onClick={() =>
+                setCurrentPath(
+                  matchedSchool ? `/register-admin?schoolId=${matchedSchool.id}` : '/register-admin'
+                )
+              }
+              className="text-blue-700 font-bold hover:underline cursor-pointer font-prompt"
             >
-              ติดต่อ / ลงทะเบียนเพิ่มเติม
+              สมัครแอดมินโรงเรียน (ระบุรหัสโรงเรียน + Gmail)
             </button>
           </p>
         </div>

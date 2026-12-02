@@ -5,6 +5,7 @@ import {
   signInWithPopup,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
+  updatePassword,
   signOut,
 } from 'firebase/auth';
 import { doc, setDoc, serverTimestamp } from 'firebase/firestore';
@@ -101,6 +102,87 @@ export const provisionFirebaseAuthUser = async (loginIdOrEmail, password) => {
       return { ok: true, authUid: '', authEmail, alreadyExists: true };
     }
     return { ok: false, errorCode: code, message: err?.message || '', authEmail };
+  }
+};
+
+/**
+ * Provision a Firebase Auth user with a fresh password, automatically rotating to a unique
+ * `@silapa.local` authEmail if the previous email is already registered in Firebase Auth.
+ * Allows admins to create/reset passwords reliably on Spark plan without Cloud Functions.
+ */
+export const provisionRotatedFirebaseAuthUser = async (loginIdOrEmail, password) => {
+  const first = await provisionFirebaseAuthUser(loginIdOrEmail, password);
+  if (first.ok && !first.alreadyExists) {
+    return first;
+  }
+  if (!first.ok && first.errorCode !== 'auth/email-already-in-use') {
+    return first;
+  }
+  const safeBase = String(loginIdOrEmail || 'user')
+    .trim()
+    .toLowerCase()
+    .replace(/@.*$/, '')
+    .replace(/[^a-z0-9._-]/g, '_')
+    .slice(0, 32) || 'user';
+  const rotatedEmail = `r.${safeBase}.${Date.now().toString(36)}@silapa.local`;
+  const second = await provisionFirebaseAuthUser(rotatedEmail, password);
+  return { ...second, rotated: Boolean(second.ok) };
+};
+
+/**
+ * Create (or upgrade legacy default-password) Firebase Auth credential for a self-registering
+ * School Admin applicant. Leaves `auth.currentUser` signed in ONLY long enough for caller to
+ * create the `pending` users/{uid} document, after which caller MUST signOut(auth).
+ */
+export const signUpSchoolApplicant = async (schoolId, password, checkExistingDocsFn = null) => {
+  if (isMockFirebase || !auth) {
+    return {
+      ok: true,
+      user: null,
+      authUid: `mock-${schoolId}-${Date.now()}`,
+      authEmail: toCanonicalAuthEmail(schoolId),
+      mock: true,
+    };
+  }
+  const cleanId = String(schoolId || '').trim();
+  const trimmedPw = String(password || '').trim();
+  if (!cleanId || trimmedPw.length < 6) {
+    return { ok: false, errorCode: 'auth/weak-password' };
+  }
+  const primaryEmail = toCanonicalAuthEmail(cleanId);
+  try {
+    const cred = await createUserWithEmailAndPassword(auth, primaryEmail, trimmedPw);
+    return { ok: true, user: cred.user, authUid: cred.user.uid, authEmail: primaryEmail };
+  } catch (err) {
+    if (err?.code !== 'auth/email-already-in-use') {
+      return { ok: false, errorCode: err?.code || '', message: err?.message || '' };
+    }
+  }
+
+  // Fallback 1: Legacy pre-policy account where password was the 10-digit schoolId
+  try {
+    const legacyCred = await signInWithEmailAndPassword(auth, primaryEmail, cleanId);
+    if (typeof checkExistingDocsFn === 'function') {
+      const existing = await checkExistingDocsFn(legacyCred.user);
+      const hasActive = (existing || []).some((u) => u.status === 'active');
+      if (hasActive) {
+        await signOut(auth).catch(() => {});
+        return { ok: false, errorCode: 'school/already-active' };
+      }
+    }
+    await updatePassword(legacyCred.user, trimmedPw);
+    return { ok: true, user: legacyCred.user, authUid: legacyCred.user.uid, authEmail: primaryEmail };
+  } catch {
+    await signOut(auth).catch(() => {});
+  }
+
+  // Fallback 2: Previous applicant deleted/rejected with unknown password -> mint unique authEmail
+  const fallbackEmail = `sch.${cleanId.toLowerCase().replace(/[^a-z0-9]/g, '')}.${Date.now().toString(36)}@silapa.local`;
+  try {
+    const cred = await createUserWithEmailAndPassword(auth, fallbackEmail, trimmedPw);
+    return { ok: true, user: cred.user, authUid: cred.user.uid, authEmail: fallbackEmail };
+  } catch (err) {
+    return { ok: false, errorCode: err?.code || '', message: err?.message || '' };
   }
 };
 
@@ -213,6 +295,9 @@ export const syncAuthProfile = async (firebaseUser, appUser) => {
         schoolName: String(appUser.schoolName || ''),
         allowNetworkOverride: Boolean(appUser.allowNetworkOverride),
         overrideNetworks: Array.isArray(appUser.overrideNetworks) ? appUser.overrideNetworks : [],
+        assignedStage: String(appUser.assignedStage || ''),
+        assignedGroups: Array.isArray(appUser.assignedGroups) ? appUser.assignedGroups : [],
+        assignedCompetitions: Array.isArray(appUser.assignedCompetitions) ? appUser.assignedCompetitions : [],
         status: appUser.status || 'active',
         updatedAt: serverTimestamp(),
       },
@@ -227,24 +312,13 @@ export const syncAuthProfile = async (firebaseUser, appUser) => {
 
 /**
  * Ensure the browser has an active Firebase Auth session & synced authProfiles/{uid}
- * before performing protected Firestore writes (fixes stale pre-upgrade localStorage sessions).
+ * before performing protected Firestore writes.
+ * (Never auto-provisions default 10-digit school passwords.)
  */
 export const ensureActiveFirebaseSession = async (appUser) => {
   if (isMockFirebase || !auth || !appUser) return true;
   if (auth.currentUser) {
-    await syncAuthProfile(auth.currentUser, appUser);
-    return true;
-  }
-  // Auto-recover Firebase Auth session for 10-digit school logins restored from legacy localStorage
-  const schId = String(appUser.schoolId || appUser.code || '').trim();
-  if (schId && schId.length >= 6) {
-    const res = await signInFirebaseWithPassword(toCanonicalAuthEmail(schId), schId, {
-      allowAutoProvision: true,
-    });
-    if (res.ok && res.user) {
-      await syncAuthProfile(res.user, appUser);
-      return true;
-    }
+    return await syncAuthProfile(auth.currentUser, appUser);
   }
   return false;
 };

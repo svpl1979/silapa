@@ -113,6 +113,7 @@ const Sidebar = ({ currentPath, setCurrentPath, isOpen, onClose }) => {
       [
         { label: 'ศูนย์ปฏิบัติการระดับเขต', path: '/district', icon: Building, phase: 'overview' },
         { label: 'ดูภาพรวมกลุ่มเครือข่าย', path: '/network', icon: Building2, phase: 'overview' },
+        { label: 'จัดการแอดมิน & อนุมัติโรงเรียน', path: '/admin/users', icon: UserCog, phase: 'prepare' },
         { label: 'จัดการโรงเรียน (179)', path: '/district?tab=schools', icon: School, phase: 'prepare' },
         { label: 'กลุ่มเครือข่าย & แอดมิน (18)', path: '/district?tab=networks', icon: Building2, phase: 'prepare' },
         { label: 'จัดการ & เปิด-ปิดรายการแข่งขัน', path: '/district?tab=competitions', icon: Layers, phase: 'prepare' },

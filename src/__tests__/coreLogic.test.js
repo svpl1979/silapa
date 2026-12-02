@@ -11,7 +11,7 @@ import {
   hashPasswordSha256,
   verifyPasswordHash,
 } from '../firebase/authService';
-import { canUserEditNetworkData, ROLES } from '../context/AuthContext';
+import { canUserEditNetworkData, canAccess, isGmailAddress, ROLES } from '../context/AuthContext';
 import {
   normalizeMedalLevel,
   getOfficialRankLabel,
@@ -293,5 +293,20 @@ describe('Firebase Auth Helpers & Published Results Projection (Batch 2)', () =>
     expect(canUserEditNetworkData(districtOverrideAll, '2 ยศบดินทร์')).toBe(true);
     expect(canUserEditNetworkData(districtOverrideScoped, '1 ไตรมิตรสัมพันธ์')).toBe(true);
     expect(canUserEditNetworkData(districtOverrideScoped, '2 ยศบดินทร์')).toBe(false);
+  });
+
+  it('validates Gmail addresses and role access for user management & approvals', () => {
+    expect(isGmailAddress('teacher@gmail.com')).toBe(true);
+    expect(isGmailAddress('School.Admin@GOOGLEMAIL.COM ')).toBe(true);
+    expect(isGmailAddress('teacher@silapa.go.th')).toBe(false);
+    expect(isGmailAddress('')).toBe(false);
+
+    // Network Admin, District Admin & Super Admin can manage/approve their scoped accounts
+    expect(canAccess(ROLES.SUPER_ADMIN, 'user_management')).toBe(true);
+    expect(canAccess(ROLES.DISTRICT_ADMIN, 'user_management')).toBe(true);
+    expect(canAccess(ROLES.NETWORK_ADMIN, 'user_management')).toBe(false);
+    expect(canAccess(ROLES.NETWORK_ADMIN, 'manage_network_users')).toBe(true);
+    expect(canAccess(ROLES.SCHOOL_ADMIN, 'manage_network_users')).toBe(false);
+    expect(canAccess(ROLES.SCORER, 'manage_network_users')).toBe(false);
   });
 });
