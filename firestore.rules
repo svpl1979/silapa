@@ -17,7 +17,9 @@ service cloud.firestore {
 
     // Email ownership proven by provider (Google Sign-In) — email/password sign-ups are NOT verified
     function isEmailVerified() {
-      return isSignedIn() && request.auth.token.get('email_verified', false) == true;
+      return isSignedIn() &&
+        ('email_verified' in request.auth.token) &&
+        request.auth.token.email_verified == true;
     }
 
     function verifiedEmail() {
@@ -85,147 +87,166 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/authProfiles/$(request.auth.uid)).data;
     }
 
+    // Pure profile-map predicates (ZERO get()/exists() calls; caller passes authProfile() ONCE)
+    function profIsActive(p) {
+      return p.get('status', '') == 'active';
+    }
+
+    function profRole(p) {
+      return strOf(p.get('role', ''));
+    }
+
+    function profRoles(p) {
+      return listOf(p, 'roles');
+    }
+
+    function profTier(p) {
+      return ('tier' in p && (p.tier is int || p.tier is float)) ? p.tier : 0;
+    }
+
+    function profNet(p) {
+      return strOf(p.get('network', '')).trim();
+    }
+
+    function profSchoolId(p) {
+      return strOf(p.get('schoolId', '')).trim();
+    }
+
+    function profSchoolName(p) {
+      return strOf(p.get('schoolName', '')).trim();
+    }
+
+    function profIsSuper(p) {
+      return profIsActive(p) && (
+        profRole(p) == 'super_admin' ||
+        'super_admin' in profRoles(p) ||
+        profTier(p) >= 4
+      );
+    }
+
+    function profIsDistrict(p) {
+      return profIsSuper(p) || (
+        profIsActive(p) && (
+          profRole(p) in ['district_admin', 'central_admin'] ||
+          'district_admin' in profRoles(p) ||
+          profTier(p) >= 3
+        )
+      );
+    }
+
+    function profIsNetwork(p) {
+      return profIsActive(p) && (
+        profRole(p) == 'network_admin' ||
+        'network_admin' in profRoles(p) ||
+        profTier(p) == 2
+      );
+    }
+
+    function profIsScorer(p) {
+      return profIsActive(p) && (
+        profRole(p) == 'scorer' ||
+        'scorer' in profRoles(p)
+      );
+    }
+
+    function profIsSchool(p) {
+      return profIsActive(p) && (
+        profRole(p) == 'school_admin' ||
+        'school_admin' in profRoles(p)
+      );
+    }
+
+    function profIsNetworkOrAbove(p) {
+      return profIsDistrict(p) || profIsNetwork(p);
+    }
+
+    function profIsStaff(p) {
+      return profIsDistrict(p) || profIsNetwork(p) || profIsScorer(p);
+    }
+
+    function profIsSameNet(p, net) {
+      return profNet(p) != '' && net is string && profNet(p) == net.trim();
+    }
+
+    function profIsSameSchool(p, schId) {
+      return profSchoolId(p) != '' && strOf(schId).trim() == profSchoolId(p);
+    }
+
+    function profIsSameSchoolEntry(p, entryData) {
+      return profIsSameSchool(p, entryData.get('schoolId', '')) || (
+        profSchoolName(p) != '' &&
+        strOf(entryData.get('schoolName', '')).trim() == profSchoolName(p) &&
+        (profNet(p) == '' || profIsSameNet(p, strOf(entryData.get('network', ''))))
+      );
+    }
+
+    function profDistrictOverride(p, net) {
+      let overrides = listOf(p, 'overrideNetworks');
+      return profIsSuper(p) || (
+        profIsDistrict(p) &&
+        p.get('allowNetworkOverride', false) == true &&
+        (overrides.size() == 0 || (net is string && net.trim() in overrides))
+      );
+    }
+
+    function profScorerCanAccessComp(p, compId) {
+      let cId = strOf(compId);
+      let cPath = /databases/$(database)/documents/competitions/$(cId);
+      let groups = listOf(p, 'assignedGroups');
+      return cId != '' && (
+        cId in listOf(p, 'assignedCompetitions') ||
+        (
+          groups.size() > 0 &&
+          exists(cPath) &&
+          get(cPath).data.get('group', '') in groups
+        )
+      );
+    }
+
+    function profScorerCanWriteNetResult(p, resData) {
+      return profIsScorer(p) &&
+        strOf(p.get('assignedStage', '')) in ['', 'network', 'both'] &&
+        profIsSameNet(p, strOf(resData.get('network', ''))) &&
+        profScorerCanAccessComp(p, resData.get('competitionId', ''));
+    }
+
+    function profScorerCanWriteDistResult(p, resData) {
+      return profIsScorer(p) &&
+        strOf(p.get('assignedStage', '')) in ['district', 'both'] &&
+        profScorerCanAccessComp(p, resData.get('competitionId', ''));
+    }
+
+    // Single-get() top-level predicates
     function isActiveProfile() {
-      return hasAuthProfile() && authProfile().get('status', '') == 'active';
-    }
-
-    function profileRole() {
-      return isActiveProfile() ? strOf(authProfile().get('role', '')) : '';
-    }
-
-    function profileRoles() {
-      return isActiveProfile() ? listOf(authProfile(), 'roles') : [];
-    }
-
-    function profileTier() {
-      return isActiveProfile() && ('tier' in authProfile()) && (authProfile().tier is int || authProfile().tier is float)
-        ? authProfile().tier
-        : 0;
+      return hasAuthProfile() && profIsActive(authProfile());
     }
 
     function profileNetwork() {
-      return isActiveProfile() ? strOf(authProfile().get('network', '')).trim() : '';
-    }
-
-    function profileSchoolId() {
-      return isActiveProfile() ? strOf(authProfile().get('schoolId', '')) : '';
-    }
-
-    function profileSchoolName() {
-      return isActiveProfile() ? strOf(authProfile().get('schoolName', '')) : '';
-    }
-
-    function profileAssignedStage() {
-      return isActiveProfile() ? strOf(authProfile().get('assignedStage', '')) : '';
-    }
-
-    function profileAssignedGroups() {
-      return isActiveProfile() ? listOf(authProfile(), 'assignedGroups') : [];
-    }
-
-    function profileAssignedCompetitions() {
-      return isActiveProfile() ? listOf(authProfile(), 'assignedCompetitions') : [];
-    }
-
-    function canScorerAccessCompetition(compId) {
-      let cId = strOf(compId);
-      let cPath = /databases/$(database)/documents/competitions/$(cId);
-      return cId != '' && (
-        cId in profileAssignedCompetitions() ||
-        (
-          profileAssignedGroups().size() > 0 &&
-          exists(cPath) &&
-          get(cPath).data.get('group', '') in profileAssignedGroups()
-        )
-      );
-    }
-
-    function canScorerWriteNetworkResult(resData) {
-      let stage = profileAssignedStage();
-      return isScorer() &&
-        (stage == '' || stage == 'network' || stage == 'both') &&
-        isSameNetwork(resData.get('network', '')) &&
-        canScorerAccessCompetition(resData.get('competitionId', ''));
-    }
-
-    function canScorerWriteDistrictResult(resData) {
-      let stage = profileAssignedStage();
-      return isScorer() &&
-        (stage == 'district' || stage == 'both') &&
-        canScorerAccessCompetition(resData.get('competitionId', ''));
+      return isActiveProfile() ? profNet(authProfile()) : '';
     }
 
     function isSuperAdmin() {
-      return isBootstrapSuperAdmin() ||
-        profileRole() == 'super_admin' ||
-        'super_admin' in profileRoles() ||
-        profileTier() >= 4;
+      return isBootstrapSuperAdmin() || (hasAuthProfile() && profIsSuper(authProfile()));
     }
 
     function isDistrictOrSuper() {
-      return isSuperAdmin() ||
-        profileRole() == 'district_admin' ||
-        profileRole() == 'central_admin' ||
-        'district_admin' in profileRoles() ||
-        profileTier() >= 3;
-    }
-
-    // District Admin may write network-level collections ONLY when Super Admin granted emergency override
-    function isDistrictWithNetworkOverride(net) {
-      let overrides = isActiveProfile() ? listOf(authProfile(), 'overrideNetworks') : [];
-      return isDistrictOrSuper() && (
-        isSuperAdmin() ||
-        (
-          isActiveProfile() &&
-          authProfile().get('allowNetworkOverride', false) == true &&
-          (
-            overrides.size() == 0 ||
-            (net is string && net.trim() in overrides)
-          )
-        )
-      );
+      return isBootstrapSuperAdmin() || (hasAuthProfile() && profIsDistrict(authProfile()));
     }
 
     function isNetworkAdmin() {
-      return isActiveProfile() &&
-        (profileRole() == 'network_admin' || 'network_admin' in profileRoles() || profileTier() == 2);
+      return hasAuthProfile() && profIsNetwork(authProfile());
     }
 
     function isNetworkOrAbove() {
-      return isDistrictOrSuper() || isNetworkAdmin();
+      return isBootstrapSuperAdmin() || (hasAuthProfile() && profIsNetworkOrAbove(authProfile()));
     }
 
-    function isScorer() {
-      return isActiveProfile() &&
-        (profileRole() == 'scorer' || 'scorer' in profileRoles());
-    }
-
-    function isSchoolAdmin() {
-      return isActiveProfile() &&
-        (profileRole() == 'school_admin' || 'school_admin' in profileRoles());
-    }
-
-    // Staff allowed to read unpublished/draft scoring results
     function isStaff() {
-      return isNetworkOrAbove() || isScorer();
+      return isBootstrapSuperAdmin() || (hasAuthProfile() && profIsStaff(authProfile()));
     }
 
     function isSameNetwork(net) {
       return profileNetwork() != '' && net is string && profileNetwork() == net.trim();
-    }
-
-    function isSameSchool(schId) {
-      return profileSchoolId() != '' && schId is string && profileSchoolId() == schId;
-    }
-
-    function isSameSchoolEntry(entryData) {
-      return isSameSchool(entryData.schoolId) ||
-        (
-          profileSchoolName() != '' &&
-          entryData.schoolName is string &&
-          profileSchoolName() == entryData.schoolName &&
-          (profileNetwork() == '' || isSameNetwork(entryData.network))
-        );
     }
 
     // Validate self-sync of authProfiles/{uid} against an existing active users/{userDocId} record
@@ -317,34 +338,63 @@ service cloud.firestore {
     // ===============================================================
     match /results/{docId} {
       allow read: if isStaff();
-      allow create: if isDistrictOrSuper() || canScorerWriteDistrictResult(request.resource.data);
-      allow update: if isDistrictOrSuper() ||
-        (canScorerWriteDistrictResult(resource.data) && canScorerWriteDistrictResult(request.resource.data));
+      allow create: if isBootstrapSuperAdmin() ||
+        (hasAuthProfile() && profCanWriteDistResult(authProfile(), request.resource.data));
+      allow update: if isBootstrapSuperAdmin() ||
+        (hasAuthProfile() && profCanUpdateDistResult(authProfile(), resource.data, request.resource.data));
       allow delete: if isDistrictOrSuper();
+    }
+
+    function profCanWriteDistResult(p, newData) {
+      return profIsDistrict(p) || profScorerCanWriteDistResult(p, newData);
+    }
+
+    function profCanUpdateDistResult(p, oldData, newData) {
+      return profIsDistrict(p) || (
+        profScorerCanWriteDistResult(p, oldData) &&
+        profScorerCanWriteDistResult(p, newData)
+      );
     }
 
     match /networkResults/{docId} {
       allow read: if isStaff();
-      allow create: if isSuperAdmin() ||
-        isDistrictWithNetworkOverride(request.resource.data.network) ||
-        canScorerWriteNetworkResult(request.resource.data) ||
-        (isNetworkAdmin() && isSameNetwork(request.resource.data.network));
-      allow update: if isSuperAdmin() ||
-        isDistrictWithNetworkOverride(request.resource.data.network) ||
-        (canScorerWriteNetworkResult(resource.data) && canScorerWriteNetworkResult(request.resource.data)) ||
-        (isNetworkAdmin() && isSameNetwork(resource.data.network) && isSameNetwork(request.resource.data.network));
-      allow delete: if isSuperAdmin() ||
-        isDistrictWithNetworkOverride(resource.data.network) ||
-        (isNetworkAdmin() && isSameNetwork(resource.data.network));
+      allow create: if isBootstrapSuperAdmin() ||
+        (hasAuthProfile() && profCanWriteNetResult(authProfile(), request.resource.data));
+      allow update: if isBootstrapSuperAdmin() ||
+        (hasAuthProfile() && profCanUpdateNetResult(authProfile(), resource.data, request.resource.data));
+      allow delete: if isBootstrapSuperAdmin() ||
+        (hasAuthProfile() && profCanDeleteNetResult(authProfile(), resource.data));
+    }
+
+    function profCanWriteNetResult(p, newData) {
+      let net = strOf(newData.get('network', ''));
+      return profDistrictOverride(p, net) ||
+        (profIsNetwork(p) && profIsSameNet(p, net)) ||
+        profScorerCanWriteNetResult(p, newData);
+    }
+
+    function profCanUpdateNetResult(p, oldData, newData) {
+      let oldNet = strOf(oldData.get('network', ''));
+      let newNet = strOf(newData.get('network', ''));
+      return profDistrictOverride(p, newNet) ||
+        (profIsNetwork(p) && profIsSameNet(p, oldNet) && profIsSameNet(p, newNet)) ||
+        (profScorerCanWriteNetResult(p, oldData) && profScorerCanWriteNetResult(p, newData));
+    }
+
+    function profCanDeleteNetResult(p, oldData) {
+      let net = strOf(oldData.get('network', ''));
+      return profDistrictOverride(p, net) ||
+        (profIsNetwork(p) && profIsSameNet(p, net));
     }
 
     // Check whether District competition & transfer-to-district gate are open in settings/config
     function isDistrictTransferOpen() {
       let cfgPath = /databases/$(database)/documents/settings/config;
-      return exists(cfgPath) &&
-        get(cfgPath).data.systemLocks is map &&
-        get(cfgPath).data.systemLocks.districtCompetitionOpen == true &&
-        get(cfgPath).data.systemLocks.allowTransferToDistrict == true;
+      let cfg = exists(cfgPath) ? get(cfgPath).data : {};
+      return ('systemLocks' in cfg) &&
+        cfg.systemLocks is map &&
+        cfg.systemLocks.get('districtCompetitionOpen', false) == true &&
+        cfg.systemLocks.get('allowTransferToDistrict', false) == true;
     }
 
     // ===============================================================
@@ -352,24 +402,41 @@ service cloud.firestore {
     // ===============================================================
     match /participants/{docId} {
       allow read: if true;
-      allow create, update: if isDistrictOrSuper() ||
-        (isNetworkAdmin() && isSameNetwork(request.resource.data.network) && isDistrictTransferOpen()) ||
-        (isSchoolAdmin() && isSameSchool(request.resource.data.schoolId) && isDistrictTransferOpen());
-      allow delete: if isDistrictOrSuper() ||
-        (isNetworkAdmin() && isSameNetwork(resource.data.network) && isDistrictTransferOpen()) ||
-        (isSchoolAdmin() && isSameSchool(resource.data.schoolId));
+      allow create, update: if isBootstrapSuperAdmin() ||
+        (hasAuthProfile() && profCanWriteParticipant(authProfile(), request.resource.data));
+      allow delete: if isBootstrapSuperAdmin() ||
+        (hasAuthProfile() && profCanDeleteParticipant(authProfile(), resource.data));
+    }
+
+    function profCanWriteParticipant(p, data) {
+      return profIsDistrict(p) || (
+        (
+          (profIsNetwork(p) && profIsSameNet(p, strOf(data.get('network', '')))) ||
+          (profIsSchool(p) && profIsSameSchool(p, data.get('schoolId', '')))
+        ) &&
+        isDistrictTransferOpen()
+      );
+    }
+
+    function profCanDeleteParticipant(p, oldData) {
+      return profIsDistrict(p) ||
+        (profIsSchool(p) && profIsSameSchool(p, oldData.get('schoolId', ''))) ||
+        (profIsNetwork(p) && profIsSameNet(p, strOf(oldData.get('network', ''))) && isDistrictTransferOpen());
     }
 
     match /networkRegistrations/{docId} {
       allow read: if true;
-      allow create, update: if isSuperAdmin() ||
-        isDistrictWithNetworkOverride(request.resource.data.network) ||
-        (isNetworkAdmin() && isSameNetwork(request.resource.data.network)) ||
-        (isSchoolAdmin() && isSameSchoolEntry(request.resource.data));
-      allow delete: if isSuperAdmin() ||
-        isDistrictWithNetworkOverride(resource.data.network) ||
-        (isNetworkAdmin() && isSameNetwork(resource.data.network)) ||
-        (isSchoolAdmin() && isSameSchoolEntry(resource.data));
+      allow create, update: if isBootstrapSuperAdmin() ||
+        (hasAuthProfile() && profCanWriteNetReg(authProfile(), request.resource.data));
+      allow delete: if isBootstrapSuperAdmin() ||
+        (hasAuthProfile() && profCanWriteNetReg(authProfile(), resource.data));
+    }
+
+    function profCanWriteNetReg(p, entry) {
+      let net = strOf(entry.get('network', ''));
+      return profDistrictOverride(p, net) ||
+        (profIsNetwork(p) && profIsSameNet(p, net)) ||
+        (profIsSchool(p) && profIsSameSchoolEntry(p, entry));
     }
 
     // ===============================================================
@@ -402,22 +469,27 @@ service cloud.firestore {
     // ===============================================================
     match /settings/{docId} {
       allow read: if true;
-      allow write: if isDistrictOrSuper() ||
-        (isNetworkAdmin() && docId == 'config' && canNetworkAdminEditConfig()) ||
-        (isNetworkAdmin() && docId in [
+      allow write: if isBootstrapSuperAdmin() ||
+        (hasAuthProfile() && profCanWriteSettings(authProfile(), docId));
+    }
+
+    function profCanWriteSettings(p, docId) {
+      return profIsDistrict(p) ||
+        (profIsNetwork(p) && docId == 'config' && profCanNetworkEditConfig(p)) ||
+        (profIsNetwork(p) && docId in [
           'scoring_workflows',
           'competition_schedules',
           'network_cert_templates',
           'change_requests'
         ]) ||
-        (docId == 'scoring_workflows' && canScorerEditWorkflows());
+        (docId == 'scoring_workflows' && profCanScorerEditWorkflows(p));
     }
 
-    function canScorerEditWorkflows() {
+    function profCanScorerEditWorkflows(p) {
       let before = resource == null ? {} : resource.data;
       let changed = request.resource.data.diff(before).affectedKeys();
       let itemsDiff = request.resource.data.get('items', {}).diff(before.get('items', {}));
-      return isScorer() &&
+      return profIsScorer(p) &&
         changed.hasOnly(['items', 'updatedAt']) &&
         itemsDiff.removedKeys().size() == 0 &&
         itemsDiff.affectedKeys().size() <= 1;
@@ -425,17 +497,18 @@ service cloud.firestore {
 
     // Network Admin may only toggle THEIR OWN network's schedule/services inside settings/config.
     // Global systemLocks, competition stage, announcements & theme stay District/Super Admin only.
-    function canNetworkAdminEditConfig() {
+    function profCanNetworkEditConfig(p) {
+      let pNet = profNet(p);
       let before = resource == null ? {} : resource.data;
       let changed = request.resource.data.diff(before).affectedKeys();
-      return profileNetwork() != '' &&
+      return pNet != '' &&
         changed.hasOnly(['networkSchedules', 'updatedAt']) &&
         (
           !changed.hasAny(['networkSchedules']) ||
           request.resource.data.get('networkSchedules', {})
             .diff(before.get('networkSchedules', {}))
             .affectedKeys()
-            .hasOnly([profileNetwork()])
+            .hasOnly([pNet])
         );
     }
 
@@ -444,21 +517,37 @@ service cloud.firestore {
     // ===============================================================
     match /changeRequests/{reqId} {
       allow read: if isActiveProfile();
-      allow create: if isDistrictOrSuper() ||
-        (isNetworkAdmin() && isSameNetwork(request.resource.data.get('network', ''))) ||
+      allow create: if isBootstrapSuperAdmin() ||
+        (hasAuthProfile() && profCanCreateChangeReq(authProfile(), reqId, request.resource.data));
+      allow update: if isBootstrapSuperAdmin() ||
+        (hasAuthProfile() && profCanUpdateChangeReq(authProfile(), resource.data, request.resource.data));
+      allow delete: if isBootstrapSuperAdmin() ||
+        (hasAuthProfile() && profCanDeleteChangeReq(authProfile(), resource.data));
+    }
+
+    function profCanCreateChangeReq(p, reqId, newData) {
+      return profIsDistrict(p) ||
+        (profIsNetwork(p) && profIsSameNet(p, strOf(newData.get('network', '')))) ||
         (
-          isSchoolAdmin() &&
-          isSameSchoolEntry(request.resource.data) &&
-          request.resource.data.get('status', '') == 'pending' &&
-          request.resource.data.get('id', '') == reqId
+          profIsSchool(p) &&
+          profIsSameSchoolEntry(p, newData) &&
+          newData.get('status', '') == 'pending' &&
+          newData.get('id', '') == reqId
         );
-      allow update: if isDistrictOrSuper() ||
-        (isNetworkAdmin() &&
-          isSameNetwork(resource.data.get('network', '')) &&
-          isSameNetwork(request.resource.data.get('network', '')));
-      allow delete: if isDistrictOrSuper() ||
-        (isNetworkAdmin() && isSameNetwork(resource.data.get('network', ''))) ||
-        (isSchoolAdmin() && isSameSchoolEntry(resource.data) && resource.data.get('status', '') == 'pending');
+    }
+
+    function profCanUpdateChangeReq(p, oldData, newData) {
+      return profIsDistrict(p) || (
+        profIsNetwork(p) &&
+        profIsSameNet(p, strOf(oldData.get('network', ''))) &&
+        profIsSameNet(p, strOf(newData.get('network', '')))
+      );
+    }
+
+    function profCanDeleteChangeReq(p, oldData) {
+      return profIsDistrict(p) ||
+        (profIsNetwork(p) && profIsSameNet(p, strOf(oldData.get('network', '')))) ||
+        (profIsSchool(p) && profIsSameSchoolEntry(p, oldData) && oldData.get('status', '') == 'pending');
     }
 
     // ===============================================================
@@ -475,9 +564,9 @@ service cloud.firestore {
     // USER ACCOUNTS (Scoped read: admins see their scope, users see ONLY themselves)
     // ===============================================================
     match /users/{userId} {
-      allow get: if isDistrictOrSuper() ||
-        (isNetworkAdmin() && isSameNetwork(resource.data.get('network', ''))) ||
-        ownsUserDoc(resource.data);
+      allow get: if isBootstrapSuperAdmin() ||
+        ownsUserDoc(resource.data) ||
+        (hasAuthProfile() && profCanReadUserDoc(authProfile(), resource.data));
       allow list: if isDistrictOrSuper() ||
         (isNetworkAdmin() && profileNetwork() != '' && resource.data.network == profileNetwork()) ||
         (isSignedIn() && resource.data.authUid == request.auth.uid) ||
@@ -494,17 +583,9 @@ service cloud.firestore {
           authEmail().matches('.*@silapa[.]local$') &&
           resource.data.loginId == authEmail().split('@')[0]
         );
-      allow create: if isSuperAdmin() ||
-        canDistrictAdminCreateUserDoc() ||
-        canNetworkAdminCreateUserDoc() ||
-        canSelfRegisterPendingSchoolAdmin();
-      allow update: if isSuperAdmin() ||
-        canDistrictAdminUpdateUserDoc() ||
-        canNetworkAdminUpdateUserDoc() ||
-        canSelfUpdateUserDoc();
-      allow delete: if isSuperAdmin() ||
-        canDistrictAdminDeleteUserDoc() ||
-        canNetworkAdminDeleteUserDoc();
+      allow create: if canCreateUserDoc();
+      allow update: if canUpdateUserDoc();
+      allow delete: if canDeleteUserDoc();
     }
 
     // Self-registration for School Admin: must verify against official schools/{schoolId},
@@ -534,71 +615,106 @@ service cloud.firestore {
         );
     }
 
-    // District Admin (non-Super) may manage district/network/school/scorer users,
-    // but can NEVER create/promote/modify/delete super_admin or grant emergency network overrides.
-    function canDistrictAdminCreateUserDoc() {
-      let nd = request.resource.data;
-      let newRoles = listOf(nd, 'roles').concat([strOf(nd.get('role', ''))]);
-      return isDistrictOrSuper() &&
-        !('super_admin' in newRoles) &&
-        nd.get('tier', 1) < 4 &&
-        nd.get('allowNetworkOverride', false) == false &&
-        listOf(nd, 'overrideNetworks').size() == 0;
+    // Single-get() user write authorization helpers (Super, District, and Network Admins)
+    function profCanReadUserDoc(p, oldData) {
+      return profIsDistrict(p) || (profIsNetwork(p) && profIsSameNet(p, strOf(oldData.get('network', ''))));
     }
 
-    function canDistrictAdminUpdateUserDoc() {
-      let nd = request.resource.data;
-      let changed = nd.diff(resource.data).affectedKeys();
-      let oldRoles = listOf(resource.data, 'roles').concat([strOf(resource.data.get('role', ''))]);
-      let newRoles = listOf(nd, 'roles').concat([strOf(nd.get('role', ''))]);
-      return isDistrictOrSuper() &&
-        !('super_admin' in oldRoles) &&
-        !('super_admin' in newRoles) &&
-        !changed.hasAny(['tier', 'allowNetworkOverride', 'overrideNetworks']);
+    function canCreateUserDoc() {
+      return isBootstrapSuperAdmin() ||
+        (hasAuthProfile() && canProfileCreateUserDoc(authProfile(), request.resource.data)) ||
+        canSelfRegisterPendingSchoolAdmin();
     }
 
-    function canDistrictAdminDeleteUserDoc() {
-      let oldRoles = listOf(resource.data, 'roles').concat([strOf(resource.data.get('role', ''))]);
-      return isDistrictOrSuper() &&
-        !('super_admin' in oldRoles) &&
-        resource.data.get('authUid', '') != request.auth.uid;
+    function canProfileCreateUserDoc(p, nd) {
+      let pNet = strOf(p.get('network', '')).trim();
+      let targetRole = strOf(nd.get('role', ''));
+      let targetRoles = listOf(nd, 'roles');
+      let targetNet = strOf(nd.get('network', '')).trim();
+      let noOverrides = nd.get('allowNetworkOverride', false) == false && listOf(nd, 'overrideNetworks').size() == 0;
+      return profIsSuper(p) ||
+        (
+          profIsDistrict(p) &&
+          targetRole != 'super_admin' &&
+          !('super_admin' in targetRoles) &&
+          nd.get('tier', 1) < 4 &&
+          noOverrides
+        ) ||
+        (
+          profIsNetwork(p) &&
+          pNet != '' &&
+          targetNet == pNet &&
+          targetRole in ['school_admin', 'scorer'] &&
+          (targetRoles.size() == 0 || targetRoles.hasOnly(['school_admin', 'scorer'])) &&
+          strOf(nd.get('assignedStage', '')) in ['', 'network'] &&
+          noOverrides &&
+          nd.get('tier', 1) == 1
+        );
     }
 
-    // Network Admin may create school_admin & network-level scorer accounts strictly within their own network.
-    function canNetworkAdminCreateUserDoc() {
-      let nd = request.resource.data;
-      let newRoles = listOf(nd, 'roles').concat([strOf(nd.get('role', ''))]);
-      return isNetworkAdmin() &&
-        isSameNetwork(strOf(nd.get('network', ''))) &&
-        newRoles.hasOnly(['school_admin', 'scorer', '']) &&
-        strOf(nd.get('assignedStage', '')) in ['', 'network'] &&
-        nd.get('allowNetworkOverride', false) == false &&
-        listOf(nd, 'overrideNetworks').size() == 0 &&
-        nd.get('tier', 1) == 1;
+    function canUpdateUserDoc() {
+      return isBootstrapSuperAdmin() ||
+        (hasAuthProfile() && canProfileUpdateUserDoc(authProfile(), resource.data, request.resource.data)) ||
+        canSelfUpdateUserDoc();
     }
 
-    // Network Admin may manage users in their own network but can NEVER grant district/super roles,
-    // tier or override flags, move users to another network, or promote anyone to network_admin
-    function canNetworkAdminUpdateUserDoc() {
-      let nd = request.resource.data;
-      let changed = nd.diff(resource.data).affectedKeys();
-      let oldRoles = listOf(resource.data, 'roles').concat([strOf(resource.data.get('role', ''))]);
-      let newRoles = listOf(nd, 'roles').concat([strOf(nd.get('role', ''))]);
-      return isNetworkAdmin() &&
-        isSameNetwork(strOf(resource.data.get('network', ''))) &&
-        isSameNetwork(strOf(nd.get('network', ''))) &&
-        !changed.hasAny(['tier', 'allowNetworkOverride', 'overrideNetworks']) &&
-        strOf(nd.get('assignedStage', '')) in ['', 'network'] &&
-        oldRoles.hasOnly(['school_admin', 'scorer', 'network_admin', '']) &&
-        newRoles.hasOnly(['school_admin', 'scorer', 'network_admin', '']) &&
-        (!('network_admin' in newRoles) || 'network_admin' in oldRoles);
+    function canProfileUpdateUserDoc(p, oldData, nd) {
+      let pNet = strOf(p.get('network', '')).trim();
+      let changed = nd.diff(oldData).affectedKeys();
+      let oldRole = strOf(oldData.get('role', ''));
+      let oldRoles = listOf(oldData, 'roles');
+      let newRole = strOf(nd.get('role', ''));
+      let newRoles = listOf(nd, 'roles');
+      let oldNet = strOf(oldData.get('network', '')).trim();
+      let newNet = strOf(nd.get('network', '')).trim();
+      return profIsSuper(p) ||
+        (
+          profIsDistrict(p) &&
+          oldRole != 'super_admin' &&
+          !('super_admin' in oldRoles) &&
+          newRole != 'super_admin' &&
+          !('super_admin' in newRoles) &&
+          !changed.hasAny(['tier', 'allowNetworkOverride', 'overrideNetworks'])
+        ) ||
+        (
+          profIsNetwork(p) &&
+          pNet != '' &&
+          oldNet == pNet &&
+          newNet == pNet &&
+          !changed.hasAny(['tier', 'allowNetworkOverride', 'overrideNetworks']) &&
+          strOf(nd.get('assignedStage', '')) in ['', 'network'] &&
+          oldRole in ['school_admin', 'scorer', 'network_admin', ''] &&
+          (oldRoles.size() == 0 || oldRoles.hasOnly(['school_admin', 'scorer', 'network_admin'])) &&
+          newRole in ['school_admin', 'scorer', 'network_admin', ''] &&
+          (newRoles.size() == 0 || newRoles.hasOnly(['school_admin', 'scorer', 'network_admin'])) &&
+          ((newRole != 'network_admin' && !('network_admin' in newRoles)) || oldRole == 'network_admin' || 'network_admin' in oldRoles)
+        );
     }
 
-    function canNetworkAdminDeleteUserDoc() {
-      let oldRoles = listOf(resource.data, 'roles').concat([strOf(resource.data.get('role', ''))]);
-      return isNetworkAdmin() &&
-        isSameNetwork(strOf(resource.data.get('network', ''))) &&
-        oldRoles.hasOnly(['school_admin', 'scorer', '']);
+    function canDeleteUserDoc() {
+      return isBootstrapSuperAdmin() ||
+        (hasAuthProfile() && canProfileDeleteUserDoc(authProfile(), resource.data));
+    }
+
+    function canProfileDeleteUserDoc(p, oldData) {
+      let pNet = strOf(p.get('network', '')).trim();
+      let oldRole = strOf(oldData.get('role', ''));
+      let oldRoles = listOf(oldData, 'roles');
+      let oldNet = strOf(oldData.get('network', '')).trim();
+      return profIsSuper(p) ||
+        (
+          profIsDistrict(p) &&
+          oldRole != 'super_admin' &&
+          !('super_admin' in oldRoles) &&
+          oldData.get('authUid', '') != request.auth.uid
+        ) ||
+        (
+          profIsNetwork(p) &&
+          pNet != '' &&
+          oldNet == pNet &&
+          oldRole in ['school_admin', 'scorer', ''] &&
+          (oldRoles.size() == 0 || oldRoles.hasOnly(['school_admin', 'scorer']))
+        );
     }
 
     // Owner self-service update: profile, auth binding & Google photo ONLY.

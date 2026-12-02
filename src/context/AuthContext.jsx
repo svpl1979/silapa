@@ -1195,7 +1195,7 @@ export const AuthProvider = ({ children }) => {
         : serverProfile.role === 'network_admin' &&
           String(serverProfile.network || '').trim() !== String(enriched.network || '').trim()
         ? `เครือข่ายของบัญชี (${serverProfile.network}) ไม่ตรงกับเครือข่ายที่เพิ่ม (${enriched.network})`
-        : `${err?.code || 'permission-denied'} • สิทธิ์: ${serverProfile.role || user?.role || '-'}`;
+        : `${err?.code || 'permission-denied'} • role=${serverProfile.role || '-'} status=${serverProfile.status || '-'} tier=${serverProfile.tier ?? '-'} net=${serverProfile.network || '-'}`;
       return {
         success: false,
         message: `ไม่สามารถบันทึกบัญชีลงฐานข้อมูล Firestore ได้ (${detail}) กรุณาออกจากระบบแล้วเข้าสู่ระบบใหม่ก่อนลองอีกครั้ง`,
