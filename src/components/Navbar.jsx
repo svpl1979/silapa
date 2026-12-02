@@ -127,10 +127,21 @@ const Navbar = ({ currentPath, setCurrentPath, toggleSidebar }) => {
                 <button
                   onClick={(e) => {
                     e.stopPropagation();
-                    setCurrentPath(settings?.competitionStage === 'network' ? '/network' : '/district');
+                    const tier = roleMeta?.tier ?? 0;
+                    if (settings?.competitionStage === 'network') {
+                      if (tier >= 2) setCurrentPath('/network');
+                      else if (canRegisterSchool) setCurrentPath('/school-dashboard');
+                      else if (isScorer) setCurrentPath('/my-tasks');
+                      else setCurrentPath('/competitions');
+                    } else {
+                      if (tier >= 3) setCurrentPath('/district');
+                      else if (canRegisterSchool) setCurrentPath('/school-dashboard');
+                      else if (isScorer) setCurrentPath('/my-tasks');
+                      else setCurrentPath('/competitions');
+                    }
                   }}
                   className="hidden 2xl:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-pink-500/90 hover:bg-pink-600 border border-pink-300/50 text-white text-[11px] font-bold font-prompt backdrop-blur-md shadow-xs transition-all cursor-pointer whitespace-nowrap ml-1"
-                  title="คลิกเพื่อเข้าสู่ศูนย์การแข่งขัน"
+                  title="คลิกเพื่อเข้าสู่หน้าการแข่งขัน"
                 >
                   <span className="relative flex h-2 w-2">
                     <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-pink-300 opacity-75"></span>

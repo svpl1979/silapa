@@ -454,11 +454,11 @@ const SchoolDashboard = ({ setCurrentPath }) => {
 
             <button
               type="button"
-              onClick={() => setCurrentPath('/network')}
+              onClick={() => setCurrentPath('/participants')}
               className="px-5 py-2.5 rounded-2xl bg-white hover:bg-blue-50 text-blue-700 border border-blue-200 font-bold font-prompt text-xs sm:text-sm shadow-xs flex items-center justify-center gap-2 cursor-pointer transition-all"
             >
-              <Building2 className="w-4 h-4 shrink-0" />
-              <span>เข้าศูนย์เครือข่าย {schoolProfile.networkName || ''}</span>
+              <Users className="w-4 h-4 shrink-0" />
+              <span>ตรวจสอบรายชื่อ &amp; บัตรฯ</span>
             </button>
 
             {isScorerToo && (

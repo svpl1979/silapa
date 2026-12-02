@@ -2074,9 +2074,7 @@ const NetworkCompetition = ({ setCurrentPath, currentPath = '' }) => {
   const canManageCurrentNetwork = canEditNetworkData(selectedNetwork);
   const isDistrictReadOnly = isDistrictAdmin && !isSuperAdmin && !canManageCurrentNetwork;
   const isDistrictEmergencyMode = isDistrictAdmin && !isSuperAdmin && canManageCurrentNetwork;
-  const [activeTab, setActiveTab] = useState(() =>
-    (roleMeta?.tier ?? 0) >= 2 ? 'dashboard' : 'registration'
-  );
+  const [activeTab, setActiveTab] = useState('dashboard');
 
   useEffect(() => {
     const queryStr = currentPath.includes('?') ? currentPath.split('?')[1] : window.location.search;
@@ -2113,57 +2111,90 @@ const NetworkCompetition = ({ setCurrentPath, currentPath = '' }) => {
     [committees, selectedNetwork]
   );
 
-  const TABS = isNetworkAdminOrHigher
-    ? [
-        { id: 'dashboard',    label: 'ภาพรวมงาน', icon: BarChart2 },
-        { id: 'schedule',     label: 'กรอบเวลารับสมัคร & แก้ไข', icon: Calendar },
-        { id: 'users',        label: 'ผู้ใช้ & เจ้าหน้าที่คะแนน', icon: UserCog },
-        { id: 'registration', label: 'ลงทะเบียน & อนุมัติ', icon: UserPlus },
-        { id: 'results',      label: 'บันทึกผลคะแนนเครือข่าย', icon: Trophy },
-        { id: 'transfer',     label: 'โอนตัวแทนเข้าเขตฯ (แยกรายการ)', icon: Send },
-        ...(isPrivilegedAdmin ? [{ id: 'overview', label: 'ภาพรวมทุกกลุ่ม (18 กลุ่ม)', icon: BarChart2 }] : []),
-      ]
-    : [
-        { id: 'schedule',     label: 'กรอบเวลารับสมัคร & แก้ไข', icon: Calendar },
-        { id: 'registration', label: 'สมัครแข่งขัน', icon: UserPlus },
-        { id: 'results',      label: 'ผลการแข่งขันเครือข่าย', icon: Trophy },
-      ];
+  const TABS = [
+    { id: 'dashboard',    label: 'ภาพรวมงาน', icon: BarChart2 },
+    { id: 'schedule',     label: 'กรอบเวลารับสมัคร & แก้ไข', icon: Calendar },
+    { id: 'users',        label: 'ผู้ใช้ & เจ้าหน้าที่คะแนน', icon: UserCog },
+    { id: 'registration', label: 'ลงทะเบียน & อนุมัติ', icon: UserPlus },
+    { id: 'results',      label: 'บันทึกผลคะแนนเครือข่าย', icon: Trophy },
+    { id: 'transfer',     label: 'โอนตัวแทนเข้าเขตฯ (แยกรายการ)', icon: Send },
+    ...(isPrivilegedAdmin ? [{ id: 'overview', label: 'ภาพรวมทุกกลุ่ม (18 กลุ่ม)', icon: BarChart2 }] : []),
+  ];
 
-  if (!isAdmin) {
+  if (!user || !isAdmin) {
     return (
       <div className="flex flex-col items-center justify-center py-24 gap-4">
         <div className="w-16 h-16 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-center">
           <Lock className="w-8 h-8 text-slate-300" />
         </div>
-        <div className="text-center">
-          <h2 className="text-slate-600 font-bold font-prompt text-lg">กรุณาเข้าสู่ระบบก่อนใช้งาน</h2>
-          <p className="text-slate-400 text-xs mt-1">หน้านี้ต้องมีสิทธิ์อย่างน้อยระดับแอดมินโรงเรียน</p>
+        <div className="text-center space-y-1 max-w-md px-4">
+          <h2 className="text-slate-700 font-bold font-prompt text-lg">กรุณาเข้าสู่ระบบก่อนใช้งาน</h2>
+          <p className="text-slate-500 text-xs font-sarabun">
+            หน้านี้สงวนสิทธิ์เฉพาะแอดมินกลุ่มเครือข่าย แอดมินเขตพื้นที่ และแอดมินสูงสุด
+          </p>
         </div>
-        <button onClick={() => setCurrentPath('/login')}
-          className="px-5 py-2 rounded-full bg-blue-600 text-white text-xs font-bold cursor-pointer">
+        <button
+          type="button"
+          onClick={() => setCurrentPath('/login')}
+          className="px-5 py-2.5 rounded-full bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold font-prompt cursor-pointer"
+        >
           เข้าสู่ระบบ
         </button>
       </div>
     );
   }
 
-  if (!can('register_students') && !isNetworkAdminOrHigher && canScoreTasks) {
+  if (!isNetworkAdminOrHigher) {
+    const isSchoolUser = can('register_students');
     return (
       <div className="flex flex-col items-center justify-center py-24 gap-4">
-        <div className="w-16 h-16 rounded-2xl bg-purple-50 border border-purple-200 flex items-center justify-center">
-          <Lock className="w-8 h-8 text-purple-600" />
+        <div className="w-16 h-16 rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-center">
+          <Lock className="w-8 h-8 text-amber-600" />
         </div>
-        <div className="text-center space-y-1 max-w-md px-4">
-          <h2 className="text-slate-800 font-bold font-prompt text-lg">หน้านี้สำหรับแอดมินโรงเรียนและแอดมินเครือข่าย</h2>
-          <p className="text-slate-500 text-xs font-sarabun">บัญชีเจ้าหน้าที่กรอกคะแนนสามารถเข้ากรอกคะแนนได้ที่เมนู &quot;งานของฉัน&quot;</p>
+        <div className="text-center space-y-1.5 max-w-md px-4">
+          <h2 className="text-slate-800 font-bold font-prompt text-lg">
+            สงวนสิทธิ์เฉพาะแอดมินกลุ่มเครือข่ายและผู้ดูแลระดับเขตขึ้นไป
+          </h2>
+          <p className="text-slate-500 text-xs sm:text-sm font-sarabun leading-relaxed">
+            บัญชีแอดมินโรงเรียนและเจ้าหน้าที่บันทึกคะแนนไม่สามารถเข้าถึงศูนย์จัดการกลุ่มเครือข่ายได้
+          </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setCurrentPath('/my-tasks')}
-          className="px-5 py-2.5 rounded-full bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold cursor-pointer"
-        >
-          ไปหน้างานของฉัน
-        </button>
+        <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+          {isSchoolUser ? (
+            <>
+              <button
+                type="button"
+                onClick={() => setCurrentPath('/school-dashboard')}
+                className="px-5 py-2.5 rounded-full bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold font-prompt cursor-pointer shadow-xs"
+              >
+                ไปแดชบอร์ดโรงเรียน
+              </button>
+              <button
+                type="button"
+                onClick={() => setCurrentPath('/register')}
+                className="px-5 py-2.5 rounded-full bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-bold font-prompt cursor-pointer"
+              >
+                ลงทะเบียนแข่งขัน
+              </button>
+            </>
+          ) : canScoreTasks ? (
+            <button
+              type="button"
+              onClick={() => setCurrentPath('/my-tasks')}
+              className="px-5 py-2.5 rounded-full bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold font-prompt cursor-pointer"
+            >
+              ไปหน้างานของฉัน
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setCurrentPath('/')}
+              className="px-5 py-2.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold font-prompt cursor-pointer"
+            >
+              กลับหน้าแรก
+            </button>
+          )}
+        </div>
       </div>
     );
   }

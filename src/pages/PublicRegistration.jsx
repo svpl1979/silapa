@@ -945,7 +945,7 @@ const PublicRegistration = ({ setCurrentPath, currentPath = '' }) => {
 
             <button
               type="button"
-              onClick={() => setCurrentPath(lastSubmittedEntry.stage === 'district' ? '/participants' : '/network')}
+              onClick={() => setCurrentPath(lastSubmittedEntry.stage === 'district' || (roleMeta?.tier ?? 0) < 2 ? '/participants' : '/network')}
               className="px-5 py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm font-prompt flex items-center gap-2 cursor-pointer"
             >
               <span>ดูรายชื่อทั้งหมด</span>
@@ -1313,7 +1313,7 @@ const PublicRegistration = ({ setCurrentPath, currentPath = '' }) => {
                               </div>
                               <button
                                 type="button"
-                                onClick={() => setCurrentPath(activeTargetStage === 'district' ? '/participants' : '/network')}
+                                onClick={() => setCurrentPath(activeTargetStage === 'district' || (roleMeta?.tier ?? 0) < 2 ? '/participants' : '/network')}
                                 className="px-3.5 py-1.5 rounded-xl bg-white hover:bg-rose-100 text-rose-700 border border-rose-300 font-bold font-prompt text-xs cursor-pointer shrink-0 self-start sm:self-auto"
                               >
                                 ไปแก้ไขรายชื่อเดิม →

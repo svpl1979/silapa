@@ -454,7 +454,7 @@ const Landing = ({ setCurrentPath, onShowStageGateway }) => {
               >
                 หน้ารายการแข่งขันทั้งหมด
               </button>
-              {isAdmin && (
+              {(roleMeta?.tier ?? 0) >= 3 && (
                 <button
                   type="button"
                   onClick={() => setCurrentPath('/district?tab=competitions')}

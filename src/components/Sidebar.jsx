@@ -154,7 +154,6 @@ const Sidebar = ({ currentPath, setCurrentPath, isOpen, onClose }) => {
     if (effectiveRoles.includes(ROLES.SCHOOL_ADMIN)) {
       [
         { label: 'แดชบอร์ดโรงเรียน', path: '/school-dashboard', icon: Home, phase: 'overview' },
-        { label: 'ศูนย์แข่งขันกลุ่มเครือข่าย', path: '/network', icon: Building2, phase: 'overview' },
         { label: 'ตารางและสถานที่แข่ง', path: '/schedule', icon: Calendar, phase: 'prepare' },
         { label: 'สมัครแข่งขัน', path: '/register', icon: UserPlus, phase: 'register' },
         { label: 'รายชื่อผู้เข้าแข่งขัน', path: '/participants', icon: Users, phase: 'register' },

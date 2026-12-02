@@ -9,7 +9,7 @@ import {
 
 const CompetitionStatusBar = ({ setCurrentPath }) => {
   const { settings, setCompetitionStage, setDistrictCompetitionOpen } = useCompetition();
-  const { user, isDistrictAdmin, isSuperAdmin } = useAuth();
+  const { user, roleMeta, isDistrictAdmin, isSuperAdmin, canRegisterSchool, isScorer } = useAuth();
   const { addToast } = useToast();
   const [isUpdating, setIsUpdating] = useState(false);
 
@@ -25,6 +25,21 @@ const CompetitionStatusBar = ({ setCurrentPath }) => {
   const isNetwork = stage === 'network';
   const isDistrict = stage === 'district';
   const isInProgress = status === 'in_progress';
+
+  const handleEnterCompetitionCenter = () => {
+    const tier = roleMeta?.tier ?? 0;
+    if (isNetwork) {
+      if (tier >= 2) setCurrentPath('/network');
+      else if (canRegisterSchool) setCurrentPath('/school-dashboard');
+      else if (isScorer) setCurrentPath('/my-tasks');
+      else setCurrentPath('/competitions');
+    } else {
+      if (tier >= 3) setCurrentPath('/district');
+      else if (canRegisterSchool) setCurrentPath('/school-dashboard');
+      else if (isScorer) setCurrentPath('/my-tasks');
+      else setCurrentPath('/competitions');
+    }
+  };
 
   const handleQuickSwitch = async (newStage) => {
     if (isUpdating) return;
@@ -76,9 +91,9 @@ const CompetitionStatusBar = ({ setCurrentPath }) => {
         {/* Click to go to center */}
         <button
           type="button"
-          onClick={() => setCurrentPath(isNetwork ? '/network' : '/district')}
+          onClick={handleEnterCompetitionCenter}
           className="text-pink-600 hover:text-pink-800 text-xs font-semibold font-prompt underline underline-offset-2 flex items-center gap-0.5 cursor-pointer transition-colors whitespace-nowrap ml-0.5"
-          title="คลิกเพื่อเข้าสู่ศูนย์การแข่งขัน"
+          title="คลิกเพื่อเข้าสู่หน้าการแข่งขัน"
         >
           <span>เข้าสู่ระบบแข่งขัน</span>
           <ChevronRight className="w-3.5 h-3.5" />

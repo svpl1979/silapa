@@ -76,13 +76,26 @@ const StageGateway = ({ setCurrentPath, onEnterStage }) => {
     networkSchedules,
     networkRegistrations,
   } = useCompetition();
-  const { user, roleMeta } = useAuth();
+  const { user, roleMeta, canRegisterSchool, isScorer } = useAuth();
   const { addToast, confirmDialog } = useToast();
 
   const isDistrictOpen = Boolean(systemLocks?.districtCompetitionOpen);
   const isNetworkActive = !isDistrictOpen;
   const isDistrictActive = isDistrictOpen;
   const isPrivilegedAdmin = (roleMeta?.tier ?? 0) >= 3;
+  const isNetworkAdminOrHigher = (roleMeta?.tier ?? 0) >= 2;
+
+  const handleNetworkCardClick = (netName) => {
+    if (isNetworkAdminOrHigher) {
+      setCurrentPath(`/network?network=${encodeURIComponent(netName)}`);
+    } else if (canRegisterSchool) {
+      setCurrentPath(user?.network === netName ? '/school-dashboard' : '/participants');
+    } else if (isScorer) {
+      setCurrentPath('/my-tasks');
+    } else {
+      setCurrentPath('/participants');
+    }
+  };
 
   const networkDate = settings?.networkDate || '๑ – ๑๐ พฤศจิกายน ๒๕๖๙';
   const districtDate = settings?.districtDate || '๑๔ – ๑๗ พฤศจิกายน ๒๕๖๙';
@@ -940,7 +953,7 @@ const StageGateway = ({ setCurrentPath, onEnterStage }) => {
                 return (
                   <div
                     key={netName}
-                    onClick={() => isActive && setCurrentPath(`/network?network=${encodeURIComponent(netName)}`)}
+                    onClick={() => isActive && handleNetworkCardClick(netName)}
                     role={isActive ? 'button' : undefined}
                     tabIndex={isActive ? 0 : undefined}
                     aria-disabled={!isActive}
@@ -948,7 +961,7 @@ const StageGateway = ({ setCurrentPath, onEnterStage }) => {
                       if (!isActive) return;
                       if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault();
-                        setCurrentPath(`/network?network=${encodeURIComponent(netName)}`);
+                        handleNetworkCardClick(netName);
                       }
                     }}
                     className={

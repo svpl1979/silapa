@@ -14,6 +14,7 @@ import {
 import {
   canUserEditNetworkData,
   canAccess,
+  getDefaultLanding,
   isGmailAddress,
   ROLES,
   SCORER_QUOTA,
@@ -542,5 +543,25 @@ describe('Firebase Auth Helpers & Published Results Projection (Batch 2)', () =>
         competitions: comps,
       }).ok
     ).toBe(true);
+  });
+
+  it('strictly restricts school_admin from network, district, and admin-only features', () => {
+    expect(getDefaultLanding(ROLES.SCHOOL_ADMIN)).toBe('/school-dashboard');
+    expect(canAccess(ROLES.SCHOOL_ADMIN, 'register_students')).toBe(true);
+    expect(canAccess(ROLES.SCHOOL_ADMIN, 'view_own_school')).toBe(true);
+
+    const restrictedFeatures = [
+      'approve_school_entries',
+      'record_network_results',
+      'transfer_to_district',
+      'manage_network_users',
+      'certificate_designer',
+      'district_dashboard',
+      'user_management',
+      'system_settings',
+    ];
+    for (const feat of restrictedFeatures) {
+      expect(canAccess(ROLES.SCHOOL_ADMIN, feat)).toBe(false);
+    }
   });
 });
