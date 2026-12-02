@@ -5,6 +5,7 @@ vi.mock('../firebase/config', () => ({
   isMockFirebase: false,
 }));
 
+import { getTopScoreTieInfo, sortAndRankResults } from '../context/CompetitionContext';
 import { computeAwardLevel, buildPublishedResultDocId } from '../firebase/firestore';
 import {
   toCanonicalAuthEmail,
@@ -563,5 +564,37 @@ describe('Firebase Auth Helpers & Published Results Projection (Batch 2)', () =>
     for (const feat of restrictedFeatures) {
       expect(canAccess(ROLES.SCHOOL_ADMIN, feat)).toBe(false);
     }
+  });
+
+  it('detects rank #1 score ties and prevents assigning sole representative or #2 split', () => {
+    const tiedTop = [
+      { id: 'r1', schoolName: 'โรงเรียน ก', score: 85, attendanceStatus: 'competed', isSelectedForDistrict: true },
+      { id: 'r2', schoolName: 'โรงเรียน ข', score: 85, attendanceStatus: 'competed', isSelectedForDistrict: false },
+      { id: 'r3', schoolName: 'โรงเรียน ค', score: 78, attendanceStatus: 'competed', isSelectedForDistrict: false },
+    ];
+    const tieInfo = getTopScoreTieInfo(tiedTop);
+    expect(tieInfo.hasTopScoreTie).toBe(true);
+    expect(tieInfo.topScore).toBe(85);
+    expect(tieInfo.tiedIds).toEqual(['r1', 'r2']);
+
+    const rankedTied = sortAndRankResults(tiedTop, true);
+    expect(rankedTied.find((r) => r.id === 'r1')?.rank).toBe(1);
+    expect(rankedTied.find((r) => r.id === 'r2')?.rank).toBe(1);
+    expect(rankedTied.find((r) => r.id === 'r1')?.isTopScoreTied).toBe(true);
+    expect(rankedTied.find((r) => r.id === 'r2')?.isTopScoreTied).toBe(true);
+    expect(rankedTied.find((r) => r.id === 'r1')?.isSelectedForDistrict).toBe(false);
+    expect(rankedTied.find((r) => r.id === 'r2')?.isSelectedForDistrict).toBe(false);
+    expect(rankedTied.find((r) => r.id === 'r3')?.rank).toBe(3);
+
+    // Distinct top score resolves tie even if #2/#3 are tied
+    const distinctTop = [
+      { id: 'r1', schoolName: 'โรงเรียน ก', score: 90, attendanceStatus: 'competed', isSelectedForDistrict: true },
+      { id: 'r2', schoolName: 'โรงเรียน ข', score: 85, attendanceStatus: 'competed', isSelectedForDistrict: false },
+      { id: 'r3', schoolName: 'โรงเรียน ค', score: 85, attendanceStatus: 'competed', isSelectedForDistrict: false },
+    ];
+    expect(getTopScoreTieInfo(distinctTop).hasTopScoreTie).toBe(false);
+    const rankedDistinct = sortAndRankResults(distinctTop, true);
+    expect(rankedDistinct.find((r) => r.id === 'r1')?.rank).toBe(1);
+    expect(rankedDistinct.find((r) => r.id === 'r1')?.isSelectedForDistrict).toBe(true);
   });
 });

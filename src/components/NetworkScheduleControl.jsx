@@ -721,7 +721,11 @@ const NetworkScheduleControl = ({ networkName, canEdit = false, user }) => {
             },
           ].map((item) => {
             const Icon = item.icon;
-            const isOpen = Boolean(systemLocks?.[item.key]);
+            const netCfg = networkName ? (networkSchedules?.[networkName] || {}) : {};
+            const isOpen =
+              typeof netCfg[item.key] === 'boolean'
+                ? netCfg[item.key]
+                : Boolean(systemLocks?.[item.key]);
             return (
               <div
                 key={item.key}
@@ -761,14 +765,16 @@ const NetworkScheduleControl = ({ networkName, canEdit = false, user }) => {
 
                 <button
                   type="button"
-                  disabled={!canEdit}
+                  disabled={!canEdit || !networkName}
                   onClick={async () => {
-                    if (!canEdit) return;
+                    if (!canEdit || !networkName) return;
                     try {
                       const nextVal = !isOpen;
-                      await toggleSystemLock(item.key, nextVal);
+                      await updateNetworkSchedule(networkName, { [item.key]: nextVal });
                       addToast(
-                        nextVal ? `เปิดใช้งาน "${item.title}" แล้ว` : `ปิด "${item.title}" ไว้ชั่วคราวแล้ว`,
+                        nextVal
+                          ? `เปิด "${item.title}" เฉพาะเครือข่าย ${networkName} แล้ว`
+                          : `ปิด "${item.title}" เฉพาะเครือข่าย ${networkName} ไว้ชั่วคราวแล้ว`,
                         nextVal ? 'success' : 'info'
                       );
                     } catch {
@@ -777,7 +783,7 @@ const NetworkScheduleControl = ({ networkName, canEdit = false, user }) => {
                   }}
                   className={`relative inline-flex h-7 w-13 shrink-0 rounded-full border-2 border-transparent transition-colors duration-200 ${
                     isOpen ? item.activeColor : 'bg-slate-300'
-                  } ${canEdit ? 'cursor-pointer' : 'cursor-not-allowed opacity-70'}`}
+                  } ${canEdit && networkName ? 'cursor-pointer' : 'cursor-not-allowed opacity-70'}`}
                   title={isOpen ? `คลิกเพื่อปิด ${item.title}` : `คลิกเพื่อเปิด ${item.title}`}
                 >
                   <span

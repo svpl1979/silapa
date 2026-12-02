@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { useAuth, ROLES } from '../context/AuthContext';
-import { useCompetition } from '../context/CompetitionContext';
+import { useCompetition, getTopScoreTieInfo } from '../context/CompetitionContext';
+import { computeAwardLevel } from '../firebase/firestore';
 import { useToast } from '../context/ToastContext';
 import { COMPETITION_GROUPS } from '../data/mockData';
 import TeamMembersEditor from '../components/TeamMembersEditor';
@@ -25,7 +26,7 @@ import {
   AlertCircle, ClipboardList, XCircle, Edit3, BarChart2,
   Layers, Lock, School, RotateCcw, Printer, CreditCard, Camera, X, Save,
   Calendar, Clock, UserCheck, UserCog, Medal, Check, Megaphone, Undo2,
-  ShieldCheck, ChevronRight, FileCheck2
+  ShieldCheck, ChevronRight, FileCheck2, AlertTriangle
 } from 'lucide-react';
 
 // ────────────────────────────────────────────────────────────
@@ -239,6 +240,11 @@ const TabRegistration = ({ selectedNetwork, effectiveRole, user, onOpenSchedule 
   const groupedFiltered = useMemo(
     () => groupItemsByCategory(filtered, getRegGroup),
     [filtered, compGroupById]
+  );
+
+  const printableFiltered = useMemo(
+    () => (isNetwork ? filtered : filtered.filter((r) => isSchool && r.schoolName === userSchool?.name)),
+    [filtered, isNetwork, isSchool, userSchool?.name]
   );
 
   const activeChosenSchool = isSchool
@@ -514,14 +520,14 @@ const TabRegistration = ({ selectedNetwork, effectiveRole, user, onOpenSchedule 
           </span>
         )}
 
-        {filtered.length > 0 && (
+        {printableFiltered.length > 0 && (
           <button
             type="button"
-            onClick={() => setIdCardEntries(filtered)}
+            onClick={() => setIdCardEntries(printableFiltered)}
             className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer shadow-xs shrink-0"
           >
             <CreditCard className="w-3.5 h-3.5" />
-            <span>พิมพ์บัตรประจำตัว ({filtered.length})</span>
+            <span>พิมพ์บัตรประจำตัว ({printableFiltered.length})</span>
           </button>
         )}
       </div>
@@ -783,15 +789,17 @@ const TabRegistration = ({ selectedNetwork, effectiveRole, user, onOpenSchedule 
                   </td>
                   <td className="px-4 py-3 align-middle whitespace-nowrap">
                     <div className="flex items-center gap-1.5 flex-nowrap">
-                      <button
-                        type="button"
-                        onClick={() => setIdCardEntries([r])}
-                        title="พิมพ์บัตรประจำตัวนักเรียนและครู"
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer"
-                      >
-                        <Printer className="w-3 h-3 shrink-0" />
-                        <span>พิมพ์บัตร</span>
-                      </button>
+                      {(isNetwork || isOwnSchool) && (
+                        <button
+                          type="button"
+                          onClick={() => setIdCardEntries([r])}
+                          title="พิมพ์บัตรประจำตัวนักเรียนและครู"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer"
+                        >
+                          <Printer className="w-3 h-3 shrink-0" />
+                          <span>พิมพ์บัตร</span>
+                        </button>
+                      )}
 
                       {(isNetwork || isOwnSchool) && (
                         isEditLocked ? (
@@ -935,7 +943,7 @@ const TabResults = ({ selectedNetwork, effectiveRole, onOpenTransfer }) => {
     competitions,
     networkRegistrations, networkResults,
     saveNetworkResult, toggleSelectForDistrict,
-    transferSelectedToDistrict, recalcNetworkRanks,
+    transferSelectedToDistrict,
     systemLocks, isCompetitionPublished, isCompetitionOfficiallyConfirmed,
     publishCompetitionResult, unpublishCompetitionResult, updateScoringWorkflow,
   } = useCompetition();
@@ -947,117 +955,313 @@ const TabResults = ({ selectedNetwork, effectiveRole, onOpenTransfer }) => {
   const isTransferLocked = isDistrictClosed || !systemLocks?.allowTransferToDistrict;
 
   const isNetwork = [ROLES.NETWORK_ADMIN, ROLES.DISTRICT_ADMIN, ROLES.CENTRAL_ADMIN, ROLES.SUPER_ADMIN].includes(effectiveRole);
-  const [editingId, setEditingId] = useState(null);
-  const [scoreInput, setScoreInput] = useState('');
-  const [filterGroup, setFilterGroup] = useState('all');
-  const [filterComp, setFilterComp] = useState('all');
+  const [selectedGroup, setSelectedGroup] = useState('');
+  const [selectedCompId, setSelectedCompId] = useState('');
+  const [draftScores, setDraftScores] = useState({});
+  const [savingRegId, setSavingRegId] = useState(null);
+  const [isSavingAll, setIsSavingAll] = useState(false);
   const [isTransferring, setIsTransferring] = useState(false);
 
-  const compGroupById = useMemo(
-    () => new Map((competitions || []).map((c) => [c.id, c.group || 'อื่นๆ'])),
+  const compMetaById = useMemo(
+    () => new Map((competitions || []).map((c) => [c.id, c])),
     [competitions]
   );
-  const getRegGroup = (r) => r?.competitionGroup || compGroupById.get(r?.competitionId) || 'อื่นๆ';
+  const getRegGroup = (r) => r?.competitionGroup || compMetaById.get(r?.competitionId)?.group || 'อื่นๆ';
+  const getResult = (regId) => networkResults.find((r) => r.networkRegId === regId);
 
   // Approved registrations in this network
-  const approvedRegs = networkRegistrations.filter(
-    r => r.network === selectedNetwork && r.status === 'approved'
+  const approvedRegs = useMemo(
+    () => networkRegistrations.filter((r) => r.network === selectedNetwork && r.status === 'approved'),
+    [networkRegistrations, selectedNetwork]
   );
 
-  const resultGroupOptions = useMemo(
-    () =>
-      groupItemsByCategory(approvedRegs, getRegGroup).map(({ group, items }) => ({
-        name: group,
-        count: items.length,
-      })),
-    [approvedRegs, compGroupById]
+  // Organize approved teams cleanly into Category -> Competition
+  const categorySections = useMemo(() => {
+    const byGroup = new Map();
+    approvedRegs.forEach((reg) => {
+      const grp = getRegGroup(reg);
+      if (!byGroup.has(grp)) byGroup.set(grp, new Map());
+      const compMap = byGroup.get(grp);
+      if (!compMap.has(reg.competitionId)) {
+        const meta = compMetaById.get(reg.competitionId);
+        compMap.set(reg.competitionId, {
+          competitionId: reg.competitionId,
+          competitionName: reg.competitionName || meta?.name || reg.competitionId,
+          code: reg.competitionCode || meta?.code || '',
+          level: reg.studentLevel || meta?.level || '',
+          group: grp,
+          regs: [],
+        });
+      }
+      compMap.get(reg.competitionId).regs.push(reg);
+    });
+
+    const orderedNames = [
+      ...COMPETITION_GROUPS.filter((g) => byGroup.has(g)),
+      ...[...byGroup.keys()].filter((g) => !COMPETITION_GROUPS.includes(g)),
+    ];
+
+    return orderedNames.map((grp) => {
+      const compList = [...byGroup.get(grp).values()].map((comp) => {
+        const compResults = networkResults.filter(
+          (nr) => nr.network === selectedNetwork && nr.competitionId === comp.competitionId
+        );
+        const scored = comp.regs.filter((rg) => {
+          const r = getResult(rg.id);
+          return r && ((r.attendanceStatus === 'absent' || r.attendanceStatus === 'disqualified') || (r.score !== null && r.score !== undefined && r.score !== ''));
+        }).length;
+        const topTie = getTopScoreTieInfo(compResults);
+        const isPub = isCompetitionPublished('network', comp.competitionId, selectedNetwork);
+        const isConf = isCompetitionOfficiallyConfirmed('network', comp.competitionId, selectedNetwork);
+        return {
+          ...comp,
+          scored,
+          compResults,
+          hasTopScoreTie: topTie.hasTopScoreTie,
+          isPub,
+          isConf,
+        };
+      });
+      return {
+        group: grp,
+        teamCount: compList.reduce((sum, c) => sum + c.regs.length, 0),
+        competitions: compList,
+      };
+    });
+  }, [approvedRegs, compMetaById, networkResults, selectedNetwork, isCompetitionPublished, isCompetitionOfficiallyConfirmed]);
+
+  // Keep selectedGroup and selectedCompId valid when switching networks or categories
+  useEffect(() => {
+    if (categorySections.length === 0) {
+      setSelectedGroup('');
+      setSelectedCompId('');
+      return;
+    }
+    const matchedGrp = categorySections.find((s) => s.group === selectedGroup) || categorySections[0];
+    if (matchedGrp.group !== selectedGroup) {
+      setSelectedGroup(matchedGrp.group);
+    }
+    const validComp = matchedGrp.competitions.find((c) => c.competitionId === selectedCompId);
+    if (!validComp) {
+      setSelectedCompId(matchedGrp.competitions[0]?.competitionId || '');
+    }
+  }, [categorySections, selectedGroup, selectedCompId]);
+
+  const activeCategory = useMemo(
+    () => categorySections.find((s) => s.group === selectedGroup) || null,
+    [categorySections, selectedGroup]
   );
 
-  const groupFilteredRegs = filterGroup === 'all'
-    ? approvedRegs
-    : approvedRegs.filter((r) => getRegGroup(r) === filterGroup);
-
-  // Unique competitions in this network (cascaded by selected category)
-  const competitionOptions = [...new Map(groupFilteredRegs.map(r => [r.competitionId, r])).values()];
-
-  const filteredRegs = filterComp === 'all'
-    ? groupFilteredRegs
-    : groupFilteredRegs.filter(r => r.competitionId === filterComp);
-
-  const groupedFilteredRegs = useMemo(
-    () => groupItemsByCategory(filteredRegs, getRegGroup),
-    [filteredRegs, compGroupById]
+  const activeCompetition = useMemo(
+    () => activeCategory?.competitions.find((c) => c.competitionId === selectedCompId) || null,
+    [activeCategory, selectedCompId]
   );
 
-  const getResult = (regId) => networkResults.find(r => r.networkRegId === regId);
+  // Sync draftScores whenever active competition or stored scores change
+  useEffect(() => {
+    if (!activeCompetition) {
+      setDraftScores({});
+      return;
+    }
+    const nextDraft = {};
+    activeCompetition.regs.forEach((reg) => {
+      const res = getResult(reg.id);
+      if (res && (res.attendanceStatus || 'competed') === 'competed' && res.score !== undefined && res.score !== null) {
+        nextDraft[reg.id] = String(res.score);
+      } else {
+        nextDraft[reg.id] = '';
+      }
+    });
+    setDraftScores(nextDraft);
+  }, [activeCompetition?.competitionId, selectedNetwork, networkResults]);
 
-  const handleSaveScore = async (reg) => {
+  const activeCompResults = useMemo(() => {
+    if (!activeCompetition) return [];
+    return networkResults.filter(
+      (r) => r.network === selectedNetwork && r.competitionId === activeCompetition.competitionId
+    );
+  }, [activeCompetition, networkResults, selectedNetwork]);
+
+  const activeTopTie = useMemo(() => {
+    const info = getTopScoreTieInfo(activeCompResults);
+    return { ...info, tiedIdSet: new Set(info.tiedIds || []) };
+  }, [activeCompResults]);
+
+  const activePublished = Boolean(activeCompetition?.isPub);
+  const activeConfirmed = Boolean(activeCompetition?.isConf);
+  const canEditActiveComp = Boolean(
+    activeCompetition && isNetwork && !isScoringLocked && !activePublished && !activeConfirmed
+  );
+
+  const activeSortedRegs = useMemo(() => {
+    if (!activeCompetition) return [];
+    return [...activeCompetition.regs].sort((a, b) => {
+      const ra = getResult(a.id);
+      const rb = getResult(b.id);
+      const attA = ra?.attendanceStatus || 'competed';
+      const attB = rb?.attendanceStatus || 'competed';
+      if (attA !== 'competed' && attB === 'competed') return 1;
+      if (attA === 'competed' && attB !== 'competed') return -1;
+      if (ra?.rank && rb?.rank) return ra.rank - rb.rank;
+      if (ra?.rank && !rb?.rank) return -1;
+      if (!ra?.rank && rb?.rank) return 1;
+      return String(a.schoolName || '').localeCompare(String(b.schoolName || ''), 'th');
+    });
+  }, [activeCompetition, networkResults]);
+
+  const persistSingleRegScore = async (reg, scoreNum, { silent = false } = {}) => {
     if (!isNetwork) {
       addToast('สิทธิ์การบันทึกคะแนนเป็นของแอดมินศูนย์เครือข่าย', 'error');
-      return;
+      return false;
     }
     if (isScoringLocked) {
       addToast('ระบบปิดการบันทึกคะแนนระดับกลุ่มเครือข่ายตามกรอบเวลาแล้ว', 'error');
-      return;
+      return false;
     }
-    // P1: Block score edits when competition is already published or officially confirmed
     if (
       isCompetitionOfficiallyConfirmed('network', reg.competitionId, selectedNetwork) ||
       isCompetitionPublished('network', reg.competitionId, selectedNetwork)
     ) {
       addToast('รายการนี้ประกาศผล/ยืนยันผลแล้ว กรุณากด "ยกเลิกประกาศผล" ก่อนแก้ไขคะแนน', 'error');
+      return false;
+    }
+    if (isNaN(scoreNum) || scoreNum < 0 || scoreNum > 100) {
+      addToast('คะแนนต้องอยู่ระหว่าง 0-100', 'error');
+      return false;
+    }
+    const prevRes = getResult(reg.id);
+    if (
+      prevRes &&
+      (prevRes.attendanceStatus || 'competed') === 'competed' &&
+      Number(prevRes.score) === scoreNum
+    ) {
+      return true;
+    }
+    await saveNetworkResult({
+      networkRegId: reg.id,
+      competitionId: reg.competitionId,
+      competitionName: reg.competitionName,
+      network: reg.network,
+      schoolId: reg.schoolId || '',
+      schoolName: reg.schoolName,
+      studentName: reg.studentName,
+      teacherName: reg.teacherName,
+      score: scoreNum,
+      attendanceStatus: 'competed',
+      isSelectedForDistrict: prevRes?.isSelectedForDistrict || false,
+      isTransferredToDistrict: prevRes?.isTransferredToDistrict || false,
+    });
+    const actorName = user?.displayName || 'แอดมินเครือข่าย';
+    await updateScoringWorkflow(
+      'network',
+      reg.competitionId,
+      selectedNetwork,
+      { lastSavedAt: new Date().toISOString(), lastSavedBy: actorName },
+      {
+        by: actorName,
+        action: 'บันทึก/แก้คะแนน',
+        detail: `${reg.schoolName}: ${prevRes?.score ?? 'ว่าง'} → ${scoreNum}`,
+      }
+    );
+    if (!silent) {
+      addToast(`บันทึกอัตโนมัติ: ${reg.schoolName} (${scoreNum} คะแนน)`, 'success');
+    }
+    return true;
+  };
+
+  const handleScoreBlurSave = async (reg) => {
+    if (!canEditActiveComp) return;
+    const raw = draftScores[reg.id];
+    if (raw === undefined || raw === '') return;
+    const existingRes = getResult(reg.id);
+    if (existingRes && (existingRes.attendanceStatus === 'absent' || existingRes.attendanceStatus === 'disqualified')) {
       return;
     }
-    const score = parseFloat(scoreInput);
-    if (isNaN(score) || score < 0 || score > 100) {
-      addToast('คะแนนต้องอยู่ระหว่าง 0-100', 'error'); return;
+    const num = parseFloat(raw);
+    if (isNaN(num) || num < 0 || num > 100) {
+      addToast('คะแนนต้องอยู่ระหว่าง 0–100', 'warning');
+      return;
     }
+    setSavingRegId(reg.id);
     try {
-      const prevRes = getResult(reg.id);
-      await saveNetworkResult({
-        networkRegId: reg.id,
-        competitionId: reg.competitionId,
-        competitionName: reg.competitionName,
-        network: reg.network,
-        schoolName: reg.schoolName,
-        studentName: reg.studentName,
-        teacherName: reg.teacherName,
-        score,
-        isSelectedForDistrict: prevRes?.isSelectedForDistrict || false,
-        isTransferredToDistrict: prevRes?.isTransferredToDistrict || false,
-      });
-      const actorName = user?.displayName || 'แอดมินเครือข่าย';
-      await updateScoringWorkflow(
-        'network',
-        reg.competitionId,
-        selectedNetwork,
-        { lastSavedAt: new Date().toISOString(), lastSavedBy: actorName },
-        {
-          by: actorName,
-          action: 'บันทึก/แก้คะแนน',
-          detail: `${reg.schoolName}: ${prevRes?.score ?? 'ว่าง'} → ${score}`,
-        }
-      );
-      addToast(`บันทึกคะแนน ${reg.studentName} แล้ว (ยังไม่ประกาศผลต่อสาธารณะ กรุณาตรวจสอบและกดประกาศผลรายการนี้)`, 'success');
-      setEditingId(null);
-      setScoreInput('');
+      await persistSingleRegScore(reg, num);
     } catch {
       addToast('เกิดข้อผิดพลาดในการบันทึกคะแนน', 'error');
+    } finally {
+      setSavingRegId(null);
+    }
+  };
+
+  const handleSaveAllActiveComp = async () => {
+    if (!activeCompetition || !canEditActiveComp) return;
+    const validRegs = activeCompetition.regs.filter((reg) => {
+      const res = getResult(reg.id);
+      if (res && (res.attendanceStatus === 'absent' || res.attendanceStatus === 'disqualified')) return false;
+      const num = parseFloat(draftScores[reg.id]);
+      return !isNaN(num) && num >= 0 && num <= 100;
+    });
+    if (validRegs.length === 0) {
+      addToast('กรุณากรอกคะแนนที่ถูกต้อง (0–100) อย่างน้อย 1 ทีม', 'warning');
+      return;
+    }
+    setIsSavingAll(true);
+    try {
+      for (const reg of validRegs) {
+        const num = parseFloat(draftScores[reg.id]);
+        await persistSingleRegScore(reg, num, { silent: true });
+      }
+      addToast(`บันทึกคะแนน ${validRegs.length} ทีมเรียบร้อยแล้ว`, 'success');
+    } catch {
+      addToast('เกิดข้อผิดพลาดในการบันทึกคะแนนทั้งหมด', 'error');
+    } finally {
+      setIsSavingAll(false);
     }
   };
 
   const handleSelectAllRank1 = async () => {
     if (!isNetwork) return;
     const rank1Unselected = networkResults.filter(
-      r => r.network === selectedNetwork && r.rank === 1 && !r.isSelectedForDistrict && !r.isTransferredToDistrict
+      (r) =>
+        r.network === selectedNetwork &&
+        (r.attendanceStatus || 'competed') === 'competed' &&
+        r.rank === 1 &&
+        !r.isSelectedForDistrict &&
+        !r.isTransferredToDistrict
     );
-    if (rank1Unselected.length === 0) {
-      addToast('ไม่มีผู้ได้อันดับ 1 ที่ยังไม่ได้เลือกในกลุ่มนี้', 'info');
+    const eligible = [];
+    let skippedTies = 0;
+    const checkedComp = new Set();
+    rank1Unselected.forEach((r) => {
+      const compGroup = networkResults.filter(
+        (x) => x.network === selectedNetwork && x.competitionId === r.competitionId
+      );
+      if (getTopScoreTieInfo(compGroup).hasTopScoreTie) {
+        if (!checkedComp.has(r.competitionId)) {
+          skippedTies += 1;
+          checkedComp.add(r.competitionId);
+        }
+      } else {
+        eligible.push(r);
+      }
+    });
+
+    if (eligible.length === 0) {
+      addToast(
+        skippedTies > 0
+          ? `ไม่สามารถเลือกตัวแทนได้ (${skippedTies} รายการมีคะแนนอันดับ 1 เท่ากัน กรุณาปรับคะแนนให้มีผู้ชนะเพียงทีมเดียวก่อน)`
+          : 'ไม่มีผู้ได้อันดับ 1 ที่ยังไม่ได้เลือกในกลุ่มนี้',
+        skippedTies > 0 ? 'warning' : 'info'
+      );
       return;
     }
     try {
-      await Promise.all(rank1Unselected.map(r => toggleSelectForDistrict(r.id, true)));
-      addToast(`เลือกผู้ชนะอันดับ 1 ทั้งหมด ${rank1Unselected.length} รายการเป็นตัวแทนกลุ่มแล้ว`, 'success');
+      await Promise.all(eligible.map((r) => toggleSelectForDistrict(r.id, true)));
+      addToast(
+        skippedTies > 0
+          ? `เลือกตัวแทน ${eligible.length} รายการแล้ว (ข้าม ${skippedTies} รายการที่มีคะแนนอันดับ 1 เท่ากัน)`
+          : `เลือกผู้ชนะอันดับ 1 ทั้งหมด ${eligible.length} รายการเป็นตัวแทนกลุ่มแล้ว`,
+        'success'
+      );
     } catch (err) {
       addToast(err?.message || 'เกิดข้อผิดพลาดในการเลือกตัวแทน', 'error');
     }
@@ -1078,10 +1282,11 @@ const TabResults = ({ selectedNetwork, effectiveRole, onOpenTransfer }) => {
       return;
     }
     const selected = networkResults.filter(
-      r => r.network === selectedNetwork && r.rank === 1 && r.isSelectedForDistrict && !r.isTransferredToDistrict
+      (r) => r.network === selectedNetwork && r.rank === 1 && r.isSelectedForDistrict && !r.isTransferredToDistrict
     );
     if (selected.length === 0) {
-      addToast('ยังไม่ได้เลือกตัวแทนชนะเลิศ (อันดับ 1) เพื่อโอนย้าย', 'error'); return;
+      addToast('ยังไม่ได้เลือกตัวแทนชนะเลิศ (อันดับ 1) เพื่อโอนย้าย', 'error');
+      return;
     }
     setIsTransferring(true);
     try {
@@ -1094,9 +1299,9 @@ const TabResults = ({ selectedNetwork, effectiveRole, onOpenTransfer }) => {
     }
   };
 
-  const scoredCount      = approvedRegs.filter(reg => Boolean(getResult(reg.id))).length;
-  const selectedCount    = networkResults.filter(r => r.network === selectedNetwork && r.rank === 1 && r.isSelectedForDistrict && !r.isTransferredToDistrict).length;
-  const transferredCount = networkResults.filter(r => r.network === selectedNetwork && r.isTransferredToDistrict).length;
+  const scoredCount = approvedRegs.filter((reg) => Boolean(getResult(reg.id))).length;
+  const selectedCount = networkResults.filter((r) => r.network === selectedNetwork && r.rank === 1 && r.isSelectedForDistrict && !r.isTransferredToDistrict).length;
+  const transferredCount = networkResults.filter((r) => r.network === selectedNetwork && r.isTransferredToDistrict).length;
 
   return (
     <div className="space-y-4">
@@ -1198,98 +1403,10 @@ const TabResults = ({ selectedNetwork, effectiveRole, onOpenTransfer }) => {
         </div>
       )}
 
-      {/* Filter + Action Buttons */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative">
-            <Layers className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
-            <select
-              value={filterGroup}
-              onChange={(e) => {
-                setFilterGroup(e.target.value);
-                setFilterComp('all');
-              }}
-              className="pl-8 pr-7 py-2 rounded-xl bg-white border border-slate-200 text-xs text-slate-700 appearance-none cursor-pointer font-sarabun focus:outline-none focus:border-blue-400"
-            >
-              <option value="all">ทุกหมวดหมู่ ({approvedRegs.length})</option>
-              {resultGroupOptions.map((g) => (
-                <option key={g.name} value={g.name}>{g.name} ({g.count})</option>
-              ))}
-            </select>
-            <ChevronDown className="w-3 h-3 absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-          </div>
-
-          <div className="relative">
-            <Filter className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
-            <select
-              value={filterComp} onChange={e => setFilterComp(e.target.value)}
-              className="pl-8 pr-7 py-2 rounded-xl bg-white border border-slate-200 text-xs text-slate-700 appearance-none cursor-pointer font-sarabun focus:outline-none focus:border-blue-400"
-            >
-              <option value="all">ทุกรายการแข่งขัน ({competitionOptions.length})</option>
-              {competitionOptions.map(c => (
-                <option key={c.competitionId} value={c.competitionId}>{c.competitionName}</option>
-              ))}
-            </select>
-            <ChevronDown className="w-3 h-3 absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-          </div>
-
-          {(filterGroup !== 'all' || filterComp !== 'all') && (
-            <button
-              type="button"
-              onClick={() => { setFilterGroup('all'); setFilterComp('all'); }}
-              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>ล้าง</span>
-            </button>
-          )}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {isNetwork && filterComp !== 'all' && (() => {
-            const compObj = competitionOptions.find((c) => c.competitionId === filterComp);
-            const compName = compObj?.competitionName || filterComp;
-            const isPub = isCompetitionPublished('network', filterComp, selectedNetwork);
-            const actorName = user?.displayName || 'แอดมินเครือข่าย';
-            return (
-              <button
-                type="button"
-                onClick={async () => {
-                  if (isPub) {
-                    const ok = await confirmDialog({
-                      title: 'ยกเลิกประกาศผลรายการนี้',
-                      message: `ต้องการยกเลิกประกาศผล "${compName}" ชั่วคราว เพื่อแก้ไขคะแนนและประกาศใหม่หรือไม่?`,
-                      confirmText: 'ยกเลิกประกาศผล',
-                      variant: 'warning',
-                    });
-                    if (!ok) return;
-                    await unpublishCompetitionResult('network', filterComp, selectedNetwork, actorName);
-                    addToast(`ยกเลิกประกาศผล "${compName}" แล้ว`, 'info');
-                  } else {
-                    const ok = await confirmDialog({
-                      title: 'ประกาศผลการแข่งขัน',
-                      message: `ยืนยันประกาศผล "${compName}" ต่อสาธารณะและโรงเรียนในเครือข่ายใช่หรือไม่?`,
-                      confirmText: 'ประกาศผลรายการนี้',
-                      variant: 'success',
-                    });
-                    if (!ok) return;
-                    await publishCompetitionResult('network', filterComp, selectedNetwork, actorName);
-                    addToast(`ประกาศผล "${compName}" เรียบร้อยแล้ว`, 'success');
-                  }
-                }}
-                className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border cursor-pointer transition-all ${
-                  isPub
-                    ? 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-300'
-                    : 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600 shadow-xs'
-                }`}
-              >
-                {isPub ? <Undo2 className="w-3.5 h-3.5" /> : <Megaphone className="w-3.5 h-3.5" />}
-                <span>{isPub ? 'ประกาศผลแล้ว • ยกเลิก' : 'ประกาศผลรายการนี้'}</span>
-              </button>
-            );
-          })()}
-
-          {isNetwork && onOpenTransfer && (
+      {/* Global Quick Transfer / Select-All Action Strip */}
+      {isNetwork && approvedRegs.length > 0 && (
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {onOpenTransfer && (
             <button
               type="button"
               onClick={onOpenTransfer}
@@ -1301,7 +1418,7 @@ const TabResults = ({ selectedNetwork, effectiveRole, onOpenTransfer }) => {
             </button>
           )}
 
-          {isNetwork && !isScoringLocked && (
+          {!isScoringLocked && (
             <button
               type="button"
               onClick={handleSelectAllRank1}
@@ -1312,9 +1429,9 @@ const TabResults = ({ selectedNetwork, effectiveRole, onOpenTransfer }) => {
             </button>
           )}
 
-          {isNetwork && selectedCount > 0 && (
+          {selectedCount > 0 && (
             isTransferLocked ? (
-              <div className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-50 text-amber-800 font-bold text-xs border border-amber-200 select-none">
+              <div className="flex items-center gap-2 px-4 py-2 rounded-xl bg-amber-50 text-amber-800 font-bold text-xs border border-amber-200 select-none">
                 <Lock className="w-4 h-4 text-amber-600" />
                 <span>
                   {isDistrictClosed
@@ -1326,7 +1443,7 @@ const TabResults = ({ selectedNetwork, effectiveRole, onOpenTransfer }) => {
               <button
                 onClick={handleTransfer}
                 disabled={isTransferring}
-                className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-500 hover:from-blue-700 hover:to-cyan-600 disabled:opacity-60 text-white font-bold text-xs shadow-md shadow-blue-500/20 cursor-pointer transition-all"
+                className="flex items-center gap-2 px-5 py-2 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-500 hover:from-blue-700 hover:to-cyan-600 disabled:opacity-60 text-white font-bold text-xs shadow-md shadow-blue-500/20 cursor-pointer transition-all"
               >
                 <Send className="w-4 h-4" />
                 <span>{isTransferring ? 'กำลังโอนข้อมูล...' : `โอนย้าย ${selectedCount} ตัวแทน → ระดับเขตฯ`}</span>
@@ -1335,172 +1452,359 @@ const TabResults = ({ selectedNetwork, effectiveRole, onOpenTransfer }) => {
             )
           )}
         </div>
-      </div>
+      )}
 
-      <p className="text-[11px] text-slate-500 font-sarabun">
-        * เกณฑ์เหรียญรางวัลตามระดับคะแนน: เหรียญทอง (80-100) · เหรียญเงิน (70-79) · เหรียญทองแดง (60-69)
-      </p>
-
-      {/* Results Table */}
-      <div className="glass-panel rounded-2xl border border-slate-200 overflow-hidden">
-        {filteredRegs.length === 0 ? (
-          <div className="py-12 text-center text-slate-400 text-xs">
-            ยังไม่มีผู้เข้าแข่งขัน (อนุมัติ) ในกลุ่มนี้
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs">
-              <thead>
-                <tr className="bg-slate-50 border-b border-slate-100">
-                  <th className="text-left px-4 py-3 text-slate-400 font-semibold uppercase tracking-wider">รายการ / นักเรียน</th>
-                  <th className="text-left px-4 py-3 text-slate-400 font-semibold uppercase tracking-wider hidden sm:table-cell">โรงเรียน</th>
-                  <th className="text-center px-4 py-3 text-slate-400 font-semibold uppercase tracking-wider">คะแนน</th>
-                  <th className="text-center px-4 py-3 text-slate-400 font-semibold uppercase tracking-wider">อันดับ / รางวัล</th>
-                  <th className="text-center px-4 py-3 text-slate-400 font-semibold uppercase tracking-wider">ตัวแทนเขตฯ</th>
-                  {isNetwork && <th className="text-left px-4 py-3 text-slate-400 font-semibold uppercase tracking-wider">จัดการ</th>}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 font-sarabun">
-                {groupedFilteredRegs.map(({ group, items }) => (
-                  <React.Fragment key={group}>
-                    <tr className="bg-blue-50/80 border-y border-blue-100">
-                      <td colSpan={isNetwork ? 6 : 5} className="px-4 py-2">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="inline-flex items-center gap-1.5 text-xs font-extrabold font-prompt text-blue-800">
-                            <Layers className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                            <span>{group}</span>
-                          </span>
-                          <span className="px-2.5 py-0.5 rounded-full bg-white text-blue-700 border border-blue-200 text-[11px] font-bold font-prompt">
-                            {items.length} รายการ
-                          </span>
-                        </div>
-                      </td>
-                    </tr>
-                    {items.map(reg => {
-                  const rawRes = getResult(reg.id);
-                  const compPublished = isCompetitionPublished('network', reg.competitionId, selectedNetwork);
-                  const res = (isNetwork || compPublished) ? rawRes : null;
-                  const isEditing = editingId === reg.id;
+      {categorySections.length === 0 ? (
+        <div className="glass-panel rounded-2xl border border-slate-200 py-14 text-center text-slate-400 text-xs font-sarabun">
+          ยังไม่มีผู้เข้าแข่งขันที่ได้รับอนุมัติในกลุ่มเครือข่ายนี้ (กรุณาอนุมัติรายชื่อในแท็บ &quot;ลงทะเบียน &amp; อนุมัติ&quot; ก่อน)
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {/* Step 1: Select Category & Step 2: Select Competition */}
+          <div className="glass-panel p-4 rounded-2xl border border-slate-200 space-y-3 bg-white/95">
+            <div className="space-y-2">
+              <p className="text-xs font-extrabold font-prompt text-slate-800 flex items-center gap-1.5">
+                <span className="w-5 h-5 rounded-full bg-blue-600 text-white text-[11px] flex items-center justify-center shrink-0">1</span>
+                <span>เลือกหมวดหมู่การแข่งขัน</span>
+              </p>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {categorySections.map((sec) => {
+                  const active = sec.group === selectedGroup;
                   return (
-                    <tr key={reg.id} className={`hover:bg-slate-50/60 transition-colors ${res?.isSelectedForDistrict ? 'bg-blue-50/30' : ''}`}>
-                      <td className="px-4 py-3">
-                        <p className="font-bold text-slate-800 font-prompt">{reg.competitionName}</p>
-                        <p className="text-slate-500 mt-0.5">{reg.studentName}</p>
-                      </td>
-                      <td className="px-4 py-3 hidden sm:table-cell">
-                        <p className="inline-flex items-center gap-1.5 text-slate-700">
-                          <School className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                          <span>{reg.schoolName}</span>
-                        </p>
-                      </td>
-                      <td className="px-4 py-3 text-center">
-                        {isEditing ? (
-                          <input
-                            type="number" min="0" max="100" step="0.5"
-                            value={scoreInput} onChange={e => setScoreInput(e.target.value)}
-                            placeholder="0–100"
-                            className="w-20 px-2 py-1 rounded-lg border border-blue-300 text-center focus:outline-none text-slate-800 bg-white"
-                            autoFocus
-                          />
-                        ) : (
-                          <span className={`text-lg font-extrabold font-prompt ${res ? 'text-slate-800' : 'text-slate-300'}`}>
-                            {res ? res.score : '—'}
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-center">
-                        {res ? (
-                          <div className="flex flex-col items-center gap-1">
-                            <span className="font-extrabold text-slate-700 font-prompt">
-                              {res.rank ? `#${res.rank}` : '-'}
-                            </span>
-                            <AwardBadge level={res.awardLevel} />
-                          </div>
-                        ) : (
-                          <span className="text-slate-300 text-lg">—</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-center">
-                        {res?.isTransferredToDistrict ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                            <CheckCircle2 className="w-3 h-3" />โอนย้ายแล้ว
-                          </span>
-                        ) : res && isNetwork && res.rank === 1 ? (
-                          <button
-                            onClick={async () => {
-                              try {
-                                await toggleSelectForDistrict(res.id, !res.isSelectedForDistrict);
-                              } catch (err) {
-                                addToast(err?.message || 'คัดเลือกได้เฉพาะอันดับ 1 เท่านั้น', 'error');
-                              }
-                            }}
-                            className={`px-3 py-1 rounded-xl text-[11px] font-bold border cursor-pointer transition-all
-                              ${res.isSelectedForDistrict
-                                ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
-                                : 'bg-white text-slate-600 border-slate-200 hover:border-blue-400 hover:text-blue-700'
-                              }`}
-                          >
-                            {res.isSelectedForDistrict ? '⭐ ชนะเลิศ (ตัวแทน)' : '+ เลือกอันดับ 1'}
-                          </button>
-                        ) : res && isNetwork ? (
-                          <span className="text-slate-400 text-[11px]" title="คัดเลือกได้เฉพาะโรงเรียนที่ชนะเลิศอันดับ 1 ของกิจกรรม">
-                            เฉพาะชนะเลิศอันดับ 1
-                          </span>
-                        ) : res ? (
-                          res.isSelectedForDistrict && res.rank === 1
-                            ? <span className="text-[11px] font-bold text-blue-600">⭐ ตัวแทนเครือข่าย</span>
-                            : <span className="text-slate-300 text-[11px]">—</span>
-                        ) : (
-                          <span className="text-slate-300 text-[11px]">รอบันทึกคะแนน</span>
-                        )}
-                      </td>
-                      {isNetwork && (
-                        <td className="px-4 py-3">
-                          {isEditing ? (
-                            <div className="flex gap-1.5">
-                              <button onClick={() => handleSaveScore(reg)}
-                                className="px-3 py-1 rounded-lg bg-blue-600 text-white text-[11px] font-bold hover:bg-blue-700 cursor-pointer">
-                                บันทึก
-                              </button>
-                              <button onClick={() => { setEditingId(null); setScoreInput(''); }}
-                                className="px-3 py-1 rounded-lg bg-slate-100 text-slate-500 text-[11px] cursor-pointer">
-                                ยกเลิก
-                              </button>
-                            </div>
-                          ) : isScoringLocked ? (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-400 text-[11px] font-medium border border-slate-200">
-                              <Lock className="w-3 h-3 text-slate-400" />
-                              <span>ล็อกคะแนน</span>
-                            </span>
-                          ) : compPublished || isCompetitionOfficiallyConfirmed('network', reg.competitionId, selectedNetwork) ? (
-                            <span
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 text-[11px] font-bold border border-emerald-200"
-                              title="ประกาศผล/ยืนยันผลแล้ว ต้องกดยกเลิกประกาศผลก่อนจึงจะแก้ไขคะแนนได้"
-                            >
-                              <Lock className="w-3 h-3 text-emerald-600" />
-                              <span>ประกาศผลแล้ว</span>
-                            </span>
-                          ) : (
-                            <button
-                              onClick={() => { setEditingId(reg.id); setScoreInput(res?.score ?? ''); }}
-                              className="flex items-center gap-1 px-3 py-1 rounded-lg bg-slate-50 border border-slate-200 text-slate-600 text-[11px] font-bold hover:bg-blue-50 hover:border-blue-300 cursor-pointer transition-colors"
-                            >
-                              <Edit3 className="w-3 h-3" />
-                              {res ? 'แก้ไขคะแนน' : 'บันทึกคะแนน'}
-                            </button>
-                          )}
-                        </td>
-                      )}
-                    </tr>
+                    <button
+                      key={sec.group}
+                      type="button"
+                      onClick={() => {
+                        setSelectedGroup(sec.group);
+                        setSelectedCompId(sec.competitions[0]?.competitionId || '');
+                      }}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold font-prompt border transition-all cursor-pointer ${
+                        active
+                          ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-blue-50 hover:border-blue-300'
+                      }`}
+                    >
+                      {sec.group} ({sec.competitions.length} รายการ • {sec.teamCount} ทีม)
+                    </button>
                   );
                 })}
-                  </React.Fragment>
-                ))}
-              </tbody>
-            </table>
+              </div>
+            </div>
+
+            {activeCategory && (
+              <div className="space-y-2 pt-3 border-t border-slate-100">
+                <p className="text-xs font-extrabold font-prompt text-slate-800 flex items-center gap-1.5">
+                  <span className="w-5 h-5 rounded-full bg-emerald-600 text-white text-[11px] flex items-center justify-center shrink-0">2</span>
+                  <span>เลือกรายการแข่งขันในหมวด {activeCategory.group}</span>
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                  {activeCategory.competitions.map((comp) => {
+                    const active = comp.competitionId === selectedCompId;
+                    return (
+                      <button
+                        key={comp.competitionId}
+                        type="button"
+                        onClick={() => setSelectedCompId(comp.competitionId)}
+                        className={`p-3 rounded-2xl border text-left transition-all cursor-pointer space-y-1.5 ${
+                          active
+                            ? 'bg-emerald-50/90 border-emerald-400 ring-2 ring-emerald-100 shadow-xs'
+                            : 'bg-white border-slate-200 hover:border-emerald-300 hover:bg-slate-50/70'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <span className="px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 font-mono text-[10.5px] font-bold">
+                            {comp.code || comp.competitionId}
+                          </span>
+                          <div className="flex items-center gap-1">
+                            {comp.hasTopScoreTie && (
+                              <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 border border-rose-300 text-[10px] font-bold">
+                                อันดับ 1 ซ้ำ
+                              </span>
+                            )}
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                                comp.isPub
+                                  ? 'bg-emerald-100 text-emerald-700 border-emerald-300'
+                                  : 'bg-slate-100 text-slate-600 border-slate-200'
+                              }`}
+                            >
+                              {comp.isPub ? 'ประกาศแล้ว' : `${comp.scored}/${comp.regs.length} ทีม`}
+                            </span>
+                          </div>
+                        </div>
+                        <p className="text-xs font-bold font-prompt text-slate-800 line-clamp-2 leading-snug">
+                          {comp.competitionName}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
-        )}
-      </div>
+
+          {/* Step 3: Direct Inline Score Entry for Selected Competition */}
+          {activeCompetition && (
+            <div className="glass-panel rounded-2xl border border-slate-200 overflow-hidden bg-white">
+              <div className="p-4 border-b border-slate-100 bg-slate-50/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="px-2 py-0.5 rounded-lg bg-blue-600 text-white font-mono text-[11px] font-bold">
+                      {activeCompetition.code || activeCompetition.competitionId}
+                    </span>
+                    <span className="text-xs font-semibold text-slate-500 font-prompt">
+                      {activeCompetition.group}
+                    </span>
+                    <span className="px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-bold font-prompt">
+                      {activeCompetition.regs.length} ทีม
+                    </span>
+                  </div>
+                  <h3 className="text-sm sm:text-base font-extrabold font-prompt text-slate-900 mt-1">
+                    {activeCompetition.competitionName}
+                  </h3>
+                  <p className="text-[11px] text-slate-500 font-sarabun">
+                    พิมพ์คะแนน (0–100) แล้วคลิกออกจากช่องเพื่อบันทึกอัตโนมัติ หรือกดปุ่มบันทึกคะแนนทั้งหมด • เกณฑ์: ทอง (80+) · เงิน (70–79) · ทองแดง (60–69)
+                  </p>
+                </div>
+
+                {isNetwork && (
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {canEditActiveComp && (
+                      <button
+                        type="button"
+                        disabled={isSavingAll}
+                        onClick={handleSaveAllActiveComp}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold font-prompt shadow-xs cursor-pointer disabled:opacity-60"
+                      >
+                        <Save className="w-3.5 h-3.5" />
+                        <span>{isSavingAll ? 'กำลังบันทึก...' : 'บันทึกคะแนนทั้งหมด'}</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const compName = activeCompetition.competitionName;
+                        const actorName = user?.displayName || 'แอดมินเครือข่าย';
+                        if (activePublished) {
+                          const ok = await confirmDialog({
+                            title: 'ยกเลิกประกาศผลรายการนี้',
+                            message: `ต้องการยกเลิกประกาศผล "${compName}" ชั่วคราว เพื่อแก้ไขคะแนนและประกาศใหม่หรือไม่?`,
+                            confirmText: 'ยกเลิกประกาศผล',
+                            variant: 'warning',
+                          });
+                          if (!ok) return;
+                          await unpublishCompetitionResult('network', activeCompetition.competitionId, selectedNetwork, actorName);
+                          addToast(`ยกเลิกประกาศผล "${compName}" แล้ว สามารถแก้ไขคะแนนได้`, 'info');
+                        } else {
+                          if (activeTopTie.hasTopScoreTie) {
+                            addToast(
+                              `ไม่สามารถประกาศผลได้ เนื่องจากมีคะแนนสูงสุดอันดับ 1 เท่ากัน (${activeTopTie.topScore} คะแนน) กรุณาปรับคะแนนให้มีผู้ชนะเพียงทีมเดียวก่อน`,
+                              'error'
+                            );
+                            return;
+                          }
+                          const ok = await confirmDialog({
+                            title: 'ประกาศผลการแข่งขัน',
+                            message: `ยืนยันประกาศผล "${compName}" ต่อสาธารณะและโรงเรียนในเครือข่ายใช่หรือไม่?`,
+                            confirmText: 'ประกาศผลรายการนี้',
+                            variant: 'success',
+                          });
+                          if (!ok) return;
+                          try {
+                            await publishCompetitionResult('network', activeCompetition.competitionId, selectedNetwork, actorName);
+                            addToast(`ประกาศผล "${compName}" เรียบร้อยแล้ว`, 'success');
+                          } catch (err) {
+                            addToast(err?.message || 'ไม่สามารถประกาศผลได้', 'error');
+                          }
+                        }
+                      }}
+                      className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border cursor-pointer transition-all ${
+                        activePublished
+                          ? 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-300'
+                          : 'bg-blue-600 hover:bg-blue-700 text-white border-blue-600 shadow-xs'
+                      }`}
+                    >
+                      {activePublished ? <Undo2 className="w-3.5 h-3.5" /> : <Megaphone className="w-3.5 h-3.5" />}
+                      <span>{activePublished ? 'ประกาศผลแล้ว • ยกเลิกเพื่อแก้ไข' : 'ประกาศผลรายการนี้'}</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Lock & Top-Score Tie Banners */}
+              {(activePublished || activeConfirmed) && (
+                <div className="mx-4 mt-3 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-sarabun flex items-center gap-2">
+                  <Lock className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>
+                    รายการนี้ <strong>{activeConfirmed ? 'ยืนยันผลเป็นทางการแล้ว' : 'ประกาศผลการแข่งขันแล้ว'}</strong> — ล็อกการแก้ไขคะแนนชั่วคราว (กดปุ่ม &quot;ยกเลิกเพื่อแก้ไข&quot; ด้านบนก่อนหากต้องการเปลี่ยนคะแนน)
+                  </span>
+                </div>
+              )}
+
+              {activeTopTie.hasTopScoreTie && (
+                <div className="mx-4 mt-3 p-3 rounded-xl bg-rose-50 border border-rose-300 text-rose-900 text-xs font-sarabun flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                  <span>
+                    <strong>คะแนนอันดับ 1 เท่ากัน ({activeTopTie.topScore} คะแนน จำนวน {activeTopTie.tiedTeams.length} ทีม):</strong>{' '}
+                    คะแนนอันดับ 1 ต้องไม่เท่ากัน กรุณาปรับคะแนนให้มีผู้ชนะอันดับ 1 เพียงทีมเดียวก่อนจึงจะเลือกเป็นตัวแทนเขตฯ และประกาศผลได้
+                  </span>
+                </div>
+              )}
+
+              <div className="overflow-x-auto mt-3">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="bg-slate-50 border-y border-slate-100">
+                      <th className="text-center px-3 py-3 text-slate-500 font-bold w-24">อันดับ</th>
+                      <th className="text-left px-4 py-3 text-slate-500 font-bold">โรงเรียน</th>
+                      <th className="text-left px-4 py-3 text-slate-500 font-bold">ผู้เข้าแข่งขัน (นักเรียน / ครู)</th>
+                      <th className="text-center px-4 py-3 text-slate-500 font-bold w-36">คะแนน (0–100)</th>
+                      <th className="text-center px-4 py-3 text-slate-500 font-bold">เหรียญรางวัล</th>
+                      <th className="text-center px-4 py-3 text-slate-500 font-bold">ตัวแทนเขตฯ</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 font-sarabun">
+                    {activeSortedRegs.map((reg, idx) => {
+                      const rawRes = getResult(reg.id);
+                      const res = (isNetwork || activePublished) ? rawRes : null;
+                      const attStatus = res?.attendanceStatus || 'competed';
+                      const isAbsent = attStatus === 'absent';
+                      const isDQ = attStatus === 'disqualified';
+                      const draftVal = draftScores[reg.id] ?? '';
+                      const numVal = parseFloat(draftVal);
+                      const liveMedal = isAbsent
+                        ? 'ไม่มาแข่ง'
+                        : isDQ
+                        ? 'ถูกตัดสิทธิ์'
+                        : !isNaN(numVal) && numVal >= 0 && numVal <= 100
+                        ? computeAwardLevel(numVal, 'competed')
+                        : res?.awardLevel || '';
+                      const isTiedTop = Boolean(res?.id && activeTopTie.tiedIdSet.has(res.id));
+
+                      return (
+                        <tr
+                          key={reg.id}
+                          className={`transition-colors ${
+                            isTiedTop
+                              ? 'bg-rose-50/40 hover:bg-rose-50/60'
+                              : res?.isSelectedForDistrict
+                              ? 'bg-blue-50/35 hover:bg-blue-50/50'
+                              : 'hover:bg-slate-50/60'
+                          }`}
+                        >
+                          <td className="px-3 py-3 text-center font-mono font-bold text-slate-700">
+                            {isAbsent || isDQ ? (
+                              <span className="text-slate-400">-</span>
+                            ) : isTiedTop ? (
+                              <span className="inline-flex px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 border border-rose-300 text-[10.5px] font-bold font-prompt whitespace-nowrap">
+                                #1 ร่วม
+                              </span>
+                            ) : res?.rank ? (
+                              `#${res.rank}`
+                            ) : (
+                              <span className="text-slate-300">{idx + 1}</span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3">
+                            <p className="inline-flex items-center gap-1.5 font-bold text-slate-800 font-prompt">
+                              <School className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                              <span>{reg.schoolName}</span>
+                            </p>
+                          </td>
+                          <td className="px-4 py-3">
+                            <p className="text-slate-800 font-medium">{reg.studentName}</p>
+                            {reg.teacherName && (
+                              <p className="text-[11px] text-slate-400">ครู: {reg.teacherName}</p>
+                            )}
+                          </td>
+                          <td className="px-4 py-3 text-center">
+                            {isNetwork ? (
+                              <input
+                                type="number"
+                                min="0"
+                                max="100"
+                                step="0.01"
+                                disabled={!canEditActiveComp || isAbsent || isDQ || savingRegId === reg.id}
+                                value={isAbsent ? '' : draftVal}
+                                onChange={(e) =>
+                                  setDraftScores((prev) => ({ ...prev, [reg.id]: e.target.value }))
+                                }
+                                onBlur={() => handleScoreBlurSave(reg)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    e.currentTarget.blur();
+                                  }
+                                }}
+                                placeholder={isAbsent ? 'ไม่มาแข่ง' : isDQ ? 'ตัดสิทธิ์' : '0 - 100'}
+                                className={`w-24 px-2.5 py-1.5 rounded-xl border text-center font-mono font-bold text-sm focus:outline-none disabled:bg-slate-100 disabled:text-slate-400 ${
+                                  isTiedTop
+                                    ? 'border-rose-400 bg-rose-50/70 text-rose-900 focus:border-rose-500'
+                                    : 'border-slate-300 bg-slate-50 text-slate-900 focus:bg-white focus:border-blue-500'
+                                }`}
+                              />
+                            ) : (
+                              <span className={`text-base font-extrabold font-prompt ${res ? 'text-slate-800' : 'text-slate-300'}`}>
+                                {res ? res.score : '—'}
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3 text-center">
+                            {liveMedal ? (
+                              <AwardBadge level={liveMedal} />
+                            ) : (
+                              <span className="text-slate-300">—</span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3 text-center">
+                            {res?.isTransferredToDistrict ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                <CheckCircle2 className="w-3 h-3" />โอนย้ายแล้ว
+                              </span>
+                            ) : res && isNetwork && isTiedTop ? (
+                              <span className="text-rose-600 text-[11px] font-bold">
+                                ปรับคะแนนแยกอันดับ 1 ก่อน
+                              </span>
+                            ) : res && isNetwork && res.rank === 1 ? (
+                              <button
+                                onClick={async () => {
+                                  try {
+                                    await toggleSelectForDistrict(res.id, !res.isSelectedForDistrict);
+                                  } catch (err) {
+                                    addToast(err?.message || 'คัดเลือกได้เฉพาะอันดับ 1 เท่านั้น', 'error');
+                                  }
+                                }}
+                                className={`px-3 py-1 rounded-xl text-[11px] font-bold border cursor-pointer transition-all
+                                  ${res.isSelectedForDistrict
+                                    ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
+                                    : 'bg-white text-slate-600 border-slate-200 hover:border-blue-400 hover:text-blue-700'
+                                  }`}
+                              >
+                                {res.isSelectedForDistrict ? '⭐ ชนะเลิศ (ตัวแทน)' : '+ เลือกอันดับ 1'}
+                              </button>
+                            ) : res && isNetwork ? (
+                              <span className="text-slate-400 text-[11px]" title="คัดเลือกได้เฉพาะโรงเรียนที่ชนะเลิศอันดับ 1 ของกิจกรรม">
+                                เฉพาะชนะเลิศอันดับ 1
+                              </span>
+                            ) : res ? (
+                              res.isSelectedForDistrict && res.rank === 1
+                                ? <span className="text-[11px] font-bold text-blue-600">⭐ ตัวแทนเครือข่าย</span>
+                                : <span className="text-slate-300 text-[11px]">—</span>
+                            ) : (
+                              <span className="text-slate-300 text-[11px]">รอบันทึกคะแนน</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 };

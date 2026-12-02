@@ -97,6 +97,17 @@ const Participants = ({ setCurrentPath }) => {
     return false;
   };
 
+  const isOwnSchoolRow = (row) =>
+    Boolean(
+      (user?.schoolId && row?.schoolId && String(row.schoolId).trim() === String(user.schoolId).trim()) ||
+      (user?.schoolName && row?.schoolName && String(row.schoolName).trim() === String(user.schoolName).trim())
+    );
+
+  const canPrintRowCard = (row) =>
+    canManageAll ||
+    (effectiveRole === ROLES.NETWORK_ADMIN && Boolean(user?.network) && row.network === user.network) ||
+    (effectiveRole === ROLES.SCHOOL_ADMIN && isOwnSchoolRow(row));
+
   const canDeleteRow = (row) => {
     if (canManageAll) return true;
     if (effectiveRole === ROLES.NETWORK_ADMIN) {
@@ -217,6 +228,11 @@ const Participants = ({ setCurrentPath }) => {
     });
     return ordered;
   }, [filteredParticipants, compGroupById]);
+
+  const printableParticipants = useMemo(
+    () => filteredParticipants.filter(canPrintRowCard),
+    [filteredParticipants, canManageAll, effectiveRole, user?.network, user?.schoolId, user?.schoolName]
+  );
 
   const handleExportCSV = () => {
     if (filteredParticipants.length === 0) {
@@ -372,14 +388,14 @@ const Participants = ({ setCurrentPath }) => {
 
         <div className="flex flex-wrap items-center gap-3">
           {/* P13: Hide ID Card Print & CSV Export from unauthenticated guests */}
-          {isAdmin && filteredParticipants.length > 0 && (
+          {isAdmin && printableParticipants.length > 0 && (
             <button
               type="button"
-              onClick={() => setIdCardEntries(filteredParticipants)}
+              onClick={() => setIdCardEntries(printableParticipants)}
               className="px-4 py-2.5 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white text-sm sm:text-base font-bold flex items-center gap-2 shadow-sm transition-all cursor-pointer"
             >
               <CreditCard className="w-4 h-4" />
-              <span>พิมพ์บัตรประจำตัว ({filteredParticipants.length})</span>
+              <span>พิมพ์บัตรประจำตัว ({printableParticipants.length})</span>
             </button>
           )}
 
@@ -730,7 +746,7 @@ const Participants = ({ setCurrentPath }) => {
                     </td>
                     <td className="px-3 py-2.5 align-middle text-center whitespace-nowrap">
                       <div className="flex items-center justify-center gap-1 flex-nowrap">
-                        {isAdmin && (p._isNetworkRow || canManageAll || p.status === 'approved') && (
+                        {isAdmin && canPrintRowCard(p) && (p._isNetworkRow || canManageAll || p.status === 'approved') && (
                           <button
                             type="button"
                             onClick={() => setIdCardEntries([p])}

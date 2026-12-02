@@ -44,13 +44,31 @@ const DownloadCertificate = ({ setCurrentPath }) => {
     updateNetworkSchedule,
     isCompetitionPublished,
   } = useCompetition();
-  const { user, roleMeta, canScoreTasks } = useAuth();
+  const { user, roleMeta, canScoreTasks, canRegisterSchool } = useAuth();
   const { addToast } = useToast();
 
   const isNetworkScoped =
     ((roleMeta?.tier ?? 0) === 2 || (Boolean(canScoreTasks) && (roleMeta?.tier ?? 0) < 3)) &&
     Boolean(user?.network);
+  const isSchoolScoped =
+    (roleMeta?.tier ?? 0) === 1 &&
+    Boolean(canRegisterSchool) &&
+    !canScoreTasks &&
+    Boolean(user?.schoolName || user?.schoolId);
   const isAdminOverride = (roleMeta?.tier ?? 0) >= 2 || Boolean(canScoreTasks);
+
+  const matchesOwnSchool = (cert) => {
+    if (!cert) return false;
+    if (user?.schoolId && cert.schoolId && String(cert.schoolId).trim() === String(user.schoolId).trim()) {
+      return true;
+    }
+    const mySchoolName = String(user?.schoolName || '').trim();
+    const certSchoolName = String(cert.schoolName || '').trim();
+    if (!mySchoolName || !certSchoolName) return false;
+    const sameName = certSchoolName === mySchoolName;
+    if (!sameName) return false;
+    return !user?.network || !cert.network || String(cert.network).trim() === String(user.network).trim();
+  };
 
   const queryParams = new URLSearchParams(window.location.search);
   const initialSearch = queryParams.get('search') || '';
@@ -99,6 +117,10 @@ const DownloadCertificate = ({ setCurrentPath }) => {
         return selectedNetwork === 'ALL' || c.network === selectedNetwork;
       })
       .filter((c) => {
+        if (isSchoolScoped) return matchesOwnSchool(c);
+        return true;
+      })
+      .filter((c) => {
         if (stageView === 'network' && !isAdminOverride) {
           if (
             !getEffectiveServiceFlag(
@@ -122,9 +144,15 @@ const DownloadCertificate = ({ setCurrentPath }) => {
     issuedCertificates,
     stageView,
     isNetworkScoped,
+    isSchoolScoped,
     user?.network,
+    user?.schoolId,
+    user?.schoolName,
     selectedNetwork,
     isCompetitionPublished,
+    isAdminOverride,
+    systemLocks,
+    networkSchedules,
   ]);
 
   const roleCounts = useMemo(() => {
@@ -327,6 +355,15 @@ const DownloadCertificate = ({ setCurrentPath }) => {
           )}
         </div>
       </div>
+
+      {isSchoolScoped && (
+        <div className="p-3.5 rounded-2xl bg-blue-50 border border-blue-200 text-blue-900 text-xs sm:text-sm font-sarabun flex items-center gap-2">
+          <Award className="w-4 h-4 text-blue-600 shrink-0" />
+          <span>
+            แสดงเฉพาะเกียรติบัตรของโรงเรียน <strong>{user?.schoolName || user?.schoolId}</strong>
+          </span>
+        </div>
+      )}
 
       {/* Stage & Network Filter Bar */}
       <div className="glass-panel p-4 rounded-3xl border border-slate-200/80 bg-white/95 space-y-3">

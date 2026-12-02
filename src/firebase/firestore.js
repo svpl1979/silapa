@@ -438,7 +438,10 @@ export const deleteResult = async (id) => {
   if (!isMockFirebase && db) {
     try {
       await deleteDoc(doc(db, 'results', id));
-    } catch (e) { console.error(e); }
+    } catch (e) {
+      console.error(e);
+      throw e;
+    }
   }
   return true;
 };
@@ -918,7 +921,10 @@ export const deleteNetworkResult = async (id) => {
   if (!isMockFirebase && db) {
     try {
       await deleteDoc(doc(db, 'networkResults', String(id)));
-    } catch (e) { console.error(e); }
+    } catch (e) {
+      console.error(e);
+      throw e;
+    }
   }
   return true;
 };

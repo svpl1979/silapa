@@ -147,6 +147,18 @@ const Results = ({ setCurrentPath, currentPath }) => {
   const userTier = roleMeta?.tier ?? 0;
   const isNetworkScoped = (userTier === 2 || (Boolean(canScoreTasks) && userTier < 3)) && Boolean(user?.network) && !canManageAll;
   const isPrivilegedViewer = userTier >= 2 || Boolean(canScoreTasks);
+  const isSchoolOnlyUser = userTier === 1 && !canScoreTasks && Boolean(user?.schoolName || user?.schoolId);
+
+  const isOwnSchoolResult = (r) => {
+    if (!r) return false;
+    if (user?.schoolId && r.schoolId && String(user.schoolId).trim() === String(r.schoolId).trim()) {
+      return true;
+    }
+    const myName = String(user?.schoolName || '').trim();
+    const rowName = String(r.schoolName || '').trim();
+    if (!myName || !rowName || myName !== rowName) return false;
+    return !user?.network || !r.network || String(user.network).trim() === String(r.network).trim();
+  };
 
   const initialStageParam = (() => {
     const qs = currentPath?.includes('?')
@@ -506,8 +518,8 @@ const Results = ({ setCurrentPath, currentPath }) => {
       try {
         await publishCompetitionResult(stageView, card.competitionId, card.network, actorName);
         addToast(`ประกาศผล "${card.competitionName}" เรียบร้อยแล้ว สามารถสร้างเกียรติบัตรรายการนี้ได้ทันที`, 'success');
-      } catch {
-        addToast('เกิดข้อผิดพลาดในการประกาศผล', 'error');
+      } catch (err) {
+        addToast(err?.message || 'เกิดข้อผิดพลาดในการประกาศผล', 'error');
       } finally {
         setPublishingKey(null);
       }
@@ -628,6 +640,8 @@ const Results = ({ setCurrentPath, currentPath }) => {
           network: rec.network || card.network || '',
           scopeKey,
           templateKey: tmplKey,
+          schoolId: rec.schoolId || '',
+          sourceId: rec.sourceId || '',
           schoolName: rec.schoolName || '',
           competitionId: rec.competitionId || '',
           competitionName: rec.competitionName || '',
@@ -725,6 +739,8 @@ const Results = ({ setCurrentPath, currentPath }) => {
           network: rec.network || card.network || '',
           scopeKey,
           templateKey: oldCert?.templateKey || tmplKey,
+          schoolId: rec.schoolId || '',
+          sourceId: rec.sourceId || '',
           schoolName: rec.schoolName || '',
           competitionId: rec.competitionId || '',
           competitionName: rec.competitionName || '',
@@ -1616,12 +1632,21 @@ const Results = ({ setCurrentPath, currentPath }) => {
                           (c) =>
                             (c.stage || 'district') === stageView &&
                             c.competitionId === r.competitionId &&
-                            c.role === 'student' &&
-                            (c.sourceId === r.id ||
-                              (c.schoolName === r.schoolName &&
-                                c.recipientName &&
-                                String(r.studentName || '').includes(c.recipientName)))
+                            (c.role === 'student' || c.role === 'teacher') &&
+                            (
+                              (c.sourceId && (c.sourceId === r.id || (r.sourceResultId && c.sourceId === r.sourceResultId))) ||
+                              (c.recipientKey &&
+                                (c.recipientKey.includes(`__${r.id}__`) ||
+                                  (r.sourceResultId && c.recipientKey.includes(`__${r.sourceResultId}__`)))) ||
+                              (
+                                c.schoolName &&
+                                r.schoolName &&
+                                String(c.schoolName).trim() === String(r.schoolName).trim() &&
+                                (stageView !== 'network' || !r.network || !c.network || String(c.network).trim() === String(r.network).trim())
+                              )
+                            )
                         );
+                        const canSeeCertDetails = !isSchoolOnlyUser || isOwnSchoolResult(r);
 
                         return (
                           <tr key={r.id} className="hover:bg-blue-50/35 transition-colors">
@@ -1641,11 +1666,19 @@ const Results = ({ setCurrentPath, currentPath }) => {
                                 >
                                   {isAbsent || isDQ ? '-' : r.rank || '-'}
                                 </span>
-                                {r.isRepresentative && (
+                                {stageView === 'network' && r.isTransferredToDistrict ? (
+                                  <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-1.5 py-0.5 whitespace-nowrap">
+                                    ตัวแทนเขตฯ (โอนแล้ว)
+                                  </span>
+                                ) : stageView === 'network' && r.isSelectedForDistrict ? (
+                                  <span className="text-[10px] font-semibold text-blue-700 bg-blue-50 border border-blue-200 rounded px-1.5 py-0.5 whitespace-nowrap">
+                                    ⭐ ตัวแทนเข้าแข่งระดับเขตฯ
+                                  </span>
+                                ) : stageView === 'district' && r.isRepresentative ? (
                                   <span className="text-[10px] font-semibold text-blue-700 bg-blue-50 border border-blue-200 rounded px-1.5 py-0.5 whitespace-nowrap">
                                     ตัวแทนเขต
                                   </span>
-                                )}
+                                ) : null}
                               </div>
                             </td>
                             <td className="px-3 py-2.5">
@@ -1699,7 +1732,7 @@ const Results = ({ setCurrentPath, currentPath }) => {
                                 <span className="text-xs text-slate-400">ไม่มีสิทธิ์รับเกียรติบัตร</span>
                               ) : !activeCard.published ? (
                                 <span className="text-xs font-semibold text-amber-700">รอประกาศผล</span>
-                              ) : matchingIssuedCert ? (
+                              ) : matchingIssuedCert && canSeeCertDetails ? (
                                 <button
                                   type="button"
                                   onClick={() =>
@@ -1714,6 +1747,11 @@ const Results = ({ setCurrentPath, currentPath }) => {
                                   <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                                   <span>ออกเกียรติบัตรแล้ว • {matchingIssuedCert.certNumber || 'ดาวน์โหลด'}</span>
                                 </button>
+                              ) : matchingIssuedCert ? (
+                                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-50 text-slate-500 border border-slate-200 text-[11px] font-medium">
+                                  <CheckCircle2 className="w-3 h-3 shrink-0 text-emerald-500" />
+                                  <span>ออกเกียรติบัตรแล้ว</span>
+                                </span>
                               ) : (
                                 <span className="text-xs text-slate-500">ยังไม่ออกเกียรติบัตร</span>
                               )}

@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { useAuth, ROLES } from '../context/AuthContext';
-import { useCompetition, getWorkflowKey, getScheduleKey } from '../context/CompetitionContext';
+import { useCompetition, getWorkflowKey, getScheduleKey, getTopScoreTieInfo } from '../context/CompetitionContext';
 import { subscribeCompetitionResults } from '../firebase/firestore';
 import { useToast } from '../context/ToastContext';
 import { GROUP_VENUE_MAP, COMPETITION_GROUPS } from '../data/mockData';
@@ -163,15 +163,19 @@ const MyScoringTasks = ({ setCurrentPath }) => {
   const assignedCompIds = useMemo(() => new Set(user?.assignedCompetitions || []), [user]);
   const assignedGroupSet = useMemo(() => new Set(user?.assignedGroups || []), [user]);
 
-  const tasks = useMemo(() => {
-    const baseComps = (enabledCompetitions || []).filter((c) => {
-      if (isTier1Scorer) {
-        return assignedCompIds.has(c.id) || assignedGroupSet.has(c.group);
-      }
-      return true;
-    });
+  const assignedBaseComps = useMemo(
+    () =>
+      (enabledCompetitions || []).filter((c) => {
+        if (isTier1Scorer) {
+          return assignedCompIds.has(c.id) || assignedGroupSet.has(c.group);
+        }
+        return true;
+      }),
+    [enabledCompetitions, isTier1Scorer, assignedCompIds, assignedGroupSet]
+  );
 
-    return baseComps
+  const tasks = useMemo(() => {
+    return assignedBaseComps
       .map((comp) => {
         const teams =
           stageView === 'network'
@@ -259,12 +263,9 @@ const MyScoringTasks = ({ setCurrentPath }) => {
           scheduleTime,
         };
       })
-      .filter((t) => (isTier1Scorer ? true : t.teamCount > 0));
+      .filter((t) => t.teamCount > 0);
   }, [
-    enabledCompetitions,
-    isTier1Scorer,
-    assignedCompIds,
-    assignedGroupSet,
+    assignedBaseComps,
     stageView,
     networkRegistrations,
     networkResults,
@@ -276,16 +277,28 @@ const MyScoringTasks = ({ setCurrentPath }) => {
   ]);
 
   const summary = useMemo(() => {
-    const activeTasks = tasks.filter((t) => t.teamCount > 0);
+    const byStatus = {
+      unscored: 0,
+      partial: 0,
+      ready: 0,
+      submitted: 0,
+      returned: 0,
+      published: 0,
+    };
+    tasks.forEach((t) => {
+      if (t.displayStatus === 'published' || t.displayStatus === 'confirmed') {
+        byStatus.published += 1;
+      } else if (byStatus[t.displayStatus] !== undefined) {
+        byStatus[t.displayStatus] += 1;
+      }
+    });
+    const unscoredOrPartial = byStatus.unscored + byStatus.partial + byStatus.ready + byStatus.returned;
     return {
       totalAssigned: tasks.length,
-      unscoredOrPartial: activeTasks.filter((t) =>
-        ['unscored', 'partial', 'ready', 'returned'].includes(t.displayStatus)
-      ).length,
-      submitted: activeTasks.filter((t) => t.displayStatus === 'submitted').length,
-      published: activeTasks.filter((t) =>
-        ['published', 'confirmed'].includes(t.displayStatus)
-      ).length,
+      unscoredOrPartial,
+      submitted: byStatus.submitted,
+      published: byStatus.published,
+      byStatus,
     };
   }, [tasks]);
 
@@ -307,6 +320,8 @@ const MyScoringTasks = ({ setCurrentPath }) => {
         const matchStatus =
           statusFilter === 'ALL'
             ? true
+            : statusFilter === 'pending_work'
+            ? ['unscored', 'partial', 'ready', 'returned'].includes(t.displayStatus)
             : statusFilter === 'published'
             ? ['published', 'confirmed'].includes(t.displayStatus)
             : t.displayStatus === statusFilter;
@@ -399,14 +414,23 @@ const MyScoringTasks = ({ setCurrentPath }) => {
     activeTask &&
     ['submitted', 'published', 'confirmed'].includes(activeTask.wfStatus);
 
+  const isLockedByPublished =
+    Boolean(activeTask && activeTask.wfStatus === 'published');
+
   const isAdminLockedByConfirm =
-    activeTask && activeTask.wfStatus === 'confirmed';
+    Boolean(activeTask && activeTask.wfStatus === 'confirmed');
 
   const canEditScoresNow =
     Boolean(activeTask) &&
     !isTimeWindowClosed &&
     !isScorerLockedByWorkflow &&
+    !isLockedByPublished &&
     !isAdminLockedByConfirm;
+
+  const activeTopTie = useMemo(() => {
+    const info = activeTask ? getTopScoreTieInfo(activeTask.scoredItems) : { hasTopScoreTie: false, topScore: null, tiedIds: [], tiedTeams: [] };
+    return { ...info, tiedIdSet: new Set(info.tiedIds || []) };
+  }, [activeTask]);
 
   const matchingCommittees = useMemo(() => {
     if (!activeTask) return [];
@@ -708,6 +732,13 @@ const MyScoringTasks = ({ setCurrentPath }) => {
         );
         return;
       }
+      if (activeTopTie.hasTopScoreTie) {
+        addToast(
+          `พบคะแนนสูงสุดอันดับ 1 เท่ากัน (${activeTopTie.topScore} คะแนน) กรุณาปรับคะแนนให้มีผู้ชนะอันดับ 1 เพียงทีมเดียวก่อนส่งตรวจ`,
+          'error'
+        );
+        return;
+      }
       await updateScoringWorkflow(
         stageView,
         activeTask.comp.id,
@@ -744,6 +775,13 @@ const MyScoringTasks = ({ setCurrentPath }) => {
         addToast(`กรุณากรอกคะแนนหรือระบุไม่มาแข่งให้ครบทั้ง ${activeTask.teamCount} ทีมก่อนประกาศผล`, 'warning');
         return;
       }
+      if (activeTopTie.hasTopScoreTie) {
+        addToast(
+          `ไม่สามารถประกาศผลได้ เนื่องจากมีคะแนนสูงสุดอันดับ 1 เท่ากัน (${activeTopTie.topScore} คะแนน) กรุณาปรับคะแนนให้มีผู้ชนะอันดับ 1 เพียงทีมเดียวก่อน`,
+          'error'
+        );
+        return;
+      }
       await updateScoringWorkflow(
         stageView,
         activeTask.comp.id,
@@ -755,6 +793,13 @@ const MyScoringTasks = ({ setCurrentPath }) => {
     } else if (nextStatus === 'confirmed' && isAdminReviewer) {
       if (activeTask.unfilledCount > 0) {
         addToast('กรุณากรอกข้อมูลให้ครบทุกทีมก่อนยืนยันผลเป็นทางการ', 'warning');
+        return;
+      }
+      if (activeTopTie.hasTopScoreTie) {
+        addToast(
+          `ไม่สามารถยืนยันผลได้ เนื่องจากมีคะแนนสูงสุดอันดับ 1 เท่ากัน (${activeTopTie.topScore} คะแนน) กรุณาปรับคะแนนให้มีผู้ชนะอันดับ 1 เพียงทีมเดียวก่อน`,
+          'error'
+        );
         return;
       }
       const okConfirm = await confirmDialog({
@@ -970,7 +1015,7 @@ const MyScoringTasks = ({ setCurrentPath }) => {
             </div>
           )}
 
-          {/* Lock Warnings */}
+          {/* Lock & Tie Warnings */}
           {isAdminLockedByConfirm && (
             <div className="p-3.5 rounded-2xl bg-teal-50 border border-teal-200 text-teal-900 text-xs sm:text-sm font-sarabun flex items-center justify-between gap-3 flex-wrap">
               <div className="flex items-center gap-2">
@@ -982,7 +1027,16 @@ const MyScoringTasks = ({ setCurrentPath }) => {
             </div>
           )}
 
-          {isScorerLockedByWorkflow && !isAdminLockedByConfirm && (
+          {isLockedByPublished && !isAdminLockedByConfirm && (
+            <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs sm:text-sm font-sarabun flex items-center gap-2">
+              <Lock className="w-4.5 h-4.5 text-emerald-600 shrink-0" />
+              <span>
+                รายการนี้ <strong>ประกาศผลการแข่งขันแล้ว</strong> — ล็อกการแก้ไขคะแนนและการตั้งสถานะชั่วคราว (หากต้องการแก้ไข กรุณากดปุ่ม &quot;ยกเลิกประกาศ / ปลดล็อกแก้ไข&quot; ด้านล่างก่อน)
+              </span>
+            </div>
+          )}
+
+          {isScorerLockedByWorkflow && !isLockedByPublished && !isAdminLockedByConfirm && (
             <div className="p-3.5 rounded-2xl bg-indigo-50 border border-indigo-200 text-indigo-900 text-xs sm:text-sm font-sarabun flex items-center gap-2">
               <Lock className="w-4.5 h-4.5 text-indigo-600 shrink-0" />
               <span>
@@ -995,6 +1049,20 @@ const MyScoringTasks = ({ setCurrentPath }) => {
             <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 flex items-center gap-2.5 text-xs sm:text-sm font-sarabun">
               <Lock className="w-4.5 h-4.5 text-amber-600 shrink-0" />
               <span>ระบบปิดการบันทึกคะแนนในระดับนี้ชั่วคราวตามกรอบเวลาที่แอดมินกำหนด</span>
+            </div>
+          )}
+
+          {activeTopTie.hasTopScoreTie && (
+            <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-300 text-rose-900 text-xs sm:text-sm font-sarabun flex items-start gap-2.5">
+              <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-bold font-prompt text-rose-800">
+                  พบคะแนนสูงสุดอันดับ 1 เท่ากัน ({activeTopTie.topScore} คะแนน • {activeTopTie.tiedTeams.length} ทีม)
+                </p>
+                <p className="mt-0.5">
+                  คะแนนอันดับ 1 ต้องไม่เท่ากัน เพื่อให้มีผู้ชนะอันดับ 1 เพียงทีมเดียว — กรุณาปรับคะแนนให้แตกต่างกันก่อนส่งตรวจ ประกาศผล หรือเลือกตัวแทนเขตฯ
+                </p>
+              </div>
             </div>
           )}
 
@@ -1065,6 +1133,7 @@ const MyScoringTasks = ({ setCurrentPath }) => {
                     res?.score !== undefined &&
                     res?.score !== null &&
                     (scoreFreq[String(res.score)] || 0) > 1;
+                  const isTiedTop = Boolean(res?.id && activeTopTie.tiedIdSet.has(res.id));
 
                   return (
                     <div
@@ -1074,13 +1143,19 @@ const MyScoringTasks = ({ setCurrentPath }) => {
                           ? 'bg-rose-50/50 border-rose-200'
                           : isAbsent
                           ? 'bg-slate-50 border-slate-300 opacity-85'
+                          : isTiedTop
+                          ? 'bg-rose-50/35 border-rose-300'
                           : 'bg-white border-slate-200'
                       }`}
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div>
                           <span className="text-[11px] font-bold text-slate-400 font-mono">
-                            {res?.rank ? `อันดับ #${res.rank}` : `ทีม #${idx + 1}`}
+                            {isTiedTop
+                              ? 'อันดับ #1 ร่วม (คะแนนเท่ากัน)'
+                              : res?.rank
+                              ? `อันดับ #${res.rank}`
+                              : `ทีม #${idx + 1}`}
                           </span>
                           <h3 className="font-bold text-sm font-prompt text-slate-900">
                             {team.schoolName}
@@ -1143,7 +1218,7 @@ const MyScoringTasks = ({ setCurrentPath }) => {
                             <span>{isDQ ? 'ถูกตัดสิทธิ์ (กดยกเลิก)' : 'ตัดสิทธิ์ทีมนี้'}</span>
                           </button>
 
-                          {isTied && canEditScoresNow && (
+                          {isTied && !isTiedTop && canEditScoresNow && (
                             <select
                               value={res?.manualRank || res?.rank || 1}
                               onChange={(e) => handleManualTieRankChange(team, e.target.value)}
@@ -1193,6 +1268,7 @@ const MyScoringTasks = ({ setCurrentPath }) => {
                         res?.score !== undefined &&
                         res?.score !== null &&
                         (scoreFreq[String(res.score)] || 0) > 1;
+                      const isTiedTop = Boolean(res?.id && activeTopTie.tiedIdSet.has(res.id));
 
                       return (
                         <tr
@@ -1202,12 +1278,18 @@ const MyScoringTasks = ({ setCurrentPath }) => {
                               ? 'bg-rose-50/40'
                               : isAbsent
                               ? 'bg-slate-50/80 text-slate-400'
+                              : isTiedTop
+                              ? 'bg-rose-50/35 hover:bg-rose-50/55'
                               : 'hover:bg-slate-50/70'
                           }
                         >
                           <td className="px-4 py-3.5 font-mono font-bold text-slate-600">
                             {isAbsent || isDQ ? (
                               <span className="text-xs text-slate-400">-</span>
+                            ) : isTiedTop ? (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 border border-rose-300 text-[11px] font-bold font-prompt whitespace-nowrap">
+                                #1 ร่วม (ซ้ำ)
+                              </span>
                             ) : isTied && canEditScoresNow ? (
                               <div className="inline-flex items-center gap-1">
                                 <ArrowUpDown className="w-3 h-3 text-amber-500" />
@@ -1671,9 +1753,9 @@ const MyScoringTasks = ({ setCurrentPath }) => {
 
         <button
           type="button"
-          onClick={() => setStatusFilter('unscored')}
+          onClick={() => setStatusFilter('pending_work')}
           className={`p-4 rounded-3xl border text-left transition-all cursor-pointer ${
-            statusFilter === 'unscored'
+            statusFilter === 'pending_work'
               ? 'bg-amber-50 border-amber-300 ring-2 ring-amber-100 shadow-sm'
               : 'bg-white/90 border-slate-200/80'
           }`}
@@ -1774,13 +1856,14 @@ const MyScoringTasks = ({ setCurrentPath }) => {
 
         <div className="flex flex-wrap items-center gap-1.5">
           {[
-            { id: 'ALL', label: 'ทั้งหมด' },
-            { id: 'unscored', label: 'ยังไม่กรอก' },
-            { id: 'partial', label: 'กรอกบางส่วน' },
-            { id: 'ready', label: 'กรอกครบ-รอส่ง' },
-            { id: 'submitted', label: 'ส่งรอตรวจ' },
-            { id: 'returned', label: 'ถูกส่งกลับ' },
-            { id: 'published', label: 'ประกาศ/ยืนยันแล้ว' },
+            { id: 'ALL', label: 'ทั้งหมด', count: summary.totalAssigned },
+            { id: 'pending_work', label: 'รอกรอก/รอส่ง/ส่งกลับ', count: summary.unscoredOrPartial },
+            { id: 'unscored', label: 'ยังไม่กรอก', count: summary.byStatus.unscored },
+            { id: 'partial', label: 'กรอกบางส่วน', count: summary.byStatus.partial },
+            { id: 'ready', label: 'กรอกครบ-รอส่ง', count: summary.byStatus.ready },
+            { id: 'submitted', label: 'ส่งรอตรวจ', count: summary.submitted },
+            { id: 'returned', label: 'ถูกส่งกลับ', count: summary.byStatus.returned },
+            { id: 'published', label: 'ประกาศ/ยืนยันแล้ว', count: summary.published },
           ].map((p) => (
             <button
               key={p.id}
@@ -1792,7 +1875,7 @@ const MyScoringTasks = ({ setCurrentPath }) => {
                   : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
               }`}
             >
-              {p.label}
+              {p.label} ({p.count})
             </button>
           ))}
 
@@ -1819,7 +1902,9 @@ const MyScoringTasks = ({ setCurrentPath }) => {
           <ClipboardCheck className="w-10 h-10 text-slate-300 mx-auto" />
           <p className="font-prompt font-bold text-slate-500">
             {isTier1Scorer && summary.totalAssigned === 0
-              ? 'บัญชีของคุณยังไม่ได้รับมอบหมายรายการแข่งขันจากแอดมินเครือข่าย'
+              ? assignedBaseComps.length === 0
+                ? 'บัญชีของคุณยังไม่ได้รับมอบหมายรายการแข่งขันจากแอดมินเครือข่าย'
+                : `ได้รับมอบหมาย ${assignedBaseComps.length} รายการ แต่ยังไม่มีทีมที่อนุมัติเข้าแข่งขันในขณะนี้`
               : 'ไม่พบรายการแข่งขันตามเงื่อนไขที่เลือก'}
           </p>
         </div>

@@ -329,7 +329,18 @@ service cloud.firestore {
     // ===============================================================
     match /publishedResults/{docId} {
       allow read: if true;
-      allow write: if isNetworkOrAbove();
+      allow create, update: if isBootstrapSuperAdmin() ||
+        (hasAuthProfile() && profCanWritePublishedResult(authProfile(), request.resource.data));
+      allow delete: if isBootstrapSuperAdmin() ||
+        (hasAuthProfile() && profCanWritePublishedResult(authProfile(), resource.data));
+    }
+
+    function profCanWritePublishedResult(p, data) {
+      return profIsNetworkOrAbove(p) || (
+        strOf(data.get('publishedStage', '')) == 'network'
+          ? profScorerCanWriteNetResult(p, data)
+          : profScorerCanWriteDistResult(p, data)
+      );
     }
 
     // ===============================================================
@@ -342,7 +353,8 @@ service cloud.firestore {
         (hasAuthProfile() && profCanWriteDistResult(authProfile(), request.resource.data));
       allow update: if isBootstrapSuperAdmin() ||
         (hasAuthProfile() && profCanUpdateDistResult(authProfile(), resource.data, request.resource.data));
-      allow delete: if isDistrictOrSuper();
+      allow delete: if isBootstrapSuperAdmin() ||
+        (hasAuthProfile() && profCanWriteDistResult(authProfile(), resource.data));
     }
 
     function profCanWriteDistResult(p, newData) {
@@ -384,7 +396,8 @@ service cloud.firestore {
     function profCanDeleteNetResult(p, oldData) {
       let net = strOf(oldData.get('network', ''));
       return profDistrictOverride(p, net) ||
-        (profIsNetwork(p) && profIsSameNet(p, net));
+        (profIsNetwork(p) && profIsSameNet(p, net)) ||
+        profScorerCanWriteNetResult(p, oldData);
     }
 
     // Check whether District competition & transfer-to-district gate are open in settings/config

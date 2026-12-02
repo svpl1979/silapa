@@ -15,7 +15,36 @@ export const getScheduleKey = (stage, competitionId, network = '') =>
     ? `network__${network}__${competitionId}`
     : `district__${competitionId}`;
 
-const sortAndRankResults = (items, isNetwork = false) => {
+export const getTopScoreTieInfo = (items = []) => {
+  const competed = (items || []).filter((r) => {
+    const att = r?.attendanceStatus || 'competed';
+    return (
+      att === 'competed' &&
+      r.score !== null &&
+      r.score !== undefined &&
+      r.score !== '' &&
+      !isNaN(Number(r.score))
+    );
+  });
+  if (competed.length < 2) {
+    return {
+      hasTopScoreTie: false,
+      topScore: competed[0] ? Number(competed[0].score) : null,
+      tiedIds: [],
+      tiedTeams: [],
+    };
+  }
+  const topScore = Math.max(...competed.map((r) => Number(r.score)));
+  const tiedTeams = competed.filter((r) => Number(r.score) === topScore);
+  return {
+    hasTopScoreTie: tiedTeams.length > 1,
+    topScore,
+    tiedIds: tiedTeams.map((r) => r.id),
+    tiedTeams,
+  };
+};
+
+export const sortAndRankResults = (items = [], isNetwork = false) => {
   const competed = items
     .filter((r) => {
       const att = r.attendanceStatus || 'competed';
@@ -30,20 +59,27 @@ const sortAndRankResults = (items, isNetwork = false) => {
       return String(a.id || '').localeCompare(String(b.id || ''));
     });
 
+  const topTie = getTopScoreTieInfo(competed);
+  const tiedIdSet = new Set(topTie.hasTopScoreTie ? topTie.tiedIds : []);
+
   const rankedCompeted = competed.map((r, i) => {
-    const rank = i + 1;
+    const isTiedTop = tiedIdSet.has(r.id);
+    const rank = isTiedTop ? 1 : i + 1;
     return {
       ...r,
       rank,
+      isTopScoreTied: isTiedTop,
       awardLevel: firestoreService.computeAwardLevel(r.score, 'competed'),
       ...(isNetwork
         ? {
             isSelectedForDistrict: r.isTransferredToDistrict
               ? r.isSelectedForDistrict
-              : rank === 1
+              : !isTiedTop && rank === 1
               ? Boolean(r.isSelectedForDistrict)
               : false,
           }
+        : isTiedTop
+        ? { isRepresentative: false }
         : {}),
     };
   });
@@ -53,6 +89,7 @@ const sortAndRankResults = (items, isNetwork = false) => {
     .map((r) => ({
       ...r,
       rank: null,
+      isTopScoreTied: false,
       awardLevel: firestoreService.computeAwardLevel(r.score, r.attendanceStatus || 'competed'),
       ...(isNetwork ? { isSelectedForDistrict: false } : {}),
       isRepresentative: false,
@@ -675,18 +712,41 @@ export const CompetitionProvider = ({ children }) => {
     });
   };
 
-  // Network Admin: เลือก/ยกเลิกเลือกตัวแทนระดับเขต (เฉพาะชนะเลิศอันดับ 1 และเข้าแข่งขันจริงเท่านั้น)
+  // Network Admin: เลือก/ยกเลิกเลือกตัวแทนระดับเขต (เฉพาะชนะเลิศอันดับ 1 และต้องไม่มีคะแนนสูงสุดเท่ากัน)
   const toggleSelectForDistrict = async (netresId, selected) => {
+    const currentList = networkResultsRef.current || networkResults;
+    const target = currentList.find((r) => r.id === netresId);
+    if (!target) return;
+
+    const sameCompGroup = currentList.filter(
+      (r) => r.competitionId === target.competitionId && r.network === target.network
+    );
     if (selected) {
-      const target = networkResults.find(r => r.id === netresId);
-      if (target && ((target.attendanceStatus || 'competed') !== 'competed' || target.rank !== 1)) {
+      const topTie = getTopScoreTieInfo(sameCompGroup);
+      if (topTie.hasTopScoreTie) {
+        throw new Error(
+          'ไม่สามารถเลือกตัวแทนเขตฯ ได้ เนื่องจากมีทีมได้คะแนนอันดับ 1 เท่ากัน กรุณาปรับคะแนนให้มีผู้ชนะอันดับ 1 เพียง 1 ทีมก่อน'
+        );
+      }
+      if ((target.attendanceStatus || 'competed') !== 'competed' || target.rank !== 1) {
         throw new Error('คัดเลือกเป็นตัวแทนระดับเครือข่ายได้เฉพาะโรงเรียนที่เข้าแข่งขันและชนะเลิศ (อันดับ 1) เท่านั้น');
       }
     }
+
     await firestoreService.updateNetworkResult(netresId, { isSelectedForDistrict: selected });
-    setNetworkResults(prev =>
-      prev.map(r => r.id === netresId ? { ...r, isSelectedForDistrict: selected } : r)
+    const nextList = currentList.map((r) =>
+      r.id === netresId ? { ...r, isSelectedForDistrict: selected } : r
     );
+    networkResultsRef.current = nextList;
+    setNetworkResults(nextList);
+
+    if (isCompetitionPublished('network', target.competitionId, target.network || '')) {
+      await firestoreService
+        .syncPublishedResultsForCompetition('network', target.competitionId, target.network || '', nextList)
+        .catch((err) => {
+          console.warn('Warning: failed to sync publishedResults after representative selection:', err);
+        });
+    }
   };
 
   const updateNetworkResultState = async (id, data) => {
@@ -852,6 +912,19 @@ export const CompetitionProvider = ({ children }) => {
 
   const publishCompetitionResult = async (stage, competitionId, network = '', actorName = 'แอดมิน') => {
     const netScope = stage === 'network' ? network : '';
+    const rawSource = stage === 'network' ? networkResultsRef.current : resultsRef.current;
+    const sameCompGroup = (rawSource || []).filter(
+      (r) =>
+        r.competitionId === competitionId &&
+        (stage !== 'network' || (r.network || '') === netScope)
+    );
+    const topTie = getTopScoreTieInfo(sameCompGroup);
+    if (topTie.hasTopScoreTie) {
+      throw new Error(
+        `ไม่สามารถประกาศผลได้ เนื่องจากมี ${topTie.tiedTeams.length} ทีมได้คะแนนอันดับ 1 เท่ากัน (${topTie.topScore} คะแนน) กรุณาปรับคะแนนให้มีผู้ชนะอันดับ 1 เพียงทีมเดียวก่อน`
+      );
+    }
+
     if (stage === 'network') {
       await recalcNetworkRanks(competitionId, netScope);
     } else {
@@ -1159,13 +1232,31 @@ export const CompetitionProvider = ({ children }) => {
 
     if (transferredIds.length > 0) {
       const idMap = new Map(transferredIds.map(x => [x.id, x.transferredAt]));
-      setNetworkResults(prev =>
-        prev.map(r =>
-          idMap.has(r.id)
-            ? { ...r, isTransferredToDistrict: true, transferredAt: idMap.get(r.id), districtReturnNote: '' }
-            : r
-        )
+      const nextNetResults = (networkResultsRef.current || networkResults).map(r =>
+        idMap.has(r.id)
+          ? { ...r, isTransferredToDistrict: true, transferredAt: idMap.get(r.id), districtReturnNote: '' }
+          : r
       );
+      networkResultsRef.current = nextNetResults;
+      setNetworkResults(nextNetResults);
+
+      const affectedCompIds = [
+        ...new Set(
+          toTransfer
+            .filter(item => idMap.has(item.id))
+            .map(item => item.competitionId)
+            .filter(Boolean)
+        ),
+      ];
+      for (const compId of affectedCompIds) {
+        if (isCompetitionPublished('network', compId, network || '')) {
+          await firestoreService
+            .syncPublishedResultsForCompetition('network', compId, network || '', nextNetResults)
+            .catch((err) => {
+              console.warn('Warning: failed to sync publishedResults after transfer:', err);
+            });
+        }
+      }
     }
 
     return { transferredCount, skippedCount };
