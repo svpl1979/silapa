@@ -64,15 +64,22 @@ const ChangeRequests = ({ setCurrentPath }) => {
     deleteChangeRequest,
     isCompetitionOfficiallyConfirmed,
   } = useCompetition();
-  const { addToast } = useToast();
+  const { addToast, confirmDialog, promptDialog } = useToast();
 
   const userTier = roleMeta?.tier ?? 0;
   const isPrivilegedAdmin = userTier >= 3;
   const isNetworkAdmin = userTier === 2;
   const isSchoolAdmin = userTier === 1 && canRegisterSchool;
 
-  const [stageFilter, setStageFilter] = useState('ALL');
+  const [stageFilter, setStageFilter] = useState(() => (isNetworkAdmin ? 'network' : 'ALL'));
   const [statusFilter, setStatusFilter] = useState('ALL');
+
+  useEffect(() => {
+    if (isNetworkAdmin) {
+      setStageFilter('network');
+      setModalStage('network');
+    }
+  }, [isNetworkAdmin]);
   const [searchQuery, setSearchQuery] = useState('');
 
   // Submit Petition Modal State
@@ -127,7 +134,11 @@ const ChangeRequests = ({ setCurrentPath }) => {
   const availableEntries = useMemo(() => {
     const raw = modalStage === 'network' ? networkRegistrations : participants;
     return (raw || []).filter((e) => {
-      if (e.status === 'rejected') return false;
+      if (modalStage === 'district' && !isPrivilegedAdmin) {
+        if (e.status !== 'approved') return false;
+      } else if (e.status === 'rejected') {
+        return false;
+      }
       if (isSchoolAdmin) {
         return (
           (user?.schoolId && e.schoolId === user.schoolId) ||
@@ -438,15 +449,17 @@ const ChangeRequests = ({ setCurrentPath }) => {
               </button>
             ))}
 
-            <select
-              value={stageFilter}
-              onChange={(e) => setStageFilter(e.target.value)}
-              className="px-3 py-1.5 rounded-full bg-white border border-slate-200 text-xs font-bold font-prompt text-slate-700 cursor-pointer"
-            >
-              <option value="ALL">ทุกระดับ</option>
-              <option value="network">ระดับเครือข่าย</option>
-              <option value="district">ระดับเขตพื้นที่</option>
-            </select>
+            {!isNetworkAdmin && (
+              <select
+                value={stageFilter}
+                onChange={(e) => setStageFilter(e.target.value)}
+                className="px-3 py-1.5 rounded-full bg-white border border-slate-200 text-xs font-bold font-prompt text-slate-700 cursor-pointer"
+              >
+                <option value="ALL">ทุกระดับ</option>
+                <option value="network">ระดับเครือข่าย</option>
+                <option value="district">ระดับเขตพื้นที่</option>
+              </select>
+            )}
 
             {(searchQuery || statusFilter !== 'ALL' || stageFilter !== 'ALL') && (
               <button
@@ -551,10 +564,24 @@ const ChangeRequests = ({ setCurrentPath }) => {
                   </button>
 
                   <div className="flex flex-wrap items-center gap-2">
-                    {canReview && req.status === 'pending' && (
+                    {canReview && req.status === 'pending' && (() => {
+                      const isLockedByConfirm =
+                        isCompetitionOfficiallyConfirmed(
+                          req.stage || 'network',
+                          req.competitionId,
+                          req.stage === 'network' ? req.network || '' : ''
+                        ) && req.type !== 'spelling';
+                      return (
                       <>
+                        {isLockedByConfirm && (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-300 text-[11px] font-bold">
+                            <Lock className="w-3 h-3 shrink-0" />
+                            <span>ยืนยันผลแล้ว — อนุมัติเปลี่ยนตัวไม่ได้</span>
+                          </span>
+                        )}
                         <button
                           type="button"
+                          disabled={isLockedByConfirm}
                           onClick={async () => {
                             try {
                               await approveChangeRequest(req.id, user?.displayName || 'แอดมิน');
@@ -563,7 +590,7 @@ const ChangeRequests = ({ setCurrentPath }) => {
                               addToast(err?.message || 'เกิดข้อผิดพลาดในการอนุมัติคำร้อง', 'error');
                             }
                           }}
-                          className="inline-flex items-center gap-1 px-4 py-1.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold font-prompt shadow-xs cursor-pointer"
+                          className="inline-flex items-center gap-1 px-4 py-1.5 rounded-full bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs font-bold font-prompt shadow-xs cursor-pointer disabled:cursor-not-allowed"
                         >
                           <CheckCircle2 className="w-3.5 h-3.5" />
                           <span>อนุมัติและอัปเดตทันที</span>
@@ -571,7 +598,13 @@ const ChangeRequests = ({ setCurrentPath }) => {
                         <button
                           type="button"
                           onClick={async () => {
-                            const note = window.prompt('ระบุเหตุผลที่ไม่อนุมัติคำร้องนี้:', '');
+                            const note = await promptDialog({
+                              title: 'ระบุเหตุผลที่ไม่อนุมัติคำร้อง',
+                              message: 'กรุณาระบุเหตุผลหรือคำแนะนำเพิ่มเติม (เว้นว่างได้):',
+                              placeholder: 'เช่น ข้อมูลเอกสารยังไม่ครบถ้วน...',
+                              confirmText: 'บันทึกไม่อนุมัติ',
+                              variant: 'danger',
+                            });
                             if (note === null) return;
                             await rejectChangeRequest(req.id, user?.displayName || 'แอดมิน', note.trim());
                             addToast('บันทึกไม่อนุมัติคำร้องแล้ว', 'info');
@@ -582,13 +615,20 @@ const ChangeRequests = ({ setCurrentPath }) => {
                           <span>ไม่อนุมัติ</span>
                         </button>
                       </>
-                    )}
+                      );
+                    })()}
 
                     {(canReview || req.status === 'pending') && (
                       <button
                         type="button"
                         onClick={async () => {
-                          if (!window.confirm('ต้องการลบคำร้องนี้ใช่หรือไม่?')) return;
+                          const ok = await confirmDialog({
+                            title: 'ลบคำร้องขอเปลี่ยนแปลง',
+                            message: 'ต้องการลบคำร้องนี้ใช่หรือไม่?',
+                            confirmText: 'ลบคำร้อง',
+                            variant: 'danger',
+                          });
+                          if (!ok) return;
                           await deleteChangeRequest(req.id);
                           addToast('ลบคำร้องแล้ว', 'info');
                         }}
@@ -609,11 +649,11 @@ const ChangeRequests = ({ setCurrentPath }) => {
       {/* Submit Petition Modal */}
       {isModalOpen && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-sm flex items-center justify-center p-4 no-print"
+          className="fixed inset-0 z-[120] bg-slate-900/45 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto no-print"
           onClick={() => !isSubmitting && setIsModalOpen(false)}
         >
           <div
-            className="bg-white p-6 sm:p-7 rounded-4xl border border-slate-200 max-w-xl w-full space-y-4 shadow-2xl"
+            className="bg-white p-6 sm:p-7 rounded-4xl border border-slate-200 max-w-xl w-full my-auto max-h-[90dvh] overflow-y-auto space-y-4 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
@@ -642,10 +682,10 @@ const ChangeRequests = ({ setCurrentPath }) => {
 
             <form onSubmit={handleSubmitPetition} className="space-y-3.5 text-sm font-sarabun max-h-[75vh] overflow-y-auto pr-1">
               {/* Stage Picker */}
-              <div className="grid grid-cols-2 gap-2">
+              <div className={`grid gap-2 ${isNetworkAdmin ? 'grid-cols-1' : 'grid-cols-2'}`}>
                 {[
                   { id: 'network', label: 'ระดับศูนย์เครือข่าย', icon: Building2 },
-                  { id: 'district', label: 'ระดับเขตพื้นที่', icon: Trophy },
+                  ...(!isNetworkAdmin ? [{ id: 'district', label: 'ระดับเขตพื้นที่', icon: Trophy }] : []),
                 ].map((st) => {
                   const StIcon = st.icon;
                   const active = modalStage === st.id;
@@ -884,11 +924,11 @@ const ChangeRequests = ({ setCurrentPath }) => {
       {/* Printable Petition Slip Modal */}
       {printItem && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-[120] bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto"
           onClick={() => setPrintItem(null)}
         >
           <div
-            className="bg-white p-6 sm:p-8 rounded-3xl max-w-xl w-full space-y-5 shadow-2xl border border-slate-200"
+            className="bg-white p-6 sm:p-8 rounded-3xl max-w-xl w-full my-auto max-h-[90dvh] overflow-y-auto space-y-5 shadow-2xl border border-slate-200"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between no-print border-b border-slate-100 pb-3">

@@ -1,0 +1,297 @@
+import { describe, it, expect, vi } from 'vitest';
+
+vi.mock('../firebase/config', () => ({
+  db: null,
+  isMockFirebase: false,
+}));
+
+import { computeAwardLevel, buildPublishedResultDocId } from '../firebase/firestore';
+import {
+  toCanonicalAuthEmail,
+  hashPasswordSha256,
+  verifyPasswordHash,
+} from '../firebase/authService';
+import { canUserEditNetworkData, ROLES } from '../context/AuthContext';
+import {
+  normalizeMedalLevel,
+  getOfficialRankLabel,
+  getOfficialFullAwardText,
+  resolveCertPlaceholders,
+  formatCertNumber,
+  buildCompetitionCertRecipients,
+} from '../utils/certCanvasUtils';
+import {
+  evaluateTimeWindow,
+  getEffectiveServiceFlag,
+  getNetworkScheduleStatus,
+} from '../utils/scheduleUtils';
+
+describe('computeAwardLevel (เกณฑ์เหรียญรางวัลระดับ สพฐ.)', () => {
+  it('assigns Gold / Silver / Bronze / Participation accurately at boundary scores', () => {
+    expect(computeAwardLevel(100)).toBe('เหรียญทอง');
+    expect(computeAwardLevel(80)).toBe('เหรียญทอง');
+    expect(computeAwardLevel(79.9)).toBe('เหรียญเงิน');
+    expect(computeAwardLevel(70)).toBe('เหรียญเงิน');
+    expect(computeAwardLevel(69.9)).toBe('เหรียญทองแดง');
+    expect(computeAwardLevel(60)).toBe('เหรียญทองแดง');
+    expect(computeAwardLevel(59.9)).toBe('เข้าร่วมการแข่งขัน');
+    expect(computeAwardLevel(0)).toBe('เข้าร่วมการแข่งขัน');
+  });
+
+  it('handles empty scores and absent/disqualified statuses', () => {
+    expect(computeAwardLevel('')).toBe('');
+    expect(computeAwardLevel(null)).toBe('');
+    expect(computeAwardLevel(undefined)).toBe('');
+    expect(computeAwardLevel(95, 'absent')).toBe('ไม่มาแข่ง');
+    expect(computeAwardLevel(95, 'disqualified')).toBe('ถูกตัดสิทธิ์');
+  });
+});
+
+describe('Official Rank & Full Award Text (เกณฑ์อันดับและข้อความบนเกียรติบัตร)', () => {
+  it('formats top-3 placements and participation correctly', () => {
+    expect(getOfficialRankLabel(1, 92)).toBe('ชนะเลิศ');
+    expect(getOfficialRankLabel(2, 75)).toBe('รองชนะเลิศอันดับที่ 1');
+    expect(getOfficialRankLabel(3, 65)).toBe('รองชนะเลิศอันดับที่ 2');
+    expect(getOfficialRankLabel(4, 88)).toBe('เข้าร่วมการแข่งขัน');
+  });
+
+  it('demotes rank to เข้าร่วมการแข่งขัน when score is below 60', () => {
+    expect(getOfficialRankLabel(1, 55)).toBe('เข้าร่วมการแข่งขัน');
+    expect(getOfficialFullAwardText({ rank: 1, score: 55 })).toBe('เข้าร่วมการแข่งขัน');
+  });
+
+  it('combines rank and medal level cleanly in getOfficialFullAwardText', () => {
+    expect(getOfficialFullAwardText({ rank: 1, score: 92 })).toBe('ชนะเลิศ ระดับเหรียญทอง');
+    expect(getOfficialFullAwardText({ rank: 2, score: 75 })).toBe('รองชนะเลิศอันดับที่ 1 ระดับเหรียญเงิน');
+    expect(getOfficialFullAwardText({ rank: 3, score: 65 })).toBe('รองชนะเลิศอันดับที่ 2 ระดับเหรียญทองแดง');
+    expect(getOfficialFullAwardText({ rank: 4, score: 85 })).toBe('ระดับเหรียญทอง');
+    expect(getOfficialFullAwardText({ rank: 1, score: 90, attendanceStatus: 'absent' })).toBe('');
+    expect(getOfficialFullAwardText({ rank: 1, score: 90, attendanceStatus: 'disqualified' })).toBe('');
+  });
+
+  it('normalizes legacy "เข้าร่วม" medal labels', () => {
+    expect(normalizeMedalLevel('เข้าร่วม', null)).toBe('เข้าร่วมการแข่งขัน');
+    expect(normalizeMedalLevel('', 82)).toBe('เหรียญทอง');
+  });
+});
+
+describe('Certificate Placeholders, Numbering & Recipient Builder', () => {
+  it('avoids duplicate "ระดับ ระดับ" when template contains "ระดับ {{รางวัล}}"', () => {
+    const resolvedGold = resolveCertPlaceholders(
+      'ได้รับรางวัล ระดับ {{รางวัล}} รายการ {{รายการแข่งขัน}}',
+      {
+        score: 90,
+        rank: 1,
+        competitionName: 'การสร้างการ์ตูน ป.1-ป.3',
+      }
+    );
+    expect(resolvedGold).toBe('ได้รับรางวัล ชนะเลิศ ระดับเหรียญทอง รายการ การสร้างการ์ตูน ป.1-ป.3');
+
+    const resolvedRank4 = resolveCertPlaceholders('ได้รับรางวัล ระดับ{{รางวัล}}', {
+      score: 84,
+      rank: 4,
+    });
+    expect(resolvedRank4).toBe('ได้รับรางวัล ระดับเหรียญทอง');
+  });
+
+  it('formats certificate numbers in Arabic and Thai digits across shared/per_role modes', () => {
+    expect(
+      formatCertNumber({ mode: 'shared', prefix: 'สพป.ยส.1-69', padding: 4, numberType: 'arabic' }, 7, 'student')
+    ).toBe('สพป.ยส.1-69-0007');
+
+    expect(
+      formatCertNumber({ mode: 'shared', prefix: 'สพป.ยส.1-69', padding: 4, numberType: 'thai' }, 12, 'student')
+    ).toBe('สพป.ยส.๑-๖๙-๐๐๑๒');
+
+    expect(
+      formatCertNumber(
+        {
+          mode: 'per_role',
+          padding: 3,
+          noDash: true,
+          numberType: 'arabic',
+          rolePrefixes: { teacher: 'TC-69' },
+        },
+        5,
+        'teacher'
+      )
+    ).toBe('TC-69 005');
+  });
+
+  it('builds student and teacher certificate recipients and excludes absent/disqualified entries', () => {
+    const { students, teachers } = buildCompetitionCertRecipients({
+      stage: 'network',
+      network: 'ไตรมิตรสัมพันธ์',
+      resultsList: [
+        {
+          id: 'res-1',
+          competitionId: 'comp-1',
+          competitionName: 'การคัดลายมือ ป.1-ป.3',
+          schoolName: 'โรงเรียนบ้านค้อ',
+          network: 'ไตรมิตรสัมพันธ์',
+          score: 88,
+          rank: 1,
+          attendanceStatus: 'competed',
+          students: [{ name: 'ด.ช.สมชาย ใจดี', level: 'ป.3' }],
+          teachers: [{ name: 'นางสมหญิง รักเรียน' }],
+        },
+        {
+          id: 'res-2',
+          competitionId: 'comp-1',
+          schoolName: 'โรงเรียนบ้านดอน',
+          network: 'ไตรมิตรสัมพันธ์',
+          score: 0,
+          attendanceStatus: 'absent',
+          students: [{ name: 'ด.ช.ไม่มา แข่ง' }],
+          teachers: [{ name: 'นายครู ทดสอบ' }],
+        },
+      ],
+    });
+
+    expect(students).toHaveLength(1);
+    expect(teachers).toHaveLength(1);
+    expect(students[0].recipientKey).toBe('stu__network__ไตรมิตรสัมพันธ์__res-1__0');
+    expect(students[0].fullAwardText).toBe('ชนะเลิศ ระดับเหรียญทอง');
+    expect(teachers[0].recipientKey).toBe('tc__network__ไตรมิตรสัมพันธ์__res-1__0');
+  });
+});
+
+describe('Schedule Time Windows & Per-Network Service Flags', () => {
+  it('evaluates open, not_started, expired, and manual_closed windows accurately', () => {
+    const now = new Date(2026, 10, 15, 12, 0, 0); // 15 Nov 2026 12:00
+
+    expect(
+      evaluateTimeWindow(
+        { enabled: true, startAt: '2026-11-10T08:00', endAt: '2026-11-20T16:30' },
+        now
+      ).status
+    ).toBe('open');
+
+    expect(
+      evaluateTimeWindow(
+        { enabled: true, startAt: '2026-11-16T08:00', endAt: '2026-11-20T16:30' },
+        now
+      ).status
+    ).toBe('not_started');
+
+    expect(
+      evaluateTimeWindow(
+        { enabled: true, startAt: '2026-11-01T08:00', endAt: '2026-11-14T16:30' },
+        now
+      ).status
+    ).toBe('expired');
+
+    expect(
+      evaluateTimeWindow(
+        { enabled: false, startAt: '2026-11-10T08:00', endAt: '2026-11-20T16:30' },
+        now
+      ).status
+    ).toBe('manual_closed');
+  });
+
+  it('isolates per-network service flags from other networks and district locks', () => {
+    const systemLocks = {
+      allowViewResults: false,
+      allowDownloadCertificates: true,
+    };
+    const networkSchedules = {
+      'เครือข่าย A': { allowViewResults: true, allowDownloadCertificates: false },
+      'เครือข่าย B': { allowViewResults: false },
+    };
+
+    // Network A overrides global flags in both directions
+    expect(getEffectiveServiceFlag('network', 'เครือข่าย A', 'allowViewResults', systemLocks, networkSchedules)).toBe(true);
+    expect(getEffectiveServiceFlag('network', 'เครือข่าย A', 'allowDownloadCertificates', systemLocks, networkSchedules)).toBe(false);
+
+    // Network B keeps allowViewResults false, inherits allowDownloadCertificates true from global
+    expect(getEffectiveServiceFlag('network', 'เครือข่าย B', 'allowViewResults', systemLocks, networkSchedules)).toBe(false);
+    expect(getEffectiveServiceFlag('network', 'เครือข่าย B', 'allowDownloadCertificates', systemLocks, networkSchedules)).toBe(true);
+
+    // Unconfigured network falls back to systemLocks
+    expect(getEffectiveServiceFlag('network', 'เครือข่าย C', 'allowViewResults', systemLocks, networkSchedules)).toBe(false);
+
+    // District view always uses district systemLocks, never network overrides
+    expect(getEffectiveServiceFlag('district', 'เครือข่าย A', 'allowViewResults', systemLocks, networkSchedules)).toBe(false);
+    expect(getEffectiveServiceFlag('district', 'เครือข่าย A', 'allowDownloadCertificates', systemLocks, networkSchedules)).toBe(true);
+
+    // ALL networks view returns true if any network enabled the flag
+    expect(getEffectiveServiceFlag('network', 'ALL', 'allowViewResults', systemLocks, networkSchedules)).toBe(true);
+  });
+
+  it('blocks registration and edit for unconfigured or unopened network even when district is open', () => {
+    const unconfigured = getNetworkScheduleStatus({}, '3 วารีราชเดช', { allowRegistration: true, allowEditParticipants: true });
+    expect(unconfigured.isCustom).toBe(false);
+    expect(unconfigured.isCompetitionOpen).toBe(false);
+    expect(unconfigured.isActive).toBe(false);
+    expect(unconfigured.stageMeta.id).toBe('inactive');
+    expect(unconfigured.registration.isOpen).toBe(false);
+    expect(unconfigured.registration.status).toBe('competition_not_open');
+    expect(unconfigured.edit.isOpen).toBe(false);
+
+    const configuredClosed = getNetworkScheduleStatus(
+      { '3 วารีราชเดช': { isCompetitionOpen: false, allowRegistration: true, allowEditParticipants: true } },
+      '3 วารีราชเดช',
+      { allowRegistration: true }
+    );
+    expect(configuredClosed.registration.isOpen).toBe(false);
+    expect(configuredClosed.edit.isOpen).toBe(false);
+
+    const configuredOpen = getNetworkScheduleStatus(
+      { '1 ไตรมิตรสัมพันธ์': { isCompetitionOpen: true, allowRegistration: true, allowEditParticipants: true } },
+      '1 ไตรมิตรสัมพันธ์',
+      { allowRegistration: false }
+    );
+    expect(configuredOpen.registration.isOpen).toBe(true);
+    expect(configuredOpen.edit.isOpen).toBe(true);
+  });
+});
+
+describe('Firebase Auth Helpers & Published Results Projection (Batch 2)', () => {
+  it('normalizes login IDs and emails to canonical Firebase Auth emails', () => {
+    expect(toCanonicalAuthEmail('1035430001')).toBe('1035430001@silapa.local');
+    expect(toCanonicalAuthEmail('Admin')).toBe('admin@silapa.local');
+    expect(toCanonicalAuthEmail('Teacher@Gmail.com ')).toBe('teacher@gmail.com');
+    expect(toCanonicalAuthEmail('')).toBe('');
+  });
+
+  it('hashes and verifies passwords with unique salts via SHA-256 (no plaintext)', async () => {
+    const h1 = await hashPasswordSha256('Silapa@2569');
+    const h2 = await hashPasswordSha256('Silapa@2569');
+    expect(h1.startsWith('sha256:')).toBe(true);
+    expect(h1).not.toBe(h2); // unique random salt per hash
+    expect(await verifyPasswordHash('Silapa@2569', h1)).toBe(true);
+    expect(await verifyPasswordHash('Silapa@2569', h2)).toBe(true);
+    expect(await verifyPasswordHash('wrong-pass', h1)).toBe(false);
+  });
+
+  it('generates deterministic stage-scoped IDs for publishedResults', () => {
+    expect(buildPublishedResultDocId('district', 'res-101')).toBe('district__res-101');
+    expect(buildPublishedResultDocId('network', 'nres-202')).toBe('network__nres-202');
+  });
+
+  it('enforces District Admin Read-Only by default with Super Admin emergency network override', () => {
+    const superAdmin = { role: ROLES.SUPER_ADMIN, roles: [ROLES.SUPER_ADMIN] };
+    const netAdmin = { role: ROLES.NETWORK_ADMIN, roles: [ROLES.NETWORK_ADMIN], network: '1 ไตรมิตรสัมพันธ์' };
+    const districtDefault = { role: ROLES.DISTRICT_ADMIN, roles: [ROLES.DISTRICT_ADMIN] };
+    const districtOverrideAll = {
+      role: ROLES.DISTRICT_ADMIN,
+      roles: [ROLES.DISTRICT_ADMIN],
+      allowNetworkOverride: true,
+      overrideNetworks: [],
+    };
+    const districtOverrideScoped = {
+      role: ROLES.DISTRICT_ADMIN,
+      roles: [ROLES.DISTRICT_ADMIN],
+      allowNetworkOverride: true,
+      overrideNetworks: ['1 ไตรมิตรสัมพันธ์'],
+    };
+
+    expect(canUserEditNetworkData(superAdmin, '2 ยศบดินทร์')).toBe(true);
+    expect(canUserEditNetworkData(netAdmin, '1 ไตรมิตรสัมพันธ์')).toBe(true);
+    expect(canUserEditNetworkData(netAdmin, '2 ยศบดินทร์')).toBe(false);
+    expect(canUserEditNetworkData(districtDefault, '1 ไตรมิตรสัมพันธ์')).toBe(false);
+    expect(canUserEditNetworkData(districtOverrideAll, '2 ยศบดินทร์')).toBe(true);
+    expect(canUserEditNetworkData(districtOverrideScoped, '1 ไตรมิตรสัมพันธ์')).toBe(true);
+    expect(canUserEditNetworkData(districtOverrideScoped, '2 ยศบดินทร์')).toBe(false);
+  });
+});

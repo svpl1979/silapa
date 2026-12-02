@@ -1,7 +1,9 @@
-import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import * as firestoreService from '../firebase/firestore';
 import { getEffectiveLocks } from '../data/mockData';
 import { flattenMembersForLegacyFields } from '../utils/memberUtils';
+import { useAuth } from './AuthContext';
+import { applyThemeToDocument, getStoredTheme } from '../utils/themeConfig';
 
 export const getWorkflowKey = (stage, competitionId, network = '') =>
   stage === 'network'
@@ -62,6 +64,9 @@ const sortAndRankResults = (items, isNetwork = false) => {
 const CompetitionContext = createContext(null);
 
 export const CompetitionProvider = ({ children }) => {
+  const { user, roleMeta, effectiveRoles } = useAuth();
+  const reloadSeqRef = useRef(0);
+
   const [settings, setSettings] = useState(null);
   const [competitions, setCompetitions] = useState([]);
   const [participants, setParticipants] = useState([]);
@@ -74,50 +79,143 @@ export const CompetitionProvider = ({ children }) => {
   const [scoringWorkflows, setScoringWorkflows] = useState({});
   const [changeRequests, setChangeRequests] = useState([]);
   const [competitionSchedules, setCompetitionSchedules] = useState({});
+  const [networkCertTemplates, setNetworkCertTemplates] = useState({});
+  const [certTemplates, setCertTemplates] = useState({});
+  const [issuedCertificates, setIssuedCertificates] = useState([]);
+  const [certStaffRoster, setCertStaffRoster] = useState([]);
   const [loading, setLoading] = useState(true);
 
+  // Refs & sequential write queue to prevent stale-closure race conditions on rapid score/workflow updates (P8/P9)
+  const participantsRef = useRef([]);
+  const resultsRef = useRef([]);
+  const networkRegistrationsRef = useRef([]);
+  const networkResultsRef = useRef([]);
+  const scoringWorkflowsRef = useRef({});
+  const writeQueueRef = useRef(Promise.resolve());
+
+  useEffect(() => { participantsRef.current = participants; }, [participants]);
+  useEffect(() => { resultsRef.current = results; }, [results]);
+  useEffect(() => { networkRegistrationsRef.current = networkRegistrations; }, [networkRegistrations]);
+  useEffect(() => { networkResultsRef.current = networkResults; }, [networkResults]);
+  useEffect(() => { scoringWorkflowsRef.current = scoringWorkflows; }, [scoringWorkflows]);
+
+  // Apply stored theme immediately on boot, then sync with Firestore settings.themeColor
+  useEffect(() => {
+    applyThemeToDocument(settings?.themeColor || getStoredTheme());
+  }, [settings?.themeColor]);
+
+  const enqueueWrite = useCallback((fn) => {
+    const run = writeQueueRef.current.then(() => fn());
+    writeQueueRef.current = run.catch(() => {});
+    return run;
+  }, []);
+
   const reloadData = useCallback(async () => {
+    const seq = ++reloadSeqRef.current;
     setLoading(true);
     try {
-      const [sets, comps, parts, res, comms, schs, nets, netRegs, netRes, wfMap, reqList, schedMap] = await Promise.all([
+      // Phase 1: Fast Core Metadata (reuses loaded schools for networkGroups -> eliminates duplicate reads)
+      const [sets, comps, schs] = await Promise.all([
         firestoreService.getSettings(),
         firestoreService.getCompetitions(),
-        firestoreService.getParticipants(),
-        firestoreService.getResults(),
-        firestoreService.getCommittees(),
         firestoreService.getSchools(),
-        firestoreService.getNetworkGroups(),
-        firestoreService.getNetworkRegistrations(),
-        firestoreService.getNetworkResults(),
-        firestoreService.getScoringWorkflows(),
-        firestoreService.getChangeRequests(),
-        firestoreService.getCompetitionSchedules(),
       ]);
+      const nets = await firestoreService.getNetworkGroups(schs);
+      if (seq !== reloadSeqRef.current) return;
+
       setSettings(sets);
       setCompetitions(comps);
+      setSchools(schs);
+      setNetworkGroups(nets);
+      setLoading(false);
+
+      // Phase 2: Role-Scoped Operational Data (dramatically reduces Firestore reads at 3k-5k users)
+      const tier = roleMeta?.tier ?? 0;
+      const userNetwork = user?.network || '';
+      const networkScope = user && tier >= 1 && tier <= 2 && userNetwork ? { network: userNetwork } : {};
+      const partScope = user && tier === 2 && userNetwork ? { network: userNetwork } : {};
+      const isLoggedIn = Boolean(user);
+      const isStaff = isLoggedIn && (tier >= 2 || (effectiveRoles || []).includes('scorer'));
+
+      const [parts, res, comms, netRegs, netRes, schedMap, wfMap, reqList, netCertMap, certTmplMap, issuedCertList, staffRosterList] =
+        await Promise.all([
+          firestoreService.getParticipants(partScope),
+          isStaff
+            ? firestoreService.getResults()
+            : firestoreService.getPublishedResults({ stage: 'district' }),
+          firestoreService.getCommittees(),
+          firestoreService.getNetworkRegistrations(networkScope),
+          isStaff
+            ? firestoreService.getNetworkResults(networkScope)
+            : firestoreService.getPublishedResults({ stage: 'network', ...(networkScope.network ? { network: networkScope.network } : {}) }),
+          firestoreService.getCompetitionSchedules(),
+          firestoreService.getScoringWorkflows(),
+          isLoggedIn ? firestoreService.getChangeRequests() : Promise.resolve([]),
+          isLoggedIn ? firestoreService.getNetworkCertTemplates(networkScope) : Promise.resolve({}),
+          firestoreService.getCertTemplates(),
+          firestoreService.getIssuedCertificates(partScope),
+          isLoggedIn ? firestoreService.getCertStaffRoster(networkScope) : Promise.resolve([]),
+        ]);
+
+      if (seq !== reloadSeqRef.current) return;
+
       setParticipants(parts);
       setResults(res);
       setCommittees(comms);
-      setSchools(schs);
-      setNetworkGroups(nets);
       setNetworkRegistrations(netRegs);
       setNetworkResults(netRes);
+      setCompetitionSchedules(schedMap || {});
       setScoringWorkflows(wfMap || {});
       setChangeRequests(Array.isArray(reqList) ? reqList : []);
-      setCompetitionSchedules(schedMap || {});
+      setNetworkCertTemplates(netCertMap || {});
+      setCertTemplates(certTmplMap || {});
+      setIssuedCertificates(Array.isArray(issuedCertList) ? issuedCertList : []);
+      setCertStaffRoster(Array.isArray(staffRosterList) ? staffRosterList : []);
     } catch (e) {
       console.error("Error loading competition context data:", e);
     } finally {
-      setLoading(false);
+      if (seq === reloadSeqRef.current) {
+        setLoading(false);
+      }
     }
-  }, []);
+  }, [user?.uid, user?.id, user?.network, roleMeta?.tier, effectiveRoles]);
 
   useEffect(() => { reloadData(); }, [reloadData]);
 
+  // Real-time subscription to scoring_workflows (1 lightweight doc -> instant publish/confirm updates, Upgrade Item 7)
+  useEffect(() => {
+    const unsubscribe = firestoreService.subscribeScoringWorkflows((liveMap) => {
+      if (liveMap && typeof liveMap === 'object') {
+        scoringWorkflowsRef.current = liveMap;
+        setScoringWorkflows(liveMap);
+      }
+    });
+    return () => {
+      if (typeof unsubscribe === 'function') unsubscribe();
+    };
+  }, []);
+
+  // Merge live scoped competition results into context state without re-fetching entire collections (Upgrade Item 7)
+  const mergeLiveCompetitionResults = useCallback((stage, competitionId, network = '', liveItems = []) => {
+    if (!competitionId) return;
+    if (stage === 'network') {
+      const others = networkResultsRef.current.filter(
+        (r) => !(r.competitionId === competitionId && (!network || r.network === network))
+      );
+      const merged = [...others, ...liveItems];
+      networkResultsRef.current = merged;
+      setNetworkResults(merged);
+    } else {
+      const others = resultsRef.current.filter((r) => r.competitionId !== competitionId);
+      const merged = [...others, ...liveItems];
+      resultsRef.current = merged;
+      setResults(merged);
+    }
+  }, []);
+
   // ── District-level competition functions ─────────────────────
   const updateSettingsState = async (newSettings) => {
-    const merged = { ...(settings || {}), ...newSettings };
-    const updated = await firestoreService.saveSettings(merged);
+    const updated = await firestoreService.saveSettings(newSettings, settings || {});
     setSettings(updated);
     return updated;
   };
@@ -175,24 +273,24 @@ export const CompetitionProvider = ({ children }) => {
     });
   };
 
+  // Writes only networkSchedules[networkName] so Network Admins pass the scoped config rule
   const updateNetworkSchedule = async (networkName, scheduleData) => {
     if (!networkName) return null;
-    const nextSchedules = {
-      ...networkSchedules,
-      [networkName]: {
-        ...(networkSchedules[networkName] || {}),
-        ...scheduleData,
-        updatedAt: new Date().toISOString(),
-      },
+    const entry = {
+      ...(networkSchedules[networkName] || {}),
+      ...scheduleData,
+      updatedAt: new Date().toISOString(),
     };
-    return await updateSettingsState({ networkSchedules: nextSchedules });
+    const updated = await firestoreService.saveNetworkScheduleEntry(networkName, entry, settings || {});
+    setSettings(updated);
+    return updated;
   };
 
   const resetNetworkSchedule = async (networkName) => {
     if (!networkName) return null;
-    const nextSchedules = { ...networkSchedules };
-    delete nextSchedules[networkName];
-    return await updateSettingsState({ networkSchedules: nextSchedules });
+    const updated = await firestoreService.saveNetworkScheduleEntry(networkName, null, settings || {});
+    setSettings(updated);
+    return updated;
   };
 
   const addParticipantState = async (data) => {
@@ -217,29 +315,111 @@ export const CompetitionProvider = ({ children }) => {
   };
 
   const deleteParticipantState = async (id) => {
-    await firestoreService.deleteParticipant(id);
-    setParticipants(prev => prev.filter(p => p.id !== id));
+    return enqueueWrite(async () => {
+      const target = participantsRef.current.find((p) => p.id === id);
+      if (target && target.competitionId) {
+        const wfKey = getWorkflowKey('district', target.competitionId, '');
+        if (scoringWorkflowsRef.current?.[wfKey]?.status === 'confirmed') {
+          throw new Error('ไม่สามารถลบทีมในรายการที่ยืนยันผลเป็นทางการแล้ว กรุณายกเลิกประกาศผลก่อน');
+        }
+      }
+      await firestoreService.deleteParticipant(id);
+      const nextParts = participantsRef.current.filter((p) => p.id !== id);
+      participantsRef.current = nextParts;
+      setParticipants(nextParts);
+
+      // P22: Cascade-delete orphan district results for this team
+      const linkedResults = resultsRef.current.filter((r) => r.participantId === id);
+      if (linkedResults.length > 0) {
+        await Promise.all(linkedResults.map((r) => firestoreService.deleteResult(r.id)));
+        const nextResults = resultsRef.current.filter((r) => r.participantId !== id);
+        resultsRef.current = nextResults;
+        setResults(nextResults);
+      }
+
+      if (target?.competitionId) {
+        const remainingInComp = nextParts.filter(
+          (p) => p.competitionId === target.competitionId && p.status !== 'rejected'
+        );
+        if (remainingInComp.length === 0) {
+          const wfKey = getWorkflowKey('district', target.competitionId, '');
+          if (scoringWorkflowsRef.current?.[wfKey]) {
+            const resetWf = {
+              ...scoringWorkflowsRef.current[wfKey],
+              status: 'draft',
+              updatedAt: new Date().toISOString(),
+            };
+            const nextMap = { ...scoringWorkflowsRef.current, [wfKey]: resetWf };
+            scoringWorkflowsRef.current = nextMap;
+            setScoringWorkflows(nextMap);
+            await firestoreService.saveSingleScoringWorkflow(wfKey, resetWf);
+          }
+        } else if (linkedResults.length > 0) {
+          const inGroup = resultsRef.current.filter((r) => r.competitionId === target.competitionId);
+          const withRanks = sortAndRankResults(inGroup, false);
+          await Promise.all(
+            withRanks.map((r) =>
+              firestoreService.updateResult(r.id, {
+                rank: r.rank,
+                awardLevel: r.awardLevel,
+                ...(r.manualRank !== undefined ? { manualRank: r.manualRank } : {}),
+              })
+            )
+          );
+          const others = resultsRef.current.filter((r) => r.competitionId !== target.competitionId);
+          const merged = [...others, ...withRanks];
+          resultsRef.current = merged;
+          setResults(merged);
+        }
+      }
+    });
   };
 
   const saveResultState = async (data) => {
-    const created = await firestoreService.saveResult(data);
-    setResults(prev => [created, ...prev.filter(r => r.participantId !== data.participantId)]);
-    return created;
+    return enqueueWrite(async () => {
+      const created = await firestoreService.saveResult(data);
+      const next = [created, ...resultsRef.current.filter((r) => r.participantId !== data.participantId)];
+      resultsRef.current = next;
+      setResults(next);
+      return created;
+    });
   };
 
   const updateResultState = async (id, data) => {
-    const computedAward =
-      data.score !== undefined && !data.awardLevel
-        ? firestoreService.computeAwardLevel(data.score)
-        : data.awardLevel;
-    const payload = computedAward ? { ...data, awardLevel: computedAward } : data;
-    await firestoreService.updateResult(id, payload);
-    setResults(prev => prev.map(r => r.id === id ? { ...r, ...payload } : r));
+    return enqueueWrite(async () => {
+      const computedAward =
+        data.score !== undefined && !data.awardLevel
+          ? firestoreService.computeAwardLevel(data.score)
+          : data.awardLevel;
+      const payload = computedAward ? { ...data, awardLevel: computedAward } : data;
+      await firestoreService.updateResult(id, payload);
+      const next = resultsRef.current.map((r) => (r.id === id ? { ...r, ...payload } : r));
+      resultsRef.current = next;
+      setResults(next);
+    });
   };
 
   const deleteResultState = async (id) => {
-    await firestoreService.deleteResult(id);
-    setResults(prev => prev.filter(r => r.id !== id));
+    return enqueueWrite(async () => {
+      const target = resultsRef.current.find((r) => r.id === id);
+      await firestoreService.deleteResult(id);
+      const next = resultsRef.current.filter((r) => r.id !== id);
+      resultsRef.current = next;
+      setResults(next);
+      if (target?.competitionId) {
+        const inGroup = next.filter((r) => r.competitionId === target.competitionId);
+        const withRanks = sortAndRankResults(inGroup, false);
+        await Promise.all(
+          withRanks.map((r) =>
+            firestoreService.updateResult(r.id, { rank: r.rank, awardLevel: r.awardLevel })
+          )
+        );
+        const others = next.filter((r) => r.competitionId !== target.competitionId);
+        const merged = [...others, ...withRanks];
+        resultsRef.current = merged;
+        setResults(merged);
+      }
+    });
   };
 
   const addCommitteeState = async (data) => {
@@ -259,6 +439,12 @@ export const CompetitionProvider = ({ children }) => {
   };
 
   const transferNetworkWinnersState = async (networkName, competitionId) => {
+    if (!systemLocks?.districtCompetitionOpen) {
+      throw new Error(systemLocks?.districtClosedNote || 'การแข่งขันระดับเขตพื้นที่ยังไม่เปิดรับโอนข้อมูล');
+    }
+    if (!systemLocks?.allowTransferToDistrict) {
+      throw new Error('ระบบปิดรับการโอนตัวแทนเข้าสู่ระดับเขตพื้นที่อยู่ในขณะนี้');
+    }
     const res = await firestoreService.transferNetworkWinnersToDistrict(networkName, competitionId);
     await reloadData();
     return res;
@@ -382,42 +568,111 @@ export const CompetitionProvider = ({ children }) => {
   };
 
   const deleteNetworkRegistration = async (id) => {
-    await firestoreService.deleteNetworkRegistration(id);
-    setNetworkRegistrations(prev => prev.filter(r => r.id !== id));
+    return enqueueWrite(async () => {
+      const target = networkRegistrationsRef.current.find((r) => r.id === id);
+      if (target && target.competitionId) {
+        const wfKey = getWorkflowKey('network', target.competitionId, target.network || '');
+        if (scoringWorkflowsRef.current?.[wfKey]?.status === 'confirmed') {
+          throw new Error('ไม่สามารถลบทีมในรายการที่ยืนยันผลเป็นทางการแล้ว กรุณายกเลิกประกาศผลก่อน');
+        }
+      }
+      await firestoreService.deleteNetworkRegistration(id);
+      const nextRegs = networkRegistrationsRef.current.filter((r) => r.id !== id);
+      networkRegistrationsRef.current = nextRegs;
+      setNetworkRegistrations(nextRegs);
+
+      // P22: Cascade-delete linked network results & recalc remaining ranks
+      const linkedNetResults = networkResultsRef.current.filter((r) => r.networkRegId === id);
+      if (linkedNetResults.length > 0) {
+        await Promise.all(linkedNetResults.map((r) => firestoreService.deleteNetworkResult(r.id)));
+        const afterDel = networkResultsRef.current.filter((r) => r.networkRegId !== id);
+        networkResultsRef.current = afterDel;
+        setNetworkResults(afterDel);
+      }
+
+      if (target?.competitionId) {
+        const remainingInComp = nextRegs.filter(
+          (r) =>
+            r.competitionId === target.competitionId &&
+            r.network === target.network &&
+            r.status !== 'rejected'
+        );
+        if (remainingInComp.length === 0) {
+          const wfKey = getWorkflowKey('network', target.competitionId, target.network || '');
+          if (scoringWorkflowsRef.current?.[wfKey]) {
+            const resetWf = {
+              ...scoringWorkflowsRef.current[wfKey],
+              status: 'draft',
+              updatedAt: new Date().toISOString(),
+            };
+            const nextMap = { ...scoringWorkflowsRef.current, [wfKey]: resetWf };
+            scoringWorkflowsRef.current = nextMap;
+            setScoringWorkflows(nextMap);
+            await firestoreService.saveSingleScoringWorkflow(wfKey, resetWf);
+          }
+        } else if (linkedNetResults.length > 0) {
+          const inGroup = networkResultsRef.current.filter(
+            (r) => r.competitionId === target.competitionId && r.network === target.network
+          );
+          const rankedGroup = sortAndRankResults(inGroup, true);
+          await Promise.all(
+            rankedGroup.map((r) =>
+              firestoreService.updateNetworkResult(r.id, {
+                rank: r.rank,
+                awardLevel: r.awardLevel,
+                isSelectedForDistrict: r.isSelectedForDistrict,
+              })
+            )
+          );
+          const others = networkResultsRef.current.filter(
+            (r) => !(r.competitionId === target.competitionId && r.network === target.network)
+          );
+          const merged = [...others, ...rankedGroup];
+          networkResultsRef.current = merged;
+          setNetworkResults(merged);
+        }
+      }
+    });
   };
 
-  // Network Admin / Scorer: บันทึกผลคะแนน / อัปเดตผล (รองรับ ไม่มาแข่ง / ตัดสิทธิ์ และจัดอันดับเฉพาะทีมที่เข้าแข่ง)
+  // Network Admin / Scorer: บันทึกผลคะแนน / อัปเดตผล (queued เพื่อป้องกัน race condition เมื่อกรอกคะแนนติดกัน)
   const saveNetworkResult = async (data) => {
-    const attendanceStatus = data.attendanceStatus || 'competed';
-    const awardLevel = firestoreService.computeAwardLevel(data.score, attendanceStatus);
-    const saved = await firestoreService.saveNetworkResult({ ...data, attendanceStatus, awardLevel });
+    return enqueueWrite(async () => {
+      const attendanceStatus = data.attendanceStatus || 'competed';
+      const awardLevel = firestoreService.computeAwardLevel(data.score, attendanceStatus);
+      const saved = await firestoreService.saveNetworkResult({ ...data, attendanceStatus, awardLevel });
 
-    const updatedAll = [
-      saved,
-      ...networkResults.filter(r => r.id !== saved.id && r.networkRegId !== data.networkRegId),
-    ];
+      const updatedAll = [
+        saved,
+        ...networkResultsRef.current.filter(
+          (r) => r.id !== saved.id && r.networkRegId !== data.networkRegId
+        ),
+      ];
 
-    // Auto-rank within the same competitionId + network
-    const inGroup = updatedAll.filter(
-      r => r.competitionId === saved.competitionId && r.network === saved.network
-    );
-    const rankedGroup = sortAndRankResults(inGroup, true);
+      // Auto-rank within the same competitionId + network
+      const inGroup = updatedAll.filter(
+        (r) => r.competitionId === saved.competitionId && r.network === saved.network
+      );
+      const rankedGroup = sortAndRankResults(inGroup, true);
 
-    await Promise.all(
-      rankedGroup.map(r =>
-        firestoreService.updateNetworkResult(r.id, {
-          rank: r.rank,
-          awardLevel: r.awardLevel,
-          isSelectedForDistrict: r.isSelectedForDistrict,
-        })
-      )
-    );
+      await Promise.all(
+        rankedGroup.map((r) =>
+          firestoreService.updateNetworkResult(r.id, {
+            rank: r.rank,
+            awardLevel: r.awardLevel,
+            isSelectedForDistrict: r.isSelectedForDistrict,
+          })
+        )
+      );
 
-    const others = updatedAll.filter(
-      r => !(r.competitionId === saved.competitionId && r.network === saved.network)
-    );
-    setNetworkResults([...others, ...rankedGroup]);
-    return rankedGroup.find(r => r.id === saved.id) || saved;
+      const others = updatedAll.filter(
+        (r) => !(r.competitionId === saved.competitionId && r.network === saved.network)
+      );
+      const merged = [...others, ...rankedGroup];
+      networkResultsRef.current = merged;
+      setNetworkResults(merged);
+      return rankedGroup.find((r) => r.id === saved.id) || saved;
+    });
   };
 
   // Network Admin: เลือก/ยกเลิกเลือกตัวแทนระดับเขต (เฉพาะชนะเลิศอันดับ 1 และเข้าแข่งขันจริงเท่านั้น)
@@ -446,83 +701,136 @@ export const CompetitionProvider = ({ children }) => {
   };
 
   const deleteNetworkResultState = async (id) => {
-    await firestoreService.deleteNetworkResult(id);
-    setNetworkResults(prev => prev.filter(r => r.id !== id));
+    return enqueueWrite(async () => {
+      const target = networkResultsRef.current.find((r) => r.id === id);
+      await firestoreService.deleteNetworkResult(id);
+      const afterDel = networkResultsRef.current.filter((r) => r.id !== id);
+      networkResultsRef.current = afterDel;
+      setNetworkResults(afterDel);
+      if (target?.competitionId) {
+        const inGroup = afterDel.filter(
+          (r) => r.competitionId === target.competitionId && r.network === target.network
+        );
+        const rankedGroup = sortAndRankResults(inGroup, true);
+        await Promise.all(
+          rankedGroup.map((r) =>
+            firestoreService.updateNetworkResult(r.id, {
+              rank: r.rank,
+              awardLevel: r.awardLevel,
+              isSelectedForDistrict: r.isSelectedForDistrict,
+            })
+          )
+        );
+        const others = afterDel.filter(
+          (r) => !(r.competitionId === target.competitionId && r.network === target.network)
+        );
+        const merged = [...others, ...rankedGroup];
+        networkResultsRef.current = merged;
+        setNetworkResults(merged);
+      }
+    });
   };
 
   // Auto-rank: จัดอันดับผลใหม่ตามคะแนน (ยกเว้นไม่มาแข่ง/ตัดสิทธิ์ และรองรับ manualRank เมื่อคะแนนเท่ากัน)
   const recalcNetworkRanks = async (competitionId, network, overrideList = null) => {
-    const source = overrideList || networkResults;
-    const inGroup = source.filter(
-      r => r.competitionId === competitionId && r.network === network
-    );
-    const withRanks = sortAndRankResults(inGroup, true);
+    return enqueueWrite(async () => {
+      const source = overrideList || networkResultsRef.current;
+      const inGroup = source.filter(
+        (r) => r.competitionId === competitionId && r.network === network
+      );
+      const withRanks = sortAndRankResults(inGroup, true);
 
-    await Promise.all(
-      withRanks.map(r =>
-        firestoreService.updateNetworkResult(r.id, {
-          rank: r.rank,
-          awardLevel: r.awardLevel,
-          isSelectedForDistrict: r.isSelectedForDistrict,
-          ...(r.manualRank !== undefined ? { manualRank: r.manualRank } : {}),
-        })
-      )
-    );
+      await Promise.all(
+        withRanks.map((r) =>
+          firestoreService.updateNetworkResult(r.id, {
+            rank: r.rank,
+            awardLevel: r.awardLevel,
+            isSelectedForDistrict: r.isSelectedForDistrict,
+            ...(r.manualRank !== undefined ? { manualRank: r.manualRank } : {}),
+          })
+        )
+      );
 
-    const others = source.filter(
-      r => !(r.competitionId === competitionId && r.network === network)
-    );
-    setNetworkResults([...others, ...withRanks]);
+      const others = source.filter(
+        (r) => !(r.competitionId === competitionId && r.network === network)
+      );
+      const merged = [...others, ...withRanks];
+      networkResultsRef.current = merged;
+      setNetworkResults(merged);
+    });
   };
 
   const recalcDistrictRanks = async (competitionId, overrideList = null) => {
-    const source = overrideList || results;
-    const inGroup = source.filter(r => r.competitionId === competitionId);
-    const withRanks = sortAndRankResults(inGroup, false);
+    return enqueueWrite(async () => {
+      const source = overrideList || resultsRef.current;
+      const inGroup = source.filter((r) => r.competitionId === competitionId);
+      const withRanks = sortAndRankResults(inGroup, false);
 
-    await Promise.all(
-      withRanks.map(r =>
-        firestoreService.updateResult(r.id, {
-          rank: r.rank,
-          awardLevel: r.awardLevel,
-          ...(r.manualRank !== undefined ? { manualRank: r.manualRank } : {}),
-        })
-      )
-    );
+      await Promise.all(
+        withRanks.map((r) =>
+          firestoreService.updateResult(r.id, {
+            rank: r.rank,
+            awardLevel: r.awardLevel,
+            ...(r.manualRank !== undefined ? { manualRank: r.manualRank } : {}),
+          })
+        )
+      );
 
-    const others = source.filter(r => r.competitionId !== competitionId);
-    setResults([...others, ...withRanks]);
+      const others = source.filter((r) => r.competitionId !== competitionId);
+      const merged = [...others, ...withRanks];
+      resultsRef.current = merged;
+      setResults(merged);
+    });
   };
 
-  // Scoring Workflow & Audit Log per competition
+  // Scoring Workflow & Audit Log per competition (queued to prevent dropped history entries on rapid saves)
   const updateScoringWorkflow = async (stage, competitionId, network = '', patch = {}, auditEntry = null) => {
-    const key = getWorkflowKey(stage, competitionId, network);
-    const prevWf = scoringWorkflows[key] || {
-      status: 'draft',
-      noteToAdmin: '',
-      adminReturnNote: '',
-      history: [],
-    };
-    const nextHistory = auditEntry
-      ? [
-          {
-            at: new Date().toISOString(),
-            ...auditEntry,
-          },
-          ...(prevWf.history || []),
-        ].slice(0, 100)
-      : prevWf.history || [];
+    return enqueueWrite(async () => {
+      const key = getWorkflowKey(stage, competitionId, network);
+      const currentMap = scoringWorkflowsRef.current || {};
+      const prevWf = currentMap[key] || {
+        status: 'draft',
+        noteToAdmin: '',
+        adminReturnNote: '',
+        history: [],
+      };
+      const nextHistory = auditEntry
+        ? [
+            {
+              at: new Date().toISOString(),
+              ...auditEntry,
+            },
+            ...(prevWf.history || []),
+          ].slice(0, 100)
+        : prevWf.history || [];
 
-    const nextWf = {
-      ...prevWf,
-      ...patch,
-      history: nextHistory,
-      updatedAt: new Date().toISOString(),
-    };
-    const nextMap = { ...scoringWorkflows, [key]: nextWf };
-    setScoringWorkflows(nextMap);
-    await firestoreService.saveScoringWorkflows(nextMap);
-    return nextWf;
+      const nextWf = {
+        ...prevWf,
+        ...patch,
+        history: nextHistory,
+        updatedAt: new Date().toISOString(),
+      };
+      const nextMap = { ...currentMap, [key]: nextWf };
+      scoringWorkflowsRef.current = nextMap;
+      setScoringWorkflows(nextMap);
+      await firestoreService.saveSingleScoringWorkflow(key, nextWf);
+
+      // Keep public-safe `publishedResults` projection strictly in sync (Upgrade Item 5)
+      const isNowPublished = nextWf.status === 'published' || nextWf.status === 'confirmed';
+      const wasPublished = prevWf.status === 'published' || prevWf.status === 'confirmed';
+      const netScope = stage === 'network' ? network : '';
+      if (isNowPublished) {
+        const sourceList = stage === 'network' ? networkResultsRef.current : resultsRef.current;
+        await firestoreService.syncPublishedResultsForCompetition(stage, competitionId, netScope, sourceList).catch((err) => {
+          console.warn('Warning: failed to sync publishedResults:', err);
+        });
+      } else if (wasPublished) {
+        await firestoreService.unpublishResultsForCompetition(stage, competitionId, netScope).catch((err) => {
+          console.warn('Warning: failed to unpublish publishedResults:', err);
+        });
+      }
+      return nextWf;
+    });
   };
 
   const isCompetitionOfficiallyConfirmed = useCallback(
@@ -532,6 +840,68 @@ export const CompetitionProvider = ({ children }) => {
     },
     [scoringWorkflows]
   );
+
+  const isCompetitionPublished = useCallback(
+    (stage, competitionId, network = '') => {
+      const key = getWorkflowKey(stage, competitionId, network);
+      const st = scoringWorkflows?.[key]?.status;
+      return st === 'published' || st === 'confirmed';
+    },
+    [scoringWorkflows]
+  );
+
+  const publishCompetitionResult = async (stage, competitionId, network = '', actorName = 'แอดมิน') => {
+    const netScope = stage === 'network' ? network : '';
+    if (stage === 'network') {
+      await recalcNetworkRanks(competitionId, netScope);
+    } else {
+      await recalcDistrictRanks(competitionId);
+    }
+    const nowIso = new Date().toISOString();
+    return await updateScoringWorkflow(
+      stage,
+      competitionId,
+      netScope,
+      {
+        status: 'published',
+        publishedAt: nowIso,
+        publishedBy: actorName,
+        unpublishedAt: null,
+      },
+      {
+        by: actorName,
+        action: 'ประกาศผลการแข่งขัน',
+        detail: 'ตรวจสอบความถูกต้องและประกาศผลต่อสาธารณะแล้ว',
+      }
+    );
+  };
+
+  const unpublishCompetitionResult = async (
+    stage,
+    competitionId,
+    network = '',
+    actorName = 'แอดมิน',
+    reason = ''
+  ) => {
+    const netScope = stage === 'network' ? network : '';
+    const nowIso = new Date().toISOString();
+    return await updateScoringWorkflow(
+      stage,
+      competitionId,
+      netScope,
+      {
+        status: 'draft',
+        unpublishedAt: nowIso,
+        unpublishedBy: actorName,
+        unpublishReason: reason,
+      },
+      {
+        by: actorName,
+        action: 'ยกเลิกประกาศผล',
+        detail: reason || 'ยกเลิกประกาศผลเพื่อตรวจสอบ/แก้ไขคะแนน',
+      }
+    );
+  };
 
   // Change Requests / Petitions (คำร้องแก้ไขคำสะกด / เปลี่ยนตัว / เพิ่มสมาชิก)
   const addChangeRequest = async (data) => {
@@ -550,15 +920,24 @@ export const CompetitionProvider = ({ children }) => {
       ],
       ...data,
     };
-    const nextList = [newReq, ...changeRequests];
-    setChangeRequests(nextList);
-    await firestoreService.saveChangeRequests(nextList);
+    const serverList = await firestoreService.upsertChangeRequest(newReq);
+    setChangeRequests(serverList);
     return newReq;
   };
 
   const approveChangeRequest = async (reqId, reviewerName = 'แอดมิน', reviewNote = '') => {
     const req = changeRequests.find(r => r.id === reqId);
     if (!req) throw new Error('ไม่พบคำร้องที่ต้องการอนุมัติ');
+
+    // P3: Enforce official-confirmation lock even for previously submitted substitution/add petitions
+    const wfKey = getWorkflowKey(req.stage || 'network', req.competitionId, req.stage === 'network' ? req.network || '' : '');
+    const isConfirmed = scoringWorkflowsRef.current?.[wfKey]?.status === 'confirmed';
+    if (isConfirmed && req.type !== 'spelling') {
+      throw new Error(
+        'ไม่สามารถอนุมัติคำร้องเปลี่ยนตัวหรือเพิ่มสมาชิกได้ เนื่องจากรายการนี้ยืนยันผลเป็นทางการแล้ว (อนุมัติได้เฉพาะคำร้องแก้ไขคำสะกดเท่านั้น)'
+      );
+    }
+
     const nowIso = new Date().toISOString();
 
     const flattened = flattenMembersForLegacyFields(
@@ -609,83 +988,81 @@ export const CompetitionProvider = ({ children }) => {
       }
     }
 
-    const nextList = changeRequests.map(r =>
-      r.id === reqId
-        ? {
-            ...r,
-            status: 'approved',
-            reviewedBy: reviewerName,
-            reviewedAt: nowIso,
-            reviewNote,
-            history: [
-              { at: nowIso, by: reviewerName, action: 'อนุมัติและอัปเดตข้อมูลแล้ว', detail: reviewNote || 'สำเร็จ' },
-              ...(r.history || []),
-            ],
-          }
-        : r
-    );
-    setChangeRequests(nextList);
-    await firestoreService.saveChangeRequests(nextList);
+    const updatedReq = {
+      ...req,
+      status: 'approved',
+      reviewedBy: reviewerName,
+      reviewedAt: nowIso,
+      reviewNote,
+      history: [
+        { at: nowIso, by: reviewerName, action: 'อนุมัติและอัปเดตข้อมูลแล้ว', detail: reviewNote || 'สำเร็จ' },
+        ...(req.history || []),
+      ],
+    };
+    const serverList = await firestoreService.upsertChangeRequest(updatedReq);
+    setChangeRequests(serverList);
   };
 
   const rejectChangeRequest = async (reqId, reviewerName = 'แอดมิน', reviewNote = '') => {
+    const req = changeRequests.find((r) => r.id === reqId);
+    if (!req) return;
     const nowIso = new Date().toISOString();
-    const nextList = changeRequests.map(r =>
-      r.id === reqId
-        ? {
-            ...r,
-            status: 'rejected',
-            reviewedBy: reviewerName,
-            reviewedAt: nowIso,
-            reviewNote,
-            history: [
-              { at: nowIso, by: reviewerName, action: 'ไม่อนุมัติคำร้อง', detail: reviewNote || '' },
-              ...(r.history || []),
-            ],
-          }
-        : r
-    );
-    setChangeRequests(nextList);
-    await firestoreService.saveChangeRequests(nextList);
+    const updatedReq = {
+      ...req,
+      status: 'rejected',
+      reviewedBy: reviewerName,
+      reviewedAt: nowIso,
+      reviewNote,
+      history: [
+        { at: nowIso, by: reviewerName, action: 'ไม่อนุมัติคำร้อง', detail: reviewNote || '' },
+        ...(req.history || []),
+      ],
+    };
+    const serverList = await firestoreService.upsertChangeRequest(updatedReq);
+    setChangeRequests(serverList);
   };
 
   const deleteChangeRequest = async (reqId) => {
-    const nextList = changeRequests.filter(r => r.id !== reqId);
-    setChangeRequests(nextList);
-    await firestoreService.saveChangeRequests(nextList);
+    const serverList = await firestoreService.removeChangeRequest(reqId);
+    setChangeRequests(serverList);
   };
 
-  // Per-Competition Schedules & Venues
+  // Per-Competition Schedules & Venues (atomic per-key merge)
   const saveCompetitionSchedule = async (stage, competitionId, network = '', patch = {}) => {
     const key = getScheduleKey(stage, competitionId, network);
-    const nextMap = {
-      ...competitionSchedules,
-      [key]: {
-        ...(competitionSchedules[key] || {}),
-        ...patch,
-        updatedAt: new Date().toISOString(),
-      },
+    const updatedEntry = {
+      ...(competitionSchedules[key] || {}),
+      ...patch,
+      updatedAt: new Date().toISOString(),
     };
+    const nextMap = { ...competitionSchedules, [key]: updatedEntry };
     setCompetitionSchedules(nextMap);
-    await firestoreService.saveCompetitionSchedules(nextMap);
-    return nextMap[key];
+    await firestoreService.mergeCompetitionSchedules({ [key]: updatedEntry });
+    return updatedEntry;
   };
 
   const bulkSaveCompetitionSchedules = async (entries = []) => {
-    const nextMap = { ...competitionSchedules };
+    const partial = {};
     const nowIso = new Date().toISOString();
     entries.forEach(({ stage, competitionId, network = '', patch }) => {
       const key = getScheduleKey(stage, competitionId, network);
-      nextMap[key] = { ...(nextMap[key] || {}), ...patch, updatedAt: nowIso };
+      partial[key] = { ...(competitionSchedules[key] || {}), ...patch, updatedAt: nowIso };
     });
+    const nextMap = { ...competitionSchedules, ...partial };
     setCompetitionSchedules(nextMap);
-    await firestoreService.saveCompetitionSchedules(nextMap);
+    await firestoreService.mergeCompetitionSchedules(partial);
     return nextMap;
   };
 
   // Network Admin: โอนตัวแทนที่เลือก (เฉพาะชนะเลิศอันดับ 1 และเข้าแข่งจริง) เข้าสู่ระดับเขตจริง
   // รองรับทั้งโอนทั้งหมดในกลุ่มเครือข่าย หรือโอนเฉพาะรายการแข่งขัน (competitionId)
   const transferSelectedToDistrict = async (network, competitionId = null) => {
+    if (!systemLocks?.districtCompetitionOpen) {
+      throw new Error(systemLocks?.districtClosedNote || 'การแข่งขันระดับเขตพื้นที่ยังไม่เปิดรับโอนข้อมูล');
+    }
+    if (!systemLocks?.allowTransferToDistrict) {
+      throw new Error('ระบบปิดรับการโอนตัวแทนเข้าสู่ระดับเขตพื้นที่อยู่ในขณะนี้');
+    }
     const toTransfer = networkResults.filter(
       r =>
         r.network === network &&
@@ -711,7 +1088,34 @@ export const CompetitionProvider = ({ children }) => {
       );
 
       if (duplicate) {
-        skippedCount += 1;
+        if (duplicate.status === 'rejected') {
+          const nowIso = new Date().toISOString();
+          await updateParticipantState(duplicate.id, {
+            competitionName: resItem.competitionName,
+            competitionCode: reg?.competitionCode || duplicate.competitionCode || '',
+            group: reg?.group || duplicate.group || '',
+            schoolName: resItem.schoolName,
+            network: resItem.network,
+            studentName: resItem.studentName,
+            studentLevel: reg?.studentLevel || duplicate.studentLevel || '',
+            teacherName: resItem.teacherName || reg?.teacherName || '',
+            teacherPhone: reg?.teacherPhone || '',
+            phone: reg?.teacherPhone || '',
+            students: reg?.students || [],
+            teachers: reg?.teachers || [],
+            status: 'pending',
+            districtApprovalStatus: 'pending',
+            districtRejectReason: '',
+            networkScore: resItem.score,
+            networkRank: resItem.rank,
+            networkAward: resItem.awardLevel,
+            transferredFromNetwork: resItem.network,
+            transferredAt: nowIso,
+          });
+          transferredCount += 1;
+        } else {
+          skippedCount += 1;
+        }
       } else {
         await addParticipantState({
           id: `dist-${resItem.networkRegId}`,
@@ -729,7 +1133,9 @@ export const CompetitionProvider = ({ children }) => {
           phone: reg?.teacherPhone || '',
           students: reg?.students || [],
           teachers: reg?.teachers || [],
-          status: 'approved',
+          status: 'pending',
+          districtApprovalStatus: 'pending',
+          districtRejectReason: '',
           stage: 'district',
           sourceNetworkRegId: resItem.networkRegId,
           sourceNetworkResultId: resItem.id,
@@ -746,6 +1152,7 @@ export const CompetitionProvider = ({ children }) => {
       await firestoreService.updateNetworkResult(resItem.id, {
         isTransferredToDistrict: true,
         transferredAt,
+        districtReturnNote: '',
       });
       transferredIds.push({ id: resItem.id, transferredAt });
     }
@@ -755,13 +1162,141 @@ export const CompetitionProvider = ({ children }) => {
       setNetworkResults(prev =>
         prev.map(r =>
           idMap.has(r.id)
-            ? { ...r, isTransferredToDistrict: true, transferredAt: idMap.get(r.id) }
+            ? { ...r, isTransferredToDistrict: true, transferredAt: idMap.get(r.id), districtReturnNote: '' }
             : r
         )
       );
     }
 
     return { transferredCount, skippedCount };
+  };
+
+  // เขตพื้นที่ตรวจสอบอนุมัติตัวแทน / ส่งกลับเครือข่าย (อิสระจากฝั่งเครือข่าย)
+  const approveDistrictParticipant = async (participantId, reviewerName = 'แอดมินเขตพื้นที่') => {
+    const nowIso = new Date().toISOString();
+    return await updateParticipantState(participantId, {
+      status: 'approved',
+      districtApprovalStatus: 'approved',
+      districtApprovedBy: reviewerName,
+      districtApprovedAt: nowIso,
+      districtRejectReason: '',
+    });
+  };
+
+  const approveDistrictCompetitionParticipants = async (competitionId, reviewerName = 'แอดมินเขตพื้นที่') => {
+    const pendingList = (participants || []).filter(
+      (p) => p.competitionId === competitionId && p.status === 'pending'
+    );
+    const nowIso = new Date().toISOString();
+    for (const item of pendingList) {
+      await updateParticipantState(item.id, {
+        status: 'approved',
+        districtApprovalStatus: 'approved',
+        districtApprovedBy: reviewerName,
+        districtApprovedAt: nowIso,
+        districtRejectReason: '',
+      });
+    }
+    return pendingList.length;
+  };
+
+  const returnDistrictParticipantToNetwork = async (
+    participantId,
+    reason = '',
+    reviewerName = 'แอดมินเขตพื้นที่'
+  ) => {
+    const target = (participants || []).find((p) => p.id === participantId);
+    const nowIso = new Date().toISOString();
+    await updateParticipantState(participantId, {
+      status: 'rejected',
+      districtApprovalStatus: 'rejected',
+      districtRejectReason: reason,
+      districtReviewedBy: reviewerName,
+      districtReviewedAt: nowIso,
+    });
+
+    if (target?.sourceNetworkResultId) {
+      await firestoreService.updateNetworkResult(target.sourceNetworkResultId, {
+        isTransferredToDistrict: false,
+        districtReturnNote: reason || 'ส่งกลับจากเขตพื้นที่เพื่อตรวจสอบ/แก้ไข',
+        districtReturnedAt: nowIso,
+      });
+      setNetworkResults((prev) =>
+        prev.map((r) =>
+          r.id === target.sourceNetworkResultId
+            ? {
+                ...r,
+                isTransferredToDistrict: false,
+                districtReturnNote: reason || 'ส่งกลับจากเขตพื้นที่เพื่อตรวจสอบ/แก้ไข',
+                districtReturnedAt: nowIso,
+              }
+            : r
+        )
+      );
+    }
+    return true;
+  };
+
+  const saveNetworkCertTemplateState = async (networkName, templateData) => {
+    if (!networkName) return null;
+    const saved = await firestoreService.saveNetworkCertTemplate(networkName, templateData);
+    if (saved) {
+      setNetworkCertTemplates((prev) => ({ ...prev, [networkName]: saved }));
+    }
+    return saved;
+  };
+
+  const resetNetworkCertTemplateState = async (networkName) => {
+    if (!networkName) return false;
+    await firestoreService.resetNetworkCertTemplate(networkName);
+    setNetworkCertTemplates((prev) => {
+      const next = { ...prev };
+      delete next[networkName];
+      return next;
+    });
+    return true;
+  };
+
+  // Upgraded Canvas Certificate System (4 recipient roles across District & Network)
+  const saveCertTemplateState = async (templateKey, data) => {
+    const saved = await firestoreService.saveCertTemplate(templateKey, data);
+    if (saved) {
+      setCertTemplates((prev) => ({ ...prev, [templateKey]: saved }));
+    }
+    return saved;
+  };
+
+  const issueCertificateState = async (data) => {
+    const created = await firestoreService.issueCertificateRecord(data);
+    setIssuedCertificates((prev) => [created, ...prev.filter((c) => c.id !== created.id)]);
+    return created;
+  };
+
+  const revokeIssuedCertificateState = async (certId) => {
+    await firestoreService.deleteIssuedCertificate(certId);
+    setIssuedCertificates((prev) => prev.filter((c) => c.id !== certId));
+    return true;
+  };
+
+  const markCertificateDownloadedState = async (certId) => {
+    await firestoreService.markIssuedCertificateDownloaded(certId);
+    const nowIso = new Date().toISOString();
+    setIssuedCertificates((prev) =>
+      prev.map((c) => (c.id === certId ? { ...c, downloaded: true, downloadedAt: nowIso } : c))
+    );
+    return true;
+  };
+
+  const addCertStaffMemberState = async (data) => {
+    const created = await firestoreService.addCertStaffMember(data);
+    setCertStaffRoster((prev) => [created, ...prev.filter((s) => s.id !== created.id)]);
+    return created;
+  };
+
+  const deleteCertStaffMemberState = async (id) => {
+    await firestoreService.deleteCertStaffMember(id);
+    setCertStaffRoster((prev) => prev.filter((s) => s.id !== id));
+    return true;
   };
 
   return (
@@ -821,6 +1356,9 @@ export const CompetitionProvider = ({ children }) => {
         deleteNetworkResult: deleteNetworkResultState,
         toggleSelectForDistrict,
         transferSelectedToDistrict,
+        approveDistrictParticipant,
+        approveDistrictCompetitionParticipants,
+        returnDistrictParticipantToNetwork,
         recalcNetworkRanks,
         recalcDistrictRanks,
 
@@ -828,6 +1366,10 @@ export const CompetitionProvider = ({ children }) => {
         scoringWorkflows,
         updateScoringWorkflow,
         isCompetitionOfficiallyConfirmed,
+        isCompetitionPublished,
+        publishCompetitionResult,
+        unpublishCompetitionResult,
+        mergeLiveCompetitionResults,
 
         // Change Requests / Petitions
         changeRequests,
@@ -840,6 +1382,22 @@ export const CompetitionProvider = ({ children }) => {
         competitionSchedules,
         saveCompetitionSchedule,
         bulkSaveCompetitionSchedules,
+
+        // Per-Network Certificate Templates (legacy & settings merge)
+        networkCertTemplates,
+        saveNetworkCertTemplate: saveNetworkCertTemplateState,
+        resetNetworkCertTemplate: resetNetworkCertTemplateState,
+
+        // Canvas Certificate System (4 recipient roles + verification)
+        certTemplates,
+        saveCertTemplate: saveCertTemplateState,
+        issuedCertificates,
+        issueCertificate: issueCertificateState,
+        revokeIssuedCertificate: revokeIssuedCertificateState,
+        markCertificateDownloaded: markCertificateDownloadedState,
+        certStaffRoster,
+        addCertStaffMember: addCertStaffMemberState,
+        deleteCertStaffMember: deleteCertStaffMemberState,
       }}
     >
       {children}

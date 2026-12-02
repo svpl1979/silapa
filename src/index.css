@@ -1,5 +1,146 @@
 @import "tailwindcss";
 
+@theme {
+  --font-prompt: 'Prompt', 'Sarabun', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-sarabun: 'Sarabun', 'Prompt', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-trirong: 'Trirong', 'Sarabun', -apple-system, BlinkMacSystemFont, serif;
+  --font-sans: 'Sarabun', 'Prompt', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: 'Sarabun', 'Prompt', ui-monospace, SFMono-Regular, monospace;
+}
+
+.font-mono {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ===============================================================
+   MULTI-THEME COLOR SYSTEM (blue | emerald | pink | purple)
+   =============================================================== */
+:root,
+:root[data-theme="blue"] {
+  --theme-nav-gradient: linear-gradient(90deg, #0052cc 0%, #0066e6 50%, #0091ea 100%);
+  --theme-bg-tint: transparent;
+}
+
+:root[data-theme="emerald"] {
+  --theme-nav-gradient: linear-gradient(90deg, #047857 0%, #059669 50%, #14b8a6 100%);
+  --theme-bg-tint: linear-gradient(135deg, rgba(16, 185, 129, 0.14) 0%, rgba(20, 184, 166, 0.08) 50%, rgba(236, 253, 245, 0.18) 100%);
+  --color-blue-50: #ecfdf5;
+  --color-blue-100: #d1fae5;
+  --color-blue-200: #a7f3d0;
+  --color-blue-300: #6ee7b7;
+  --color-blue-400: #34d399;
+  --color-blue-500: #10b981;
+  --color-blue-600: #059669;
+  --color-blue-700: #047857;
+  --color-blue-800: #065f46;
+  --color-blue-900: #064e3b;
+  --color-sky-50: #f0fdfa;
+  --color-sky-100: #ccfbf1;
+  --color-sky-200: #99f6e4;
+  --color-sky-300: #5eead4;
+  --color-sky-400: #2dd4bf;
+  --color-sky-500: #14b8a6;
+  --color-sky-600: #0d9488;
+  --color-sky-700: #0f766e;
+  --color-indigo-50: #ecfdf5;
+  --color-indigo-100: #d1fae5;
+  --color-indigo-200: #a7f3d0;
+  --color-indigo-500: #10b981;
+  --color-indigo-600: #059669;
+  --color-indigo-700: #047857;
+  --color-indigo-800: #065f46;
+}
+
+:root[data-theme="pink"] {
+  --theme-nav-gradient: linear-gradient(90deg, #be185d 0%, #db2777 50%, #f43f5e 100%);
+  --theme-bg-tint: linear-gradient(135deg, rgba(236, 72, 153, 0.14) 0%, rgba(244, 114, 182, 0.08) 50%, rgba(253, 242, 248, 0.22) 100%);
+  --color-blue-50: #fdf2f8;
+  --color-blue-100: #fce7f3;
+  --color-blue-200: #fbcfe8;
+  --color-blue-300: #f9a8d4;
+  --color-blue-400: #f472b6;
+  --color-blue-500: #ec4899;
+  --color-blue-600: #db2777;
+  --color-blue-700: #be185d;
+  --color-blue-800: #9d174d;
+  --color-blue-900: #831843;
+  --color-sky-50: #fff1f2;
+  --color-sky-100: #ffe4e6;
+  --color-sky-200: #fecdd3;
+  --color-sky-300: #fda4af;
+  --color-sky-400: #fb7185;
+  --color-sky-500: #f43f5e;
+  --color-sky-600: #e11d48;
+  --color-sky-700: #be123c;
+  --color-indigo-50: #fdf2f8;
+  --color-indigo-100: #fce7f3;
+  --color-indigo-200: #fbcfe8;
+  --color-indigo-500: #ec4899;
+  --color-indigo-600: #db2777;
+  --color-indigo-700: #be185d;
+  --color-indigo-800: #9d174d;
+}
+
+:root[data-theme="blush"] {
+  --theme-nav-gradient: linear-gradient(90deg, #ec6fa8 0%, #f48fb1 50%, #f8a5c2 100%);
+  --theme-bg-tint: linear-gradient(135deg, rgba(249, 168, 212, 0.22) 0%, rgba(252, 231, 243, 0.25) 55%, rgba(255, 241, 242, 0.28) 100%);
+  --color-blue-50: #fff5f8;
+  --color-blue-100: #ffe4ee;
+  --color-blue-200: #fccde0;
+  --color-blue-300: #f9a8d4;
+  --color-blue-400: #f48fb1;
+  --color-blue-500: #f06292;
+  --color-blue-600: #e5598a;
+  --color-blue-700: #d1477a;
+  --color-blue-800: #b23867;
+  --color-blue-900: #8f2d54;
+  --color-sky-50: #fff7fa;
+  --color-sky-100: #ffebf2;
+  --color-sky-200: #fed7e6;
+  --color-sky-300: #fbb6d0;
+  --color-sky-400: #f68bb6;
+  --color-sky-500: #f06ea3;
+  --color-sky-600: #e2558d;
+  --color-sky-700: #c74176;
+  --color-indigo-50: #fff5f8;
+  --color-indigo-100: #ffe4ee;
+  --color-indigo-200: #fccde0;
+  --color-indigo-500: #f06292;
+  --color-indigo-600: #e5598a;
+  --color-indigo-700: #d1477a;
+  --color-indigo-800: #b23867;
+}
+
+:root[data-theme="purple"] {
+  --theme-nav-gradient: linear-gradient(90deg, #5b21b6 0%, #7c3aed 50%, #a855f7 100%);
+  --theme-bg-tint: linear-gradient(135deg, rgba(124, 58, 237, 0.14) 0%, rgba(168, 85, 247, 0.08) 50%, rgba(245, 243, 255, 0.22) 100%);
+  --color-blue-50: #f5f3ff;
+  --color-blue-100: #ede9fe;
+  --color-blue-200: #ddd6fe;
+  --color-blue-300: #c4b5fd;
+  --color-blue-400: #a78bfa;
+  --color-blue-500: #8b5cf6;
+  --color-blue-600: #7c3aed;
+  --color-blue-700: #6d28d9;
+  --color-blue-800: #5b21b6;
+  --color-blue-900: #4c1d95;
+  --color-sky-50: #faf5ff;
+  --color-sky-100: #f3e8ff;
+  --color-sky-200: #e9d5ff;
+  --color-sky-300: #d8b4fe;
+  --color-sky-400: #c084fc;
+  --color-sky-500: #a855f7;
+  --color-sky-600: #9333ea;
+  --color-sky-700: #7e22ce;
+  --color-indigo-50: #f5f3ff;
+  --color-indigo-100: #ede9fe;
+  --color-indigo-200: #ddd6fe;
+  --color-indigo-500: #8b5cf6;
+  --color-indigo-600: #7c3aed;
+  --color-indigo-700: #6d28d9;
+  --color-indigo-800: #5b21b6;
+}
+
 @layer base {
   html {
     font-size: 17.5px;

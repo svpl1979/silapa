@@ -610,6 +610,14 @@ export function getNavTopicMeta(path, label = '') {
         bgPill: 'bg-blue-50',
         shadow: 'shadow-blue-500/20'
       };
+    case '/matchday-docs':
+      return {
+        icon: FileCheck,
+        gradient: 'from-emerald-500 via-teal-500 to-blue-600',
+        textColor: 'text-teal-600',
+        bgPill: 'bg-teal-50',
+        shadow: 'shadow-teal-500/20'
+      };
     case '/admin':
       return {
         icon: Settings,

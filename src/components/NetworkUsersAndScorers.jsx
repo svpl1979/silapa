@@ -36,7 +36,7 @@ const NetworkUsersAndScorers = ({ networkName, stageScope = 'network', canManage
     rejectUser,
   } = useAuth();
   const { schools, enabledCompetitions } = useCompetition();
-  const { addToast } = useToast();
+  const { addToast, confirmDialog } = useToast();
 
   const [searchQuery, setSearchQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState('ALL'); // 'ALL' | 'school_admin' | 'scorer' | 'multi' | 'pending'
@@ -509,14 +509,16 @@ const NetworkUsersAndScorers = ({ networkName, stageScope = 'network', canManage
                         </>
                       )}
 
-                      <button
-                        type="button"
-                        onClick={() => openEditModal(u, true)}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 text-xs font-bold font-prompt cursor-pointer transition-colors"
-                      >
-                        <ClipboardCheck className="w-3.5 h-3.5" />
-                        <span>มอบหมายกิจกรรม</span>
-                      </button>
+                      {getUserRoles(u).includes(ROLES.SCORER) && (
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(u, true)}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 text-xs font-bold font-prompt cursor-pointer transition-colors"
+                        >
+                          <ClipboardCheck className="w-3.5 h-3.5" />
+                          <span>มอบหมายกิจกรรม</span>
+                        </button>
+                      )}
 
                       <button
                         type="button"
@@ -565,8 +567,14 @@ const NetworkUsersAndScorers = ({ networkName, stageScope = 'network', canManage
                       {u.uid !== user?.uid && (
                         <button
                           type="button"
-                          onClick={() => {
-                            if (!window.confirm(`ยืนยันการลบบัญชี "${u.displayName}" ?`)) return;
+                          onClick={async () => {
+                            const ok = await confirmDialog({
+                              title: 'ยืนยันการลบบัญชีผู้ใช้',
+                              message: `ต้องการลบบัญชี "${u.displayName}" ออกจากระบบหรือไม่?`,
+                              confirmText: 'ลบบัญชี',
+                              variant: 'danger',
+                            });
+                            if (!ok) return;
                             const res = deleteUser(u.uid);
                             if (!res.success) addToast(res.message, 'error');
                             else addToast(`ลบบัญชี "${u.displayName}" เรียบร้อยแล้ว`, 'info');
@@ -589,11 +597,11 @@ const NetworkUsersAndScorers = ({ networkName, stageScope = 'network', canManage
       {/* Create / Edit & Assign Scorer Modal */}
       {isModalOpen && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-[120] bg-slate-900/45 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto"
           onClick={() => setIsModalOpen(false)}
         >
           <div
-            className="bg-white p-6 sm:p-7 rounded-4xl border border-slate-200 max-w-2xl w-full space-y-4 shadow-2xl"
+            className="bg-white p-6 sm:p-7 rounded-4xl border border-slate-200 max-w-2xl w-full my-auto max-h-[90dvh] overflow-y-auto space-y-4 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">

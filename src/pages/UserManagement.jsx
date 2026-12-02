@@ -64,7 +64,7 @@ const UserManagement = ({ setCurrentPath }) => {
     createUser, updateUser, deleteUser
   } = useAuth();
   const { schools, networkGroups, enabledCompetitions } = useCompetition();
-  const { addToast } = useToast();
+  const { addToast, confirmDialog } = useToast();
 
   const [searchQuery, setSearchQuery] = useState('');
   const [filterRole, setFilterRole] = useState('all');
@@ -88,6 +88,8 @@ const UserManagement = ({ setCurrentPath }) => {
     assignedStage: 'network',
     assignedGroups: [],
     assignedCompetitions: [],
+    allowNetworkOverride: false,
+    overrideNetworks: [],
     status: 'active',
   });
 
@@ -143,6 +145,8 @@ const UserManagement = ({ setCurrentPath }) => {
       assignedStage: 'network',
       assignedGroups: [],
       assignedCompetitions: [],
+      allowNetworkOverride: false,
+      overrideNetworks: [],
       status: 'active',
     });
     setIsModalOpen(true);
@@ -165,6 +169,8 @@ const UserManagement = ({ setCurrentPath }) => {
       assignedStage: target.assignedStage || 'network',
       assignedGroups: Array.isArray(target.assignedGroups) ? target.assignedGroups : [],
       assignedCompetitions: Array.isArray(target.assignedCompetitions) ? target.assignedCompetitions : [],
+      allowNetworkOverride: Boolean(target.allowNetworkOverride),
+      overrideNetworks: Array.isArray(target.overrideNetworks) ? target.overrideNetworks : [],
       status: target.status || 'active',
     });
     setIsModalOpen(true);
@@ -224,6 +230,16 @@ const UserManagement = ({ setCurrentPath }) => {
         assignedStage: hasScorer ? formData.assignedStage : '',
         assignedGroups: hasScorer ? formData.assignedGroups : [],
         assignedCompetitions: hasScorer ? formData.assignedCompetitions : [],
+        allowNetworkOverride:
+          formData.roles.includes(ROLES.DISTRICT_ADMIN) && !formData.roles.includes(ROLES.SUPER_ADMIN)
+            ? Boolean(formData.allowNetworkOverride)
+            : false,
+        overrideNetworks:
+          formData.roles.includes(ROLES.DISTRICT_ADMIN) &&
+          !formData.roles.includes(ROLES.SUPER_ADMIN) &&
+          formData.allowNetworkOverride
+            ? formData.overrideNetworks
+            : [],
       };
       if (formData.password.trim()) {
         payload.password = formData.password.trim();
@@ -273,9 +289,15 @@ const UserManagement = ({ setCurrentPath }) => {
     );
   };
 
-  const handleDeleteUser = (target) => {
+  const handleDeleteUser = async (target) => {
     if (target.uid === user?.uid) return;
-    if (!window.confirm(`ยืนยันการลบบัญชี "${target.displayName}" (${ROLE_META[target.role]?.label}) ออกจากระบบอย่างถาวร?`)) {
+    const ok = await confirmDialog({
+      title: 'ยืนยันการลบบัญชีถาวร',
+      message: `ยืนยันการลบบัญชี "${target.displayName}" (${ROLE_META[target.role]?.label}) ออกจากระบบอย่างถาวร?`,
+      confirmText: 'ลบบัญชีถาวร',
+      variant: 'danger',
+    });
+    if (!ok) {
       return;
     }
     const res = deleteUser(target.uid);
@@ -635,8 +657,8 @@ const UserManagement = ({ setCurrentPath }) => {
 
       {/* Add / Edit User Modal */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white p-6 sm:p-7 rounded-3xl border border-slate-200 max-w-lg w-full space-y-5 shadow-2xl my-auto">
+        <div className="fixed inset-0 z-[120] bg-slate-900/45 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white p-6 sm:p-7 rounded-3xl border border-slate-200 max-w-lg w-full space-y-5 shadow-2xl my-auto max-h-[90dvh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2.5">
                 <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center">
@@ -930,6 +952,78 @@ const UserManagement = ({ setCurrentPath }) => {
                 <div className="p-3 rounded-2xl bg-sky-50 border border-sky-200 text-xs sm:text-sm text-sky-800 flex items-center gap-2 font-medium">
                   <ShieldCheck className="w-4 h-4 text-sky-600 shrink-0" />
                   <span>สิทธิ์ครอบคลุมทั้งเขตพื้นที่การศึกษา (สพป.ยโสธร เขต ๑)</span>
+                </div>
+              )}
+
+              {formData.roles.includes(ROLES.DISTRICT_ADMIN) && !formData.roles.includes(ROLES.SUPER_ADMIN) && (
+                <div className="p-3.5 rounded-2xl bg-amber-50/80 border border-amber-200 space-y-2.5">
+                  <label className="flex items-start gap-2.5 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(formData.allowNetworkOverride)}
+                      onChange={(e) =>
+                        setFormData((prev) => ({
+                          ...prev,
+                          allowNetworkOverride: e.target.checked,
+                          overrideNetworks: e.target.checked ? prev.overrideNetworks : [],
+                        }))
+                      }
+                      className="mt-1 w-4 h-4 rounded accent-amber-600 cursor-pointer"
+                    />
+                    <div className="min-w-0">
+                      <span className="block text-xs sm:text-sm font-extrabold font-prompt text-amber-900">
+                        อนุญาตช่วยแก้ไขข้อมูลระดับเครือข่าย (กรณีฉุกเฉิน)
+                      </span>
+                      <span className="block text-[11px] font-sarabun text-amber-800/90 mt-0.5">
+                        ค่าปกติแอดมินเขตฯ จะเข้าดูข้อมูลเครือข่ายได้แบบ Read-Only เท่านั้น เปิดสิทธิ์นี้ชั่วคราวเมื่อเครือข่ายต้องการความช่วยเหลือ และสามารถปิดคืนได้ทันที
+                      </span>
+                    </div>
+                  </label>
+
+                  {formData.allowNetworkOverride && (
+                    <div className="pt-2 border-t border-amber-200/70 space-y-2">
+                      <div className="flex items-center justify-between flex-wrap gap-1.5">
+                        <span className="text-[11px] font-bold font-prompt text-amber-900">
+                          ขอบเขตเครือข่ายที่อนุญาต (ไม่เลือกเลย = ทุกเครือข่าย):
+                        </span>
+                        {formData.overrideNetworks.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setFormData((prev) => ({ ...prev, overrideNetworks: [] }))}
+                            className="text-[11px] font-bold text-amber-700 hover:underline cursor-pointer"
+                          >
+                            ล้างเพื่ออนุญาตทุกเครือข่าย
+                          </button>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto pr-1">
+                        {networks.map((net) => {
+                          const picked = formData.overrideNetworks.includes(net);
+                          return (
+                            <button
+                              key={net}
+                              type="button"
+                              onClick={() =>
+                                setFormData((prev) => ({
+                                  ...prev,
+                                  overrideNetworks: picked
+                                    ? prev.overrideNetworks.filter((n) => n !== net)
+                                    : [...prev.overrideNetworks, net],
+                                }))
+                              }
+                              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all cursor-pointer ${
+                                picked
+                                  ? 'bg-amber-600 text-white border-amber-600'
+                                  : 'bg-white text-slate-600 border-amber-200 hover:border-amber-400'
+                              }`}
+                            >
+                              {picked ? '✓ ' : ''}{net}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
 

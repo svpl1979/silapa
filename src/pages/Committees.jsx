@@ -67,7 +67,7 @@ const Committees = ({ setCurrentPath, currentPath = '' }) => {
     systemLocks,
     toggleSystemLock,
   } = useCompetition();
-  const { addToast } = useToast();
+  const { addToast, confirmDialog, promptDialog } = useToast();
   const { user, roleMeta } = useAuth();
 
   const userTier = roleMeta?.tier ?? 0;
@@ -83,6 +83,7 @@ const Committees = ({ setCurrentPath, currentPath = '' }) => {
 
   const initialStageParam = queryParams.get('stage');
   const [stageView, setStageView] = useState(() => {
+    if (isNetworkAdmin) return 'network';
     if (initialStageParam === 'network' || initialStageParam === 'district') {
       return initialStageParam;
     }
@@ -90,11 +91,15 @@ const Committees = ({ setCurrentPath, currentPath = '' }) => {
   });
 
   useEffect(() => {
+    if (isNetworkAdmin) {
+      setStageView('network');
+      return;
+    }
     const st = queryParams.get('stage');
     if (st === 'network' || st === 'district') {
       setStageView(st);
     }
-  }, [queryParams]);
+  }, [queryParams, isNetworkAdmin]);
 
   // Filters
   const [search, setSearch] = useState('');
@@ -190,8 +195,13 @@ const Committees = ({ setCurrentPath, currentPath = '' }) => {
 
   // Stage counts across tabs
   const networkStageCount = useMemo(
-    () => normalizedCommittees.filter((c) => c.stage === 'network').length,
-    [normalizedCommittees]
+    () =>
+      normalizedCommittees.filter(
+        (c) =>
+          c.stage === 'network' &&
+          (!isNetworkAdmin || !user?.network || c.network === user.network)
+      ).length,
+    [normalizedCommittees, isNetworkAdmin, user]
   );
   const networkPendingBadge = useMemo(
     () =>
@@ -507,10 +517,14 @@ const Committees = ({ setCurrentPath, currentPath = '' }) => {
 
   const handleReject = async (com) => {
     if (!canManageRecord(com)) return;
-    const reason = window.prompt(
-      `ระบุเหตุผลที่ไม่อนุมัติ "${com.name}" (เว้นว่างได้):`,
-      com.rejectReason || ''
-    );
+    const reason = await promptDialog({
+      title: `ระบุเหตุผลที่ไม่อนุมัติ "${com.name}"`,
+      message: 'กรุณาระบุเหตุผลประกอบการพิจารณา (เว้นว่างได้):',
+      placeholder: 'เช่น รายการนี้มีจำนวนกรรมการครบตามเกณฑ์แล้ว...',
+      defaultValue: com.rejectReason || '',
+      confirmText: 'บันทึกไม่อนุมัติ',
+      variant: 'danger',
+    });
     if (reason === null) return;
     try {
       await updateCommittee(com.id, {
@@ -541,11 +555,13 @@ const Committees = ({ setCurrentPath, currentPath = '' }) => {
 
   const handleBulkApprove = async () => {
     if (!canManageActiveStage || pendingInFiltered.length === 0) return;
-    if (
-      !window.confirm(
-        `ต้องการอนุมัติผู้สมัครกรรมการทั้งหมด ${pendingInFiltered.length} รายการที่แสดงอยู่ใช่หรือไม่?`
-      )
-    ) {
+    const ok = await confirmDialog({
+      title: 'อนุมัติกรรมการทั้งหมด',
+      message: `ต้องการอนุมัติผู้สมัครกรรมการทั้งหมด ${pendingInFiltered.length} รายการที่แสดงอยู่ใช่หรือไม่?`,
+      confirmText: `อนุมัติทั้งหมด (${pendingInFiltered.length})`,
+      variant: 'primary',
+    });
+    if (!ok) {
       return;
     }
     const nowIso = new Date().toISOString();
@@ -569,13 +585,18 @@ const Committees = ({ setCurrentPath, currentPath = '' }) => {
 
   const handleDelete = async (com) => {
     if (!canManageRecord(com)) return;
-    if (window.confirm(`ต้องการลบรายชื่อ "${com.name}" ออกจากระบบกรรมการ?`)) {
-      try {
-        await deleteCommittee(com.id);
-        addToast('ลบรายชื่อกรรมการเรียบร้อยแล้ว', 'info');
-      } catch {
-        addToast('เกิดข้อผิดพลาดในการลบรายการ', 'error');
-      }
+    const ok = await confirmDialog({
+      title: 'ลบรายชื่อกรรมการ',
+      message: `ต้องการลบรายชื่อ "${com.name}" ออกจากระบบกรรมการ?`,
+      confirmText: 'ลบรายชื่อ',
+      variant: 'danger',
+    });
+    if (!ok) return;
+    try {
+      await deleteCommittee(com.id);
+      addToast('ลบรายชื่อกรรมการเรียบร้อยแล้ว', 'info');
+    } catch {
+      addToast('เกิดข้อผิดพลาดในการลบรายการ', 'error');
     }
   };
 
@@ -723,26 +744,28 @@ const Committees = ({ setCurrentPath, currentPath = '' }) => {
             )}
           </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              setStageView('district');
-              setStatusFilter('ALL');
-            }}
-            className={`px-4 py-2 rounded-2xl text-xs sm:text-sm font-bold font-prompt flex items-center gap-2 transition-all cursor-pointer ${
-              stageView === 'district'
-                ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-sm'
-                : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
-            }`}
-          >
-            <Trophy className="w-4 h-4" />
-            <span>ระดับเขตพื้นที่การศึกษา ({districtStageCount})</span>
-            {districtPendingBadge > 0 && (
-              <span className="px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-amber-300 text-amber-950">
-                รอตรวจ {districtPendingBadge}
-              </span>
-            )}
-          </button>
+          {!isNetworkAdmin && (
+            <button
+              type="button"
+              onClick={() => {
+                setStageView('district');
+                setStatusFilter('ALL');
+              }}
+              className={`px-4 py-2 rounded-2xl text-xs sm:text-sm font-bold font-prompt flex items-center gap-2 transition-all cursor-pointer ${
+                stageView === 'district'
+                  ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-sm'
+                  : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+              }`}
+            >
+              <Trophy className="w-4 h-4" />
+              <span>ระดับเขตพื้นที่การศึกษา ({districtStageCount})</span>
+              {districtPendingBadge > 0 && (
+                <span className="px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-amber-300 text-amber-950">
+                  รอตรวจ {districtPendingBadge}
+                </span>
+              )}
+            </button>
+          )}
         </div>
 
         <span
@@ -1024,7 +1047,7 @@ const Committees = ({ setCurrentPath, currentPath = '' }) => {
                     {com.phone && (
                       <div className="flex items-center gap-2">
                         <Phone className="w-4 h-4 text-amber-500 shrink-0" />
-                        <span className="font-mono">โทร: {com.phone}</span>
+                        <span className="font-sarabun tabular-nums">โทร: {com.phone}</span>
                       </div>
                     )}
                     {com.expertise && (
@@ -1144,11 +1167,11 @@ const Committees = ({ setCurrentPath, currentPath = '' }) => {
       {/* ========================================================= */}
       {isApplyModalOpen && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-[120] bg-slate-900/45 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto"
           onClick={() => !isSubmitting && setIsApplyModalOpen(false)}
         >
           <div
-            className="bg-white p-6 sm:p-7 rounded-4xl border border-slate-100 max-w-lg w-full space-y-4 shadow-2xl"
+            className="bg-white p-6 sm:p-7 rounded-4xl border border-slate-100 max-w-lg w-full my-auto max-h-[90dvh] overflow-y-auto space-y-4 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
@@ -1419,11 +1442,11 @@ const Committees = ({ setCurrentPath, currentPath = '' }) => {
       {/* ========================================================= */}
       {isAdminModalOpen && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-[120] bg-slate-900/45 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto"
           onClick={() => !isSubmitting && setIsAdminModalOpen(false)}
         >
           <div
-            className="bg-white p-6 sm:p-7 rounded-4xl border border-slate-100 max-w-lg w-full space-y-4 shadow-2xl"
+            className="bg-white p-6 sm:p-7 rounded-4xl border border-slate-100 max-w-lg w-full my-auto max-h-[90dvh] overflow-y-auto space-y-4 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
@@ -1465,7 +1488,7 @@ const Committees = ({ setCurrentPath, currentPath = '' }) => {
                     className="w-full px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-slate-800 text-sm focus:outline-none focus:border-blue-500 disabled:bg-slate-100"
                   >
                     <option value="network">ระดับศูนย์เครือข่าย</option>
-                    <option value="district">ระดับเขตพื้นที่การศึกษา</option>
+                    {!isNetworkAdmin && <option value="district">ระดับเขตพื้นที่การศึกษา</option>}
                   </select>
                 </div>
 

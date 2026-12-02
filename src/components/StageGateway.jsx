@@ -31,6 +31,7 @@ import {
 import { PastelCardWave } from '../utils/topicIcons';
 import { NEWS_CATEGORIES, getEffectiveAnnouncements } from '../utils/announcements';
 import { getNetworkScheduleStatus } from '../utils/scheduleUtils';
+import CompetitionRulesSection from './CompetitionRulesSection';
 import silapaEmblem from '../assets/silapa74-emblem.png';
 import mascotBoy from '../assets/home/mascot-boy.png';
 import mascotGirl from '../assets/home/mascot-girl.png';
@@ -76,7 +77,7 @@ const StageGateway = ({ setCurrentPath, onEnterStage }) => {
     networkRegistrations,
   } = useCompetition();
   const { user, roleMeta } = useAuth();
-  const { addToast } = useToast();
+  const { addToast, confirmDialog } = useToast();
 
   const isDistrictOpen = Boolean(systemLocks?.districtCompetitionOpen);
   const isNetworkActive = !isDistrictOpen;
@@ -171,7 +172,7 @@ const StageGateway = ({ setCurrentPath, onEnterStage }) => {
 
   const visibleNetworkCards = showAllNetworkCards
     ? filteredNetworkCards
-    : filteredNetworkCards.slice(0, 6);
+    : filteredNetworkCards.slice(0, 8);
 
   const activeNetworksCount = useMemo(
     () => networkCardsData.filter((n) => n.isActive).length,
@@ -283,7 +284,13 @@ const StageGateway = ({ setCurrentPath, onEnterStage }) => {
   };
 
   const handleDeleteNews = async (item) => {
-    if (!window.confirm(`ต้องการลบข่าวประกาศ "${item.title}" ใช่หรือไม่?`)) return;
+    const ok = await confirmDialog({
+      title: 'ลบข่าวประชาสัมพันธ์',
+      message: `ต้องการลบข่าวประกาศ "${item.title}" ใช่หรือไม่?`,
+      confirmText: 'ลบข่าวประกาศ',
+      variant: 'danger',
+    });
+    if (!ok) return;
     try {
       const baseList =
         Array.isArray(settings?.announcements) && settings.announcements.length > 0
@@ -923,12 +930,12 @@ const StageGateway = ({ setCurrentPath, onEnterStage }) => {
           </div>
         ) : (
           <>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5 sm:gap-3">
               {visibleNetworkCards.map((card) => {
                 const { netName, numberBadge, displayName, status, stageId, isActive, schoolCount, teamCount } = card;
-                const dateDisplay = status.competitionDateText || 'รอเครือข่ายกำหนดวันแข่งขัน';
+                const dateDisplay = status.competitionDateText || 'รอเครือข่ายกำหนดวัน';
                 const timeDisplay = status.competitionTimeText || (isActive ? '๐๘.๓๐ – ๑๖.๓๐ น.' : '-');
-                const venueDisplay = status.venueName || (isActive ? 'สนามแข่งประจำกลุ่มเครือข่าย' : '-');
+                const venueDisplay = status.venueName || (isActive ? 'สนามแข่งประจำเครือข่าย' : '-');
 
                 return (
                   <div
@@ -946,33 +953,42 @@ const StageGateway = ({ setCurrentPath, onEnterStage }) => {
                     }}
                     className={
                       isActive
-                        ? 'group relative overflow-hidden rounded-3xl p-4 sm:p-5 bg-gradient-to-br from-white via-white to-emerald-50/65 border-2 border-emerald-300/90 hover:border-emerald-400 hover:shadow-lg hover:-translate-y-0.5 transition-all flex flex-col justify-between gap-3 cursor-pointer'
-                        : 'relative overflow-hidden rounded-3xl p-4 sm:p-5 bg-slate-50/85 border border-slate-200/90 opacity-65 grayscale-[50%] transition-all flex flex-col justify-between gap-3 cursor-not-allowed select-none'
+                        ? 'group relative overflow-hidden rounded-2xl p-3.5 bg-white border border-emerald-200/80 shadow-[0_6px_20px_-10px_rgba(16,185,129,0.25)] hover:border-emerald-300 hover:shadow-[0_14px_30px_-12px_rgba(16,185,129,0.35)] hover:-translate-y-0.5 transition-all flex flex-col justify-between gap-2.5 cursor-pointer'
+                        : 'relative overflow-hidden rounded-2xl p-3.5 bg-slate-50/80 border border-slate-200/80 opacity-65 transition-all flex flex-col justify-between gap-2.5 cursor-not-allowed select-none'
                     }
                   >
-                    <div className="space-y-3">
-                      {/* Card Top: Network Badge + Title + Status Pill */}
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="flex items-center gap-2.5 min-w-0">
+                    {/* Premium thin top accent strip */}
+                    <div
+                      className={`absolute inset-x-0 top-0 h-1 ${
+                        isActive
+                          ? 'bg-gradient-to-r from-emerald-400 via-teal-400 to-sky-400'
+                          : 'bg-slate-200'
+                      }`}
+                    />
+
+                    <div className="space-y-2 pt-0.5">
+                      {/* Card Top: Compact Number Badge + Title + Status Pill */}
+                      <div className="flex items-start justify-between gap-1.5">
+                        <div className="flex items-center gap-2 min-w-0">
                           <div
-                            className={`w-10 h-10 rounded-2xl font-extrabold font-prompt text-sm flex items-center justify-center shrink-0 transition-transform ${
+                            className={`w-8 h-8 rounded-xl font-extrabold font-prompt text-xs flex items-center justify-center shrink-0 transition-transform ${
                               isActive
-                                ? 'bg-gradient-to-br from-emerald-500 to-teal-600 text-white shadow-sm shadow-emerald-500/20 group-hover:scale-105'
-                                : 'bg-slate-200 text-slate-500'
+                                ? 'bg-gradient-to-br from-emerald-500 to-teal-600 text-white shadow-xs shadow-emerald-500/25 group-hover:scale-105'
+                                : 'bg-slate-200/90 text-slate-500'
                             }`}
                           >
-                            {numberBadge || <Building2 className="w-5 h-5" />}
+                            {numberBadge || <Building2 className="w-4 h-4" />}
                           </div>
                           <div className="min-w-0">
                             <span
-                              className={`block text-[10.5px] font-bold font-prompt ${
-                                isActive ? 'text-emerald-700' : 'text-slate-400'
+                              className={`block text-[10px] font-bold font-prompt leading-tight ${
+                                isActive ? 'text-emerald-600' : 'text-slate-400'
                               }`}
                             >
-                              กลุ่มเครือข่ายที่ {numberBadge || '-'}
+                              เครือข่ายที่ {numberBadge || '-'}
                             </span>
                             <h3
-                              className={`text-sm sm:text-[15px] font-extrabold font-prompt truncate ${
+                              className={`text-[13px] font-extrabold font-prompt truncate leading-snug ${
                                 isActive
                                   ? 'text-slate-900 group-hover:text-emerald-700 transition-colors'
                                   : 'text-slate-500'
@@ -985,7 +1001,7 @@ const StageGateway = ({ setCurrentPath, onEnterStage }) => {
 
                         {isActive ? (
                           <span
-                            className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold font-prompt border shrink-0 ${status.stageMeta.badgeClass}`}
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] font-bold font-prompt border shrink-0 ${status.stageMeta.badgeClass}`}
                           >
                             <span className="relative flex h-1.5 w-1.5 shrink-0">
                               {(stageId === 'competing' || stageId === 'registering') && (
@@ -996,74 +1012,64 @@ const StageGateway = ({ setCurrentPath, onEnterStage }) => {
                             <span>{status.stageMeta.label}</span>
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold font-prompt border bg-slate-100 text-slate-500 border-slate-200 shrink-0">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] font-bold font-prompt border bg-slate-100 text-slate-400 border-slate-200 shrink-0">
                             <Lock className="w-2.5 h-2.5 shrink-0" />
-                            <span>ยังไม่เปิดการแข่งขัน</span>
+                            <span>ยังไม่เปิด</span>
                           </span>
                         )}
                       </div>
 
-                      {/* Concise Date / Time / Venue Details */}
+                      {/* Compact Single-Line Date / Time / Venue Details */}
                       <div
-                        className={`rounded-2xl p-3 space-y-1.5 text-xs font-sarabun border ${
+                        className={`rounded-xl px-2.5 py-2 space-y-1 text-[11px] font-sarabun border ${
                           isActive
-                            ? 'bg-white/90 border-sky-100/80 text-slate-700'
-                            : 'bg-white/60 border-slate-200/70 text-slate-400'
+                            ? 'bg-emerald-50/40 border-emerald-100/80 text-slate-700'
+                            : 'bg-white/60 border-slate-200/60 text-slate-400'
                         }`}
                       >
-                        <div className="flex items-start gap-2">
-                          <Calendar className={`w-3.5 h-3.5 shrink-0 mt-0.5 ${isActive ? 'text-emerald-600' : 'text-slate-400'}`} />
-                          <span className="min-w-0">
-                            <strong className={`font-prompt ${isActive ? 'text-slate-800' : 'text-slate-500'}`}>วันแข่ง: </strong>
-                            <span>{dateDisplay}</span>
-                          </span>
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <Calendar className={`w-3 h-3 shrink-0 ${isActive ? 'text-emerald-600' : 'text-slate-400'}`} />
+                          <span className="truncate font-semibold">{dateDisplay}</span>
                         </div>
-                        <div className="flex items-start gap-2">
-                          <Clock className={`w-3.5 h-3.5 shrink-0 mt-0.5 ${isActive ? 'text-sky-600' : 'text-slate-400'}`} />
-                          <span className="min-w-0">
-                            <strong className={`font-prompt ${isActive ? 'text-slate-800' : 'text-slate-500'}`}>เวลา: </strong>
-                            <span className="line-clamp-1">{timeDisplay}</span>
-                          </span>
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <Clock className={`w-3 h-3 shrink-0 ${isActive ? 'text-sky-600' : 'text-slate-400'}`} />
+                          <span className="truncate">{timeDisplay}</span>
                         </div>
-                        <div className="flex items-start gap-2">
-                          <MapPin className={`w-3.5 h-3.5 shrink-0 mt-0.5 ${isActive ? 'text-rose-500' : 'text-slate-400'}`} />
-                          <span className="min-w-0">
-                            <strong className={`font-prompt ${isActive ? 'text-slate-800' : 'text-slate-500'}`}>สถานที่: </strong>
-                            <span className="line-clamp-1">{venueDisplay}</span>
-                          </span>
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <MapPin className={`w-3 h-3 shrink-0 ${isActive ? 'text-rose-500' : 'text-slate-400'}`} />
+                          <span className="truncate">{venueDisplay}</span>
                         </div>
                       </div>
 
                       {isActive && status.networkAnnouncement && (
-                        <div className="px-3 py-1.5 rounded-xl bg-amber-50/90 border border-amber-200/80 text-[11px] font-sarabun text-amber-900 flex items-center gap-1.5">
+                        <div className="px-2.5 py-1 rounded-lg bg-amber-50/90 border border-amber-200/70 text-[10.5px] font-sarabun text-amber-900 flex items-center gap-1.5">
                           <Megaphone className="w-3 h-3 text-amber-600 shrink-0" />
                           <span className="truncate">{status.networkAnnouncement}</span>
                         </div>
                       )}
                     </div>
 
-                    {/* Footer: School & Team Count + Active/Non-Active State */}
-                    <div className={`pt-2 border-t flex items-center justify-between text-xs ${isActive ? 'border-sky-100/80' : 'border-slate-200/80'}`}>
-                      <div className={`flex items-center gap-2.5 text-[11px] font-sarabun ${isActive ? 'text-slate-500' : 'text-slate-400'}`}>
+                    {/* Compact Footer */}
+                    <div className={`pt-2 border-t flex items-center justify-between text-[11px] ${isActive ? 'border-slate-100' : 'border-slate-200/70'}`}>
+                      <div className={`flex items-center gap-2 font-sarabun ${isActive ? 'text-slate-500' : 'text-slate-400'}`}>
                         <span className="inline-flex items-center gap-1">
-                          <School className={`w-3.5 h-3.5 ${isActive ? 'text-blue-500' : 'text-slate-400'}`} />
+                          <School className={`w-3 h-3 ${isActive ? 'text-blue-500' : 'text-slate-400'}`} />
                           <span>{schoolCount} รร.</span>
                         </span>
                         <span className="inline-flex items-center gap-1">
-                          <Users className={`w-3.5 h-3.5 ${isActive ? 'text-emerald-600' : 'text-slate-400'}`} />
+                          <Users className={`w-3 h-3 ${isActive ? 'text-emerald-600' : 'text-slate-400'}`} />
                           <span>{teamCount} ทีม</span>
                         </span>
                       </div>
 
                       {isActive ? (
-                        <span className="inline-flex items-center gap-1 font-bold font-prompt text-emerald-700 group-hover:underline">
-                          <span>ดูศูนย์เครือข่าย</span>
-                          <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
+                        <span className="inline-flex items-center gap-0.5 font-bold font-prompt text-emerald-700 group-hover:underline">
+                          <span>เข้าศูนย์</span>
+                          <ArrowRight className="w-3 h-3 group-hover:translate-x-0.5 transition-transform" />
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1 font-bold font-prompt text-slate-400 text-[11px]">
-                          <Lock className="w-3 h-3" />
-                          <span>ยังไม่เปิดดำเนินการ</span>
+                        <span className="font-semibold font-prompt text-slate-400 text-[10.5px]">
+                          รอเปิดระบบ
                         </span>
                       )}
                     </div>
@@ -1072,12 +1078,12 @@ const StageGateway = ({ setCurrentPath, onEnterStage }) => {
               })}
             </div>
 
-            {filteredNetworkCards.length > 6 && (
+            {filteredNetworkCards.length > 8 && (
               <div className="pt-1 flex justify-center">
                 <button
                   type="button"
                   onClick={() => setShowAllNetworkCards((prev) => !prev)}
-                  className="px-5 py-2 rounded-full bg-sky-50 hover:bg-emerald-50 border border-sky-200 hover:border-emerald-300 text-xs font-bold font-prompt text-slate-700 hover:text-emerald-800 transition-colors cursor-pointer"
+                  className="px-5 py-1.5 rounded-full bg-sky-50 hover:bg-emerald-50 border border-sky-200 hover:border-emerald-300 text-xs font-bold font-prompt text-slate-700 hover:text-emerald-800 transition-colors cursor-pointer"
                 >
                   {showAllNetworkCards
                     ? 'ย่อรายการเครือข่าย'
@@ -1090,15 +1096,20 @@ const StageGateway = ({ setCurrentPath, onEnterStage }) => {
       </section>
 
       {/* ========================================================= */}
+      {/* เกณฑ์การแข่งขันแยกตามหมวดหมู่ (COMPETITION RULES BY GROUP)  */}
+      {/* ========================================================= */}
+      <CompetitionRulesSection />
+
+      {/* ========================================================= */}
       {/* MODAL: รายละเอียดข่าวประชาสัมพันธ์                        */}
       {/* ========================================================= */}
       {selectedNews && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/45 backdrop-blur-xs"
+          className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-slate-900/45 backdrop-blur-xs overflow-y-auto"
           onClick={() => setSelectedNews(null)}
         >
           <div
-            className="bg-white rounded-4xl p-6 sm:p-7 max-w-xl w-full shadow-2xl border border-sky-100 space-y-4 font-trirong"
+            className="bg-white rounded-4xl p-6 sm:p-7 max-w-xl w-full my-auto max-h-[90dvh] overflow-y-auto shadow-2xl border border-sky-100 space-y-4 font-trirong"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-100">
@@ -1185,13 +1196,13 @@ const StageGateway = ({ setCurrentPath, onEnterStage }) => {
       {/* ========================================================= */}
       {isPrivilegedAdmin && isFormOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/45 backdrop-blur-xs"
+          className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-slate-900/45 backdrop-blur-xs overflow-y-auto"
           onClick={() => !isSaving && setIsFormOpen(false)}
         >
           <form
             onSubmit={handleSaveNews}
             onClick={(e) => e.stopPropagation()}
-            className="bg-white rounded-4xl p-6 sm:p-7 max-w-lg w-full shadow-2xl border border-rose-100 space-y-4 font-trirong"
+            className="bg-white rounded-4xl p-6 sm:p-7 max-w-lg w-full my-auto max-h-[90dvh] overflow-y-auto shadow-2xl border border-rose-100 space-y-4 font-trirong"
           >
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2.5">

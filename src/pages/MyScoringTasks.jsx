@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { useAuth, ROLES } from '../context/AuthContext';
-import { useCompetition, getWorkflowKey } from '../context/CompetitionContext';
+import { useCompetition, getWorkflowKey, getScheduleKey } from '../context/CompetitionContext';
+import { subscribeCompetitionResults } from '../firebase/firestore';
 import { useToast } from '../context/ToastContext';
 import { GROUP_VENUE_MAP, COMPETITION_GROUPS } from '../data/mockData';
 import { getCategoryMeta, getCategoryCardStyle } from '../utils/topicIcons';
@@ -40,7 +41,7 @@ const computeMedal = (scoreNum, attendanceStatus = 'competed') => {
   if (scoreNum >= 80) return 'เหรียญทอง';
   if (scoreNum >= 70) return 'เหรียญเงิน';
   if (scoreNum >= 60) return 'เหรียญทองแดง';
-  return 'เข้าร่วม';
+  return 'เข้าร่วมการแข่งขัน';
 };
 
 const MEDAL_BADGE = {
@@ -48,6 +49,7 @@ const MEDAL_BADGE = {
   'เหรียญเงิน': 'bg-slate-100 text-slate-700 border-slate-300',
   'เหรียญทองแดง': 'bg-orange-100 text-orange-800 border-orange-300',
   'เข้าร่วม': 'bg-slate-50 text-slate-500 border-slate-200',
+  'เข้าร่วมการแข่งขัน': 'bg-slate-50 text-slate-600 border-slate-200',
   'ไม่มาแข่ง': 'bg-slate-100 text-slate-600 border-slate-300',
   'ถูกตัดสิทธิ์': 'bg-rose-100 text-rose-700 border-rose-300',
 };
@@ -101,14 +103,19 @@ const MyScoringTasks = ({ setCurrentPath }) => {
     committees,
     networkGroups,
     saveNetworkResult,
+    deleteNetworkResult,
     recalcNetworkRanks,
     saveResult,
+    deleteResult,
     recalcDistrictRanks,
     scoringWorkflows,
     updateScoringWorkflow,
+    mergeLiveCompetitionResults,
+    competitionSchedules,
     systemLocks,
+    issuedCertificates,
   } = useCompetition();
-  const { addToast } = useToast();
+  const { addToast, confirmDialog, promptDialog } = useToast();
 
   const effectiveTier = roleMeta?.tier ?? 0;
   const isPrivilegedAdmin = effectiveTier >= 3;
@@ -216,6 +223,18 @@ const MyScoringTasks = ({ setCurrentPath }) => {
           else displayStatus = 'ready';
         }
 
+        const schedKey = getScheduleKey(stageView, comp.id, stageView === 'network' ? selectedNetwork : '');
+        const sched = competitionSchedules?.[schedKey] || null;
+        const venueStr = sched?.venue
+          ? sched.room
+            ? `${sched.venue} (${sched.room})`
+            : sched.venue
+          : GROUP_VENUE_MAP[comp.group] || 'สนามแข่งขันตามกำหนด';
+        const scheduleDate = sched?.date || '';
+        const scheduleTime = sched?.startTime
+          ? `${sched.startTime}${sched.endTime ? `–${sched.endTime}` : ''} น.`
+          : '';
+
         return {
           comp,
           teams,
@@ -226,7 +245,9 @@ const MyScoringTasks = ({ setCurrentPath }) => {
           workflow,
           wfStatus,
           displayStatus,
-          venue: GROUP_VENUE_MAP[comp.group] || 'สนามแข่งขันตามกำหนด',
+          venue: venueStr,
+          scheduleDate,
+          scheduleTime,
         };
       })
       .filter((t) => (isTier1Scorer ? true : t.teamCount > 0));
@@ -241,6 +262,7 @@ const MyScoringTasks = ({ setCurrentPath }) => {
     participants,
     results,
     scoringWorkflows,
+    competitionSchedules,
     selectedNetwork,
   ]);
 
@@ -293,6 +315,18 @@ const MyScoringTasks = ({ setCurrentPath }) => {
     () => tasks.find((t) => t.comp.id === selectedCompId) || null,
     [tasks, selectedCompId]
   );
+
+  // Real-time listener for the currently opened competition's scores (Upgrade Item 7)
+  useEffect(() => {
+    if (!selectedCompId) return undefined;
+    const netScope = stageView === 'network' ? selectedNetwork : '';
+    const unsubscribe = subscribeCompetitionResults(stageView, selectedCompId, netScope, (liveItems) => {
+      mergeLiveCompetitionResults(stageView, selectedCompId, netScope, liveItems);
+    });
+    return () => {
+      if (typeof unsubscribe === 'function') unsubscribe();
+    };
+  }, [selectedCompId, stageView, selectedNetwork, mergeLiveCompetitionResults]);
 
   // Sync draftScores and noteDraft when opening a competition
   useEffect(() => {
@@ -365,7 +399,8 @@ const MyScoringTasks = ({ setCurrentPath }) => {
       teacherName: team.teacherName || '',
       attendanceStatus,
       dqReason: attendanceStatus === 'disqualified' ? dqReason : '',
-      score: attendanceStatus === 'competed' ? score : null,
+      // P10: Preserve original score as evidence when disqualified; only clear for absent
+      score: attendanceStatus === 'absent' ? null : (score ?? existingRes?.score ?? null),
       ...(manualRank !== undefined ? { manualRank } : {}),
       scoredBy: actorName,
       scoredAt: nowIso,
@@ -427,6 +462,14 @@ const MyScoringTasks = ({ setCurrentPath }) => {
         ? activeTask.scoredItems.find((r) => r.networkRegId === team.id)
         : activeTask.scoredItems.find((r) => r.participantId === team.id);
 
+    // P2: Never overwrite absent/disqualified status via score input blur
+    if (
+      existingRes &&
+      (existingRes.attendanceStatus === 'disqualified' || existingRes.attendanceStatus === 'absent')
+    ) {
+      return;
+    }
+
     if (
       existingRes &&
       (existingRes.attendanceStatus || 'competed') === 'competed' &&
@@ -462,8 +505,26 @@ const MyScoringTasks = ({ setCurrentPath }) => {
         await persistTeamResult(team, { score: null, attendanceStatus: 'absent' });
         addToast(`บันทึก "${team.schoolName}" เป็นไม่มาแข่งเรียบร้อย (ไม่นับอันดับและไม่ได้เกียรติบัตร)`, 'info');
       } else {
-        await persistTeamResult(team, { score: 0, attendanceStatus: 'competed' });
-        setDraftScores((prev) => ({ ...prev, [team.id]: '0' }));
+        // P7: Unchecking absent clears the result record so the team returns to blank/unscored instead of 0
+        if (existingRes?.id) {
+          if (stageView === 'network') {
+            await deleteNetworkResult(existingRes.id);
+          } else {
+            await deleteResult(existingRes.id);
+          }
+        }
+        setDraftScores((prev) => ({ ...prev, [team.id]: '' }));
+        await updateScoringWorkflow(
+          stageView,
+          activeTask.comp.id,
+          wfNetScope,
+          { lastSavedAt: new Date().toISOString(), lastSavedBy: actorName },
+          {
+            by: actorName,
+            action: 'ยกเลิกสถานะไม่มาแข่ง',
+            detail: `${team.schoolName}: ไม่มาแข่ง → รอกรอกคะแนน`,
+          }
+        );
         addToast(`ยกเลิกสถานะไม่มาแข่งของ "${team.schoolName}" แล้ว กรุณากรอกคะแนน`, 'info');
       }
     } catch {
@@ -494,10 +555,14 @@ const MyScoringTasks = ({ setCurrentPath }) => {
       return;
     }
 
-    const reason = window.prompt(
-      `ยืนยันการตัดสิทธิ์ทีม "${team.schoolName}" (ผิดกติกา)\nหมายเหตุ: ทีมที่ถูกตัดสิทธิ์จะไม่ได้รับรางวัลและเกียรติบัตรทั้งนักเรียนและครู\n\nระบุเหตุผล (ถ้ามี):`,
-      existingRes?.dqReason || ''
-    );
+    const reason = await promptDialog({
+      title: `ยืนยันการตัดสิทธิ์ทีม "${team.schoolName}"`,
+      message: 'หมายเหตุ: ทีมที่ถูกตัดสิทธิ์ (ผิดกติกา) จะไม่ได้รับรางวัลและเกียรติบัตรทั้งนักเรียนและครู\n\nระบุเหตุผลประกอบการตัดสิทธิ์ (ถ้ามี):',
+      placeholder: 'เช่น ผิดเงื่อนไขจำนวนผู้เข้าแข่งขันหรืออุปกรณ์...',
+      defaultValue: existingRes?.dqReason || '',
+      confirmText: 'บันทึกตัดสิทธิ์',
+      variant: 'danger',
+    });
     if (reason === null) return;
 
     setSavingId(team.id);
@@ -580,7 +645,7 @@ const MyScoringTasks = ({ setCurrentPath }) => {
         const num = parseFloat(draftScores[team.id]);
         await persistTeamResult(team, { score: num, attendanceStatus: 'competed' });
       }
-      addToast(`บันทึกคะแนนเรียบร้อย ${validTeams.length} ทีม`, 'success');
+      addToast(`บันทึกคะแนนเรียบร้อย ${validTeams.length} ทีม (ยังไม่ประกาศผลจนกว่าจะกดปุ่มประกาศผล)`, 'success');
     } catch {
       addToast('เกิดข้อผิดพลาดในการบันทึกคะแนนทั้งหมด', 'error');
     } finally {
@@ -610,10 +675,14 @@ const MyScoringTasks = ({ setCurrentPath }) => {
       );
       addToast('ส่งผลการแข่งขันให้แอดมินตรวจสอบเรียบร้อยแล้ว', 'success');
     } else if (nextStatus === 'returned' && isAdminReviewer) {
-      const returnNote = window.prompt(
-        'ระบุเหตุผล/สิ่งที่ต้องการให้เจ้าหน้าที่คะแนนแก้ไข:',
-        activeTask.workflow?.adminReturnNote || ''
-      );
+      const returnNote = await promptDialog({
+        title: 'ส่งผลคะแนนกลับให้เจ้าหน้าที่แก้ไข',
+        message: 'ระบุเหตุผลหรือจุดที่ต้องการให้เจ้าหน้าที่คะแนนตรวจสอบและแก้ไขเพิ่มเติม:',
+        placeholder: 'เช่น กรุณาตรวจสอบคะแนนของทีมอันดับที่ 2 อีกครั้ง...',
+        defaultValue: activeTask.workflow?.adminReturnNote || '',
+        confirmText: 'ส่งกลับให้แก้ไข',
+        variant: 'warning',
+      });
       if (returnNote === null) return;
       await updateScoringWorkflow(
         stageView,
@@ -628,7 +697,7 @@ const MyScoringTasks = ({ setCurrentPath }) => {
         { by: actorName, action: 'ส่งกลับให้แก้ไข', detail: returnNote.trim() || 'กรุณาตรวจสอบคะแนนอีกครั้ง' }
       );
       addToast('ส่งผลกลับให้เจ้าหน้าที่แก้ไขเรียบร้อยแล้ว', 'info');
-    } else if (nextStatus === 'published' && isAdminReviewer) {
+    } else if (nextStatus === 'published' && (isAdminReviewer || canScoreTasks)) {
       if (activeTask.unfilledCount > 0) {
         addToast(`กรุณากรอกคะแนนหรือระบุไม่มาแข่งให้ครบทั้ง ${activeTask.teamCount} ทีมก่อนประกาศผล`, 'warning');
         return;
@@ -646,11 +715,13 @@ const MyScoringTasks = ({ setCurrentPath }) => {
         addToast('กรุณากรอกข้อมูลให้ครบทุกทีมก่อนยืนยันผลเป็นทางการ', 'warning');
         return;
       }
-      if (
-        !window.confirm(
-          'ยืนยันผลการแข่งขันเป็นทางการ?\n\nหมายเหตุ: หลังยืนยันเป็นทางการแล้ว โรงเรียนจะไม่สามารถยื่นเปลี่ยนตัวหรือเพิ่มคนใหม่ได้ (ยื่นได้เฉพาะคำร้องแก้ไขคำสะกดชื่อ)'
-        )
-      ) {
+      const okConfirm = await confirmDialog({
+        title: 'ยืนยันผลการแข่งขันเป็นทางการ',
+        message: 'หลังยืนยันเป็นทางการแล้ว โรงเรียนจะไม่สามารถยื่นเปลี่ยนตัวหรือเพิ่มคนใหม่ได้\n(ยื่นได้เฉพาะคำร้องแก้ไขคำสะกดชื่อ)',
+        confirmText: 'ยืนยันผลเป็นทางการ',
+        variant: 'primary',
+      });
+      if (!okConfirm) {
         return;
       }
       await updateScoringWorkflow(
@@ -661,8 +732,37 @@ const MyScoringTasks = ({ setCurrentPath }) => {
         { by: actorName, action: 'ยืนยันผลเป็นทางการ', detail: 'ล็อกผลการแข่งขันและปิดการเปลี่ยนตัว' }
       );
       addToast('ยืนยันผลการแข่งขันเป็นทางการเรียบร้อยแล้ว', 'success');
-    } else if (nextStatus === 'draft' && isAdminReviewer) {
-      if (!window.confirm('ต้องการยกเลิกประกาศผลและปลดล็อกกลับมาแก้ไขคะแนนอีกครั้งใช่หรือไม่?')) {
+    } else if (nextStatus === 'draft' && (isAdminReviewer || canScoreTasks)) {
+      // P11: Check if any network winner was already transferred to District
+      const transferredItems =
+        stageView === 'network'
+          ? (activeTask.scoredItems || []).filter((r) => r.isTransferredToDistrict)
+          : [];
+      const approvedAtDistrict = transferredItems.some((tr) =>
+        (participants || []).some(
+          (p) =>
+            p.status === 'approved' &&
+            (p.sourceNetworkResultId === tr.id || p.sourceNetworkRegId === tr.networkRegId)
+        )
+      );
+      if (approvedAtDistrict) {
+        addToast(
+          'ไม่สามารถยกเลิกประกาศผลได้ เนื่องจากเขตพื้นที่ได้อนุมัติรับตัวแทนรายการนี้ไปแล้ว กรุณาประสานแอดมินเขตฯ กดส่งตัวแทนกลับก่อน',
+          'error'
+        );
+        return;
+      }
+
+      const okUnlock = await confirmDialog({
+        title: 'ยกเลิกประกาศผลชั่วคราว',
+        message:
+          transferredItems.length > 0
+            ? `คำเตือน: รายการนี้ได้โอนตัวแทนเข้าสู่ระดับเขตพื้นที่แล้ว (${transferredItems.length} ทีม ยังรอเขตฯ อนุมัติ) หากแก้ไขคะแนนจนอันดับ 1 เปลี่ยน ต้องโอนตัวแทนใหม่หรือประสานเขตฯ ยืนยันปลดล็อกหรือไม่?`
+            : 'ต้องการยกเลิกประกาศผลและปลดล็อกกลับมาแก้ไขคะแนนอีกครั้งใช่หรือไม่?',
+        confirmText: 'ปลดล็อกกลับมาแก้ไข',
+        variant: 'warning',
+      });
+      if (!okUnlock) {
         return;
       }
       await updateScoringWorkflow(
@@ -672,7 +772,7 @@ const MyScoringTasks = ({ setCurrentPath }) => {
         { status: 'draft', unpublishedAt: nowIso, unpublishedBy: actorName },
         { by: actorName, action: 'ยกเลิกประกาศผล', detail: 'ปลดล็อกกลับมาสถานะร่าง' }
       );
-      addToast('ยกเลิกประกาศผลแล้ว สามารถแก้ไขคะแนนได้อีกครั้ง', 'info');
+      addToast('ยกเลิกประกาศผลแล้ว สามารถแก้ไขคะแนนและประกาศใหม่ได้', 'info');
     }
   };
 
@@ -785,6 +885,14 @@ const MyScoringTasks = ({ setCurrentPath }) => {
                   <MapPin className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                   สถานที่: {activeTask.venue}
                 </span>
+                {(activeTask.scheduleDate || activeTask.scheduleTime) && (
+                  <span className="inline-flex items-center gap-1 text-blue-700 font-semibold">
+                    <Clock className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      {[activeTask.scheduleDate, activeTask.scheduleTime].filter(Boolean).join(' • ')}
+                    </span>
+                  </span>
+                )}
                 {activeTask.workflow?.lastSavedAt && (
                   <span className="inline-flex items-center gap-1 text-emerald-700 font-semibold">
                     <CheckCircle2 className="w-3.5 h-3.5" />
@@ -953,13 +1061,13 @@ const MyScoringTasks = ({ setCurrentPath }) => {
                           min="0"
                           max="100"
                           step="0.01"
-                          disabled={!canEditScoresNow || isAbsent}
+                          disabled={!canEditScoresNow || isAbsent || isDQ}
                           value={isAbsent ? '' : val}
                           onChange={(e) =>
                             setDraftScores((prev) => ({ ...prev, [team.id]: e.target.value }))
                           }
                           onBlur={() => handleScoreBlurAutoSave(team)}
-                          placeholder={isAbsent ? 'ไม่มาแข่ง' : '0 - 100'}
+                          placeholder={isAbsent ? 'ไม่มาแข่ง' : isDQ ? 'ถูกตัดสิทธิ์' : '0 - 100'}
                           className="flex-1 px-4 py-3 rounded-2xl bg-slate-50 border border-slate-300 text-lg font-extrabold font-mono text-center text-slate-900 focus:outline-none focus:border-purple-500 disabled:bg-slate-100"
                         />
                         <button
@@ -1096,13 +1204,13 @@ const MyScoringTasks = ({ setCurrentPath }) => {
                               min="0"
                               max="100"
                               step="0.01"
-                              disabled={!canEditScoresNow || isAbsent}
+                              disabled={!canEditScoresNow || isAbsent || isDQ}
                               value={isAbsent ? '' : val}
                               onChange={(e) =>
                                 setDraftScores((prev) => ({ ...prev, [team.id]: e.target.value }))
                               }
                               onBlur={() => handleScoreBlurAutoSave(team)}
-                              placeholder={isAbsent ? 'ไม่มาแข่ง' : '0.00'}
+                              placeholder={isAbsent ? 'ไม่มาแข่ง' : isDQ ? 'ถูกตัดสิทธิ์' : '0.00'}
                               className="w-28 px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-300 text-center font-mono font-bold text-slate-900 focus:outline-none focus:border-purple-500 disabled:bg-slate-100"
                             />
                           </td>
@@ -1179,7 +1287,22 @@ const MyScoringTasks = ({ setCurrentPath }) => {
               {/* Bottom Role-Based Workflow Action Bar */}
               <div className="glass-panel p-4 sm:p-5 rounded-3xl border border-slate-200/90 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="text-xs font-sarabun text-slate-600">
-                  {activeTask.unfilledCount > 0 ? (
+                  {activeTask.wfStatus === 'confirmed' ? (
+                    <span className="inline-flex items-center gap-1.5 text-teal-700 font-bold">
+                      <ShieldCheck className="w-4 h-4 shrink-0" />
+                      <span>ยืนยันผลเป็นทางการแล้ว (ล็อกการแก้ไขคะแนนและรายชื่อ)</span>
+                    </span>
+                  ) : activeTask.wfStatus === 'published' ? (
+                    <span className="inline-flex items-center gap-1.5 text-emerald-700 font-bold">
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                      <span>ประกาศผลการแข่งขันแล้ว ({activeTask.teamCount} ทีม)</span>
+                    </span>
+                  ) : activeTask.wfStatus === 'submitted' ? (
+                    <span className="inline-flex items-center gap-1.5 text-indigo-700 font-bold">
+                      <Send className="w-3.5 h-3.5 shrink-0" />
+                      <span>ส่งผลคะแนนให้แอดมินตรวจสอบแล้ว ({activeTask.filledCount}/{activeTask.teamCount} ทีม)</span>
+                    </span>
+                  ) : activeTask.unfilledCount > 0 ? (
                     <span className="inline-flex items-center gap-1.5 text-amber-700 font-bold">
                       <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                       <span>ยังขาดข้อมูล {activeTask.unfilledCount} ทีม — ต้องกรอกคะแนนหรือติ๊ก &quot;ไม่มาแข่ง&quot; ให้ครบทุกทีมก่อนส่งตรวจหรือประกาศผล</span>
@@ -1206,7 +1329,33 @@ const MyScoringTasks = ({ setCurrentPath }) => {
                     </button>
                   )}
 
-                  {/* Admin Review & Publish Controls */}
+                  {/* Scorer + Admin Publish & Unpublish Controls */}
+                  {(isAdminReviewer || canScoreTasks) && (
+                    <>
+                      {activeTask.wfStatus !== 'published' && activeTask.wfStatus !== 'confirmed' && (
+                        <button
+                          type="button"
+                          disabled={activeTask.unfilledCount > 0}
+                          onClick={() => handleWorkflowTransition('published')}
+                          className="px-5 py-2 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs sm:text-sm font-prompt shadow-sm cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                        >
+                          ประกาศผลรายการนี้
+                        </button>
+                      )}
+
+                      {(activeTask.wfStatus === 'published' || (isAdminReviewer && activeTask.wfStatus === 'confirmed')) && (
+                        <button
+                          type="button"
+                          onClick={() => handleWorkflowTransition('draft')}
+                          className="px-4 py-2 rounded-full bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 font-bold text-xs sm:text-sm font-prompt cursor-pointer"
+                        >
+                          ยกเลิกประกาศ / ปลดล็อกแก้ไข
+                        </button>
+                      )}
+                    </>
+                  )}
+
+                  {/* Admin Review Return & Final Confirm Controls */}
                   {isAdminReviewer && (
                     <>
                       {['submitted', 'draft', 'returned'].includes(activeTask.wfStatus) && (
@@ -1219,17 +1368,6 @@ const MyScoringTasks = ({ setCurrentPath }) => {
                         </button>
                       )}
 
-                      {activeTask.wfStatus !== 'published' && activeTask.wfStatus !== 'confirmed' && (
-                        <button
-                          type="button"
-                          disabled={activeTask.unfilledCount > 0}
-                          onClick={() => handleWorkflowTransition('published')}
-                          className="px-5 py-2 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs sm:text-sm font-prompt shadow-sm cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
-                        >
-                          ประกาศผล
-                        </button>
-                      )}
-
                       {activeTask.wfStatus !== 'confirmed' && (
                         <button
                           type="button"
@@ -1239,16 +1377,6 @@ const MyScoringTasks = ({ setCurrentPath }) => {
                         >
                           <ShieldCheck className="w-4 h-4" />
                           <span>ยืนยันเป็นทางการ</span>
-                        </button>
-                      )}
-
-                      {['published', 'confirmed'].includes(activeTask.wfStatus) && (
-                        <button
-                          type="button"
-                          onClick={() => handleWorkflowTransition('draft')}
-                          className="px-4 py-2 rounded-full bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 font-bold text-xs sm:text-sm font-prompt cursor-pointer"
-                        >
-                          ยกเลิกประกาศ / ปลดล็อกแก้ไข
                         </button>
                       )}
                     </>
@@ -1332,7 +1460,7 @@ const MyScoringTasks = ({ setCurrentPath }) => {
                   </span>
                   <h4 className="font-bold text-base font-prompt text-slate-900">{c.name}</h4>
                   <p className="text-xs text-slate-600 font-sarabun">{c.workplace || '-'}</p>
-                  {c.phone && <p className="text-xs font-mono text-slate-500">โทร: {c.phone}</p>}
+                  {c.phone && <p className="text-xs font-sarabun tabular-nums text-slate-500">โทร: {c.phone}</p>}
                 </div>
               ))
             )}
@@ -1369,6 +1497,9 @@ const MyScoringTasks = ({ setCurrentPath }) => {
                 </p>
                 <p className="text-xs text-slate-600">
                   {stageView === 'network' ? `ศูนย์เครือข่าย: ${selectedNetwork}` : 'ระดับเขตพื้นที่การศึกษา'} • สถานที่: {activeTask.venue}
+                  {(activeTask.scheduleDate || activeTask.scheduleTime) && (
+                    <> • วันเวลา: {[activeTask.scheduleDate, activeTask.scheduleTime].filter(Boolean).join(' ')}</>
+                  )}
                 </p>
               </div>
 
@@ -1615,6 +1746,16 @@ const MyScoringTasks = ({ setCurrentPath }) => {
             const CatIcon = catMeta.icon || Award;
             const badge = WORKFLOW_BADGES[t.displayStatus] || WORKFLOW_BADGES.unscored;
             const BadgeIcon = badge.icon;
+            const isPub = ['published', 'confirmed'].includes(t.wfStatus);
+            const issuedCount = isPub
+              ? (issuedCertificates || []).filter(
+                  (c) =>
+                    (c.stage || 'district') === stageView &&
+                    c.competitionId === t.comp.id &&
+                    (stageView !== 'network' || !selectedNetwork || c.network === selectedNetwork) &&
+                    (c.role === 'student' || c.role === 'teacher')
+                ).length
+              : 0;
 
             return (
               <div
@@ -1622,14 +1763,30 @@ const MyScoringTasks = ({ setCurrentPath }) => {
                 className="glass-panel p-5 rounded-3xl bg-white/95 border border-slate-200/90 hover:border-purple-300 hover:shadow-md transition-all flex flex-col justify-between gap-3.5"
               >
                 <div className="space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-start justify-between gap-2 flex-wrap">
                     <span className="px-2.5 py-0.5 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 font-mono text-[11px] font-bold">
                       {t.comp.code}
                     </span>
-                    <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border font-prompt ${badge.cls}`}>
-                      <BadgeIcon className="w-3 h-3" />
-                      <span>{badge.label}</span>
-                    </span>
+                    <div className="flex flex-wrap items-center justify-end gap-1.5">
+                      <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border font-prompt ${badge.cls}`}>
+                        <BadgeIcon className="w-3 h-3" />
+                        <span>{badge.label}</span>
+                      </span>
+                      {isPub && (
+                        <span
+                          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border font-prompt ${
+                            issuedCount > 0
+                              ? 'bg-blue-50 text-blue-700 border-blue-200'
+                              : 'bg-slate-50 text-slate-500 border-slate-200'
+                          }`}
+                        >
+                          <Award className="w-3 h-3" />
+                          <span>
+                            {issuedCount > 0 ? `ออกเกียรติบัตรแล้ว (${issuedCount})` : 'ยังไม่ออกเกียรติบัตร'}
+                          </span>
+                        </span>
+                      )}
+                    </div>
                   </div>
 
                   <div className="flex items-start gap-3">
@@ -1651,6 +1808,12 @@ const MyScoringTasks = ({ setCurrentPath }) => {
                       <MapPin className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
                       <span className="truncate">{t.venue}</span>
                     </p>
+                    {(t.scheduleDate || t.scheduleTime) && (
+                      <p className="flex items-center gap-1.5 text-blue-700 font-medium">
+                        <Clock className="w-3.5 h-3.5 text-blue-500 shrink-0" />
+                        <span className="truncate">{[t.scheduleDate, t.scheduleTime].filter(Boolean).join(' • ')}</span>
+                      </p>
+                    )}
                     <p className="flex items-center gap-1.5">
                       <Trophy className="w-3.5 h-3.5 text-amber-500 shrink-0" />
                       <span>

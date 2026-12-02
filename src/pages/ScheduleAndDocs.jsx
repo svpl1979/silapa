@@ -1,9 +1,10 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useCompetition, getScheduleKey } from '../context/CompetitionContext';
 import { useToast } from '../context/ToastContext';
 import { COMPETITION_GROUPS, GROUP_VENUE_MAP } from '../data/mockData';
 import { getCategoryMeta, getCategoryCardStyle } from '../utils/topicIcons';
+import MatchDayDocsModal from '../components/MatchDayDocsModal';
 import {
   Calendar,
   Clock,
@@ -20,6 +21,7 @@ import {
   Layers,
   RotateCcw,
   FileText,
+  Lock,
 } from 'lucide-react';
 
 const ScheduleAndDocs = () => {
@@ -28,25 +30,37 @@ const ScheduleAndDocs = () => {
     enabledCompetitions,
     networkRegistrations,
     participants,
+    networkResults,
+    results,
     committees,
     networkGroups,
     competitionSchedules,
     saveCompetitionSchedule,
     bulkSaveCompetitionSchedules,
     systemLocks,
+    settings,
   } = useCompetition();
   const { addToast } = useToast();
 
   const userTier = roleMeta?.tier ?? 0;
   const isPrivilegedAdmin = userTier >= 3;
   const isNetworkAdmin = userTier === 2;
+  const isNetworkScoped = isNetworkAdmin && Boolean(user?.network) && !isPrivilegedAdmin;
+  const canAccessMatchDayDocs = Boolean(user) && userTier >= 2;
 
   const [stageView, setStageView] = useState(() =>
-    systemLocks?.districtCompetitionOpen ? 'district' : 'network'
+    isNetworkScoped ? 'network' : systemLocks?.districtCompetitionOpen ? 'district' : 'network'
   );
   const [selectedNetwork, setSelectedNetwork] = useState(
     () => user?.network || networkGroups[0] || ''
   );
+
+  useEffect(() => {
+    if (isNetworkScoped && user?.network) {
+      setStageView('network');
+      setSelectedNetwork(user.network);
+    }
+  }, [isNetworkScoped, user?.network]);
   const [searchQuery, setSearchQuery] = useState('');
   const [groupFilter, setGroupFilter] = useState('ALL');
   const [dateFilter, setDateFilter] = useState('ALL');
@@ -74,8 +88,8 @@ const ScheduleAndDocs = () => {
     venue: '',
   });
 
-  // Printable Match-Day Sheet Modal
-  const [docComp, setDocComp] = useState(null);
+  // Printable Match-Day Docs Modal (4 official match-day sheets)
+  const [docsModalItems, setDocsModalItems] = useState(null);
 
   const canEditActiveStage =
     stageView === 'district'
@@ -99,7 +113,10 @@ const ScheduleAndDocs = () => {
                 r.status === 'approved'
             )
           : (participants || []).filter(
-              (p) => p.competitionId === comp.id && p.status === 'approved'
+              (p) =>
+                p.competitionId === comp.id &&
+                p.status === 'approved' &&
+                (!isNetworkScoped || p.network === user?.network)
             );
       const judges = (committees || []).filter((c) => {
         if ((c.status || 'approved') !== 'approved') return false;
@@ -108,6 +125,16 @@ const ScheduleAndDocs = () => {
         if (stageView === 'network' && c.network && c.network !== selectedNetwork) return false;
         return c.competitionId ? c.competitionId === comp.id : c.group === comp.group;
       });
+      const compResults =
+        stageView === 'network'
+          ? (networkResults || []).filter(
+              (r) => r.competitionId === comp.id && r.network === selectedNetwork
+            )
+          : (results || []).filter(
+              (r) =>
+                r.competitionId === comp.id &&
+                (!isNetworkScoped || r.network === user?.network)
+            );
 
       return {
         comp,
@@ -119,10 +146,24 @@ const ScheduleAndDocs = () => {
         note: custom.note || '',
         hasCustomSchedule: Boolean(custom.date || custom.startTime || custom.venue || custom.room),
         teams,
+        results: compResults,
         judges,
       };
     });
-  }, [enabledCompetitions, competitionSchedules, stageView, selectedNetwork, networkRegistrations, participants, committees]);
+  }, [enabledCompetitions, competitionSchedules, stageView, selectedNetwork, networkRegistrations, participants, networkResults, results, committees, isNetworkScoped, user?.network]);
+
+  const combinedJudges = useMemo(() => {
+    return (committees || []).filter((c) => {
+      if ((c.status || 'approved') !== 'approved') return false;
+      const cStage = c.stage === 'network' ? 'network' : 'district';
+      if (cStage !== stageView) return false;
+      if (stageView === 'network' && selectedNetwork && c.network && c.network !== selectedNetwork) {
+        return false;
+      }
+      if (groupFilter !== 'ALL' && c.group && c.group !== groupFilter) return false;
+      return true;
+    });
+  }, [committees, stageView, selectedNetwork, groupFilter]);
 
   const uniqueDates = useMemo(() => {
     const set = new Set();
@@ -252,13 +293,15 @@ const ScheduleAndDocs = () => {
           </div>
           <div>
             <div className="flex items-center gap-2 text-emerald-700 text-sm font-bold uppercase tracking-wider mb-0.5 flex-wrap">
-              <span>Competition Schedule &amp; Match-Day Docs</span>
+              <span>{canAccessMatchDayDocs ? 'Competition Schedule & Match-Day Docs' : 'Competition Schedule & Venues'}</span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-800 font-prompt">
-              ตารางแข่ง สถานที่ &amp; เอกสารวันแข่ง
+              {canAccessMatchDayDocs ? 'ตารางแข่ง สถานที่ & เอกสารวันแข่ง' : 'ตารางแข่งและสถานที่แข่งขัน'}
             </h1>
             <p className="text-slate-600 text-sm sm:text-base mt-0.5 font-sarabun">
-              กำหนดวัน-เวลา ห้องแข่งขัน พิมพ์ตารางแข่ง และพิมพ์ใบลงทะเบียนรายงานตัว-กรอกคะแนนหน้างาน
+              {canAccessMatchDayDocs
+                ? 'กำหนดวัน-เวลา ห้องแข่งขัน พิมพ์ตารางแข่ง และพิมพ์เอกสารวันแข่งขันทั้ง 4 แบบสำหรับแอดมิน'
+                : 'ตรวจสอบวัน-เวลา สนามแข่งขัน และห้องแข่งขันในระดับกลุ่มเครือข่ายและระดับเขตพื้นที่'}
             </p>
           </div>
         </div>
@@ -282,6 +325,17 @@ const ScheduleAndDocs = () => {
             >
               <Layers className="w-4 h-4" />
               <span>กำหนดตารางยกหมวดหมู่</span>
+            </button>
+          )}
+          {canAccessMatchDayDocs && (
+            <button
+              type="button"
+              disabled={filteredRows.length === 0}
+              onClick={() => setDocsModalItems(filteredRows)}
+              className="px-4 py-2.5 rounded-full bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 text-white text-xs sm:text-sm font-bold font-prompt shadow-xs flex items-center gap-1.5 cursor-pointer"
+            >
+              <FileText className="w-4 h-4" />
+              <span>ชุดเอกสารวันแข่ง (4 แบบ)</span>
             </button>
           )}
           <button
@@ -311,32 +365,41 @@ const ScheduleAndDocs = () => {
               <Building2 className="w-3.5 h-3.5" />
               <span>ระดับศูนย์เครือข่าย</span>
             </button>
-            <button
-              type="button"
-              onClick={() => setStageView('district')}
-              className={`px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold font-prompt flex items-center gap-1.5 cursor-pointer ${
-                stageView === 'district'
-                  ? 'bg-blue-600 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <Trophy className="w-3.5 h-3.5" />
-              <span>ระดับเขตพื้นที่การศึกษา</span>
-            </button>
+            {!isNetworkScoped && (
+              <button
+                type="button"
+                onClick={() => setStageView('district')}
+                className={`px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold font-prompt flex items-center gap-1.5 cursor-pointer ${
+                  stageView === 'district'
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Trophy className="w-3.5 h-3.5" />
+                <span>ระดับเขตพื้นที่การศึกษา</span>
+              </button>
+            )}
           </div>
 
           {stageView === 'network' && (
             <div className="flex items-center gap-2">
               <span className="text-xs font-bold font-prompt text-slate-600">ศูนย์เครือข่าย:</span>
-              <select
-                value={selectedNetwork}
-                onChange={(e) => setSelectedNetwork(e.target.value)}
-                className="px-3.5 py-1.5 rounded-xl bg-white border border-slate-200 text-xs sm:text-sm font-semibold text-slate-800 cursor-pointer"
-              >
-                {networkGroups.map((n) => (
-                  <option key={n} value={n}>{n}</option>
-                ))}
-              </select>
+              {isNetworkScoped ? (
+                <div className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs sm:text-sm font-bold font-sarabun">
+                  <Lock className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                  <span>{user.network}</span>
+                </div>
+              ) : (
+                <select
+                  value={selectedNetwork}
+                  onChange={(e) => setSelectedNetwork(e.target.value)}
+                  className="px-3.5 py-1.5 rounded-xl bg-white border border-slate-200 text-xs sm:text-sm font-semibold text-slate-800 cursor-pointer"
+                >
+                  {networkGroups.map((n) => (
+                    <option key={n} value={n}>{n}</option>
+                  ))}
+                </select>
+              )}
             </div>
           )}
         </div>
@@ -404,7 +467,7 @@ const ScheduleAndDocs = () => {
       </div>
 
       {/* Print Header (visible only when printing full table) */}
-      {!docComp && (
+      {!docsModalItems && (
         <div className="hidden print:block text-center mb-4">
           <h2 className="text-lg font-bold font-prompt">
             ตารางกำหนดการและสถานที่แข่งขัน งานศิลปหัตถกรรมนักเรียน ครั้งที่ ๗๔
@@ -487,27 +550,33 @@ const ScheduleAndDocs = () => {
                   </div>
                 </div>
 
-                <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2 no-print">
-                  <button
-                    type="button"
-                    onClick={() => setDocComp(row)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-xs font-bold font-prompt cursor-pointer"
-                  >
-                    <FileText className="w-3.5 h-3.5" />
-                    <span>เอกสารวันแข่ง</span>
-                  </button>
+                {(canAccessMatchDayDocs || canEditActiveStage) && (
+                  <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2 no-print">
+                    {canAccessMatchDayDocs ? (
+                      <button
+                        type="button"
+                        onClick={() => setDocsModalItems([row])}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-xs font-bold font-prompt cursor-pointer"
+                      >
+                        <FileText className="w-3.5 h-3.5" />
+                        <span>เอกสารวันแข่ง</span>
+                      </button>
+                    ) : (
+                      <span />
+                    )}
 
-                  {canEditActiveStage && (
-                    <button
-                      type="button"
-                      onClick={() => openEditModal(row)}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-bold font-prompt cursor-pointer"
-                    >
-                      <Edit3 className="w-3.5 h-3.5" />
-                      <span>กำหนดเวลา/สถานที่</span>
-                    </button>
-                  )}
-                </div>
+                    {canEditActiveStage && (
+                      <button
+                        type="button"
+                        onClick={() => openEditModal(row)}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-bold font-prompt cursor-pointer"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                        <span>กำหนดเวลา/สถานที่</span>
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             );
           })}
@@ -517,13 +586,13 @@ const ScheduleAndDocs = () => {
       {/* Modal 1: Edit Single Competition Schedule */}
       {editingComp && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-sm flex items-center justify-center p-4 no-print"
+          className="fixed inset-0 z-[120] bg-slate-900/45 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto no-print"
           onClick={() => !isSaving && setEditingComp(null)}
         >
           <form
             onSubmit={handleSaveSingle}
             onClick={(e) => e.stopPropagation()}
-            className="bg-white p-6 sm:p-7 rounded-4xl border border-slate-200 max-w-lg w-full space-y-4 shadow-2xl"
+            className="bg-white p-6 sm:p-7 rounded-4xl border border-slate-200 max-w-lg w-full my-auto max-h-[90dvh] overflow-y-auto space-y-4 shadow-2xl"
           >
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
@@ -630,13 +699,13 @@ const ScheduleAndDocs = () => {
       {/* Modal 2: Bulk Group Schedule */}
       {isBulkOpen && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-sm flex items-center justify-center p-4 no-print"
+          className="fixed inset-0 z-[120] bg-slate-900/45 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto no-print"
           onClick={() => !isSaving && setIsBulkOpen(false)}
         >
           <form
             onSubmit={handleSaveBulkGroup}
             onClick={(e) => e.stopPropagation()}
-            className="bg-white p-6 sm:p-7 rounded-4xl border border-slate-200 max-w-lg w-full space-y-4 shadow-2xl"
+            className="bg-white p-6 sm:p-7 rounded-4xl border border-slate-200 max-w-lg w-full my-auto max-h-[90dvh] overflow-y-auto space-y-4 shadow-2xl"
           >
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="text-lg font-extrabold text-slate-900 font-prompt">กำหนดวัน-เวลา &amp; สถานที่ยกหมวดหมู่</h3>
@@ -722,108 +791,19 @@ const ScheduleAndDocs = () => {
         </div>
       )}
 
-      {/* Modal 3: Printable Match-Day Sheet (ใบรายงานตัว & บันทึกคะแนนหน้างาน) */}
-      {docComp && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto"
-          onClick={() => setDocComp(null)}
-        >
-          <div
-            className="bg-white p-6 sm:p-8 rounded-3xl max-w-4xl w-full space-y-5 shadow-2xl border border-slate-200 my-auto"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3 no-print">
-              <h3 className="font-bold text-base sm:text-lg font-prompt text-slate-900">
-                เอกสารวันแข่ง: ใบลงทะเบียนรายงานตัว &amp; ใบบันทึกคะแนนกรรมการ
-              </h3>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="px-4 py-2 rounded-full bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold font-prompt flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Printer className="w-4 h-4" />
-                  <span>พิมพ์เอกสาร (A4)</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDocComp(null)}
-                  className="p-1.5 rounded-full hover:bg-slate-100 text-slate-500 cursor-pointer"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-            </div>
-
-            <div className="border border-slate-300 rounded-2xl p-6 space-y-4 text-slate-900 text-xs sm:text-sm font-sarabun">
-              <div className="text-center space-y-1">
-                <h2 className="text-base sm:text-lg font-bold font-prompt">
-                  ใบลงทะเบียนรายงานตัวและบันทึกคะแนนหน้างาน ศิลปหัตถกรรมนักเรียน ครั้งที่ ๗๔
-                </h2>
-                <p className="font-bold">
-                  กิจกรรม: [{docComp.comp.code}] {docComp.comp.name} ({docComp.comp.level})
-                </p>
-                <p className="text-xs text-slate-600">
-                  {stageView === 'network' ? `ศูนย์เครือข่าย: ${selectedNetwork}` : 'ระดับเขตพื้นที่การศึกษา'} •{' '}
-                  วันที่: {formatThaiDateShort(docComp.date)} • เวลา: {docComp.startTime || '-'} {docComp.endTime ? `– ${docComp.endTime}` : ''} • สถานที่: {docComp.venue} {docComp.room ? `(${docComp.room})` : ''}
-                </p>
-              </div>
-
-              <table className="w-full text-xs border-collapse border border-slate-300">
-                <thead>
-                  <tr className="bg-slate-100">
-                    <th className="border border-slate-300 px-2 py-2 w-10">ที่</th>
-                    <th className="border border-slate-300 px-2.5 py-2 text-left">โรงเรียน</th>
-                    <th className="border border-slate-300 px-2.5 py-2 text-left">นักเรียน / ครูผู้ฝึกสอน</th>
-                    <th className="border border-slate-300 px-2 py-2 w-24">ลงชื่อรายงานตัว</th>
-                    <th className="border border-slate-300 px-2 py-2 w-16">คะแนน</th>
-                    <th className="border border-slate-300 px-2 py-2 w-24">หมายเหตุ / ไม่มา</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {docComp.teams.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="border border-slate-300 px-3 py-6 text-center text-slate-400">
-                        ยังไม่มีทีมที่อนุมัติในรายการนี้
-                      </td>
-                    </tr>
-                  ) : (
-                    docComp.teams.map((t, i) => (
-                      <tr key={t.id}>
-                        <td className="border border-slate-300 px-2 py-2.5 text-center">{i + 1}</td>
-                        <td className="border border-slate-300 px-2.5 py-2.5 font-semibold">{t.schoolName}</td>
-                        <td className="border border-slate-300 px-2.5 py-2.5">
-                          <p>{t.studentName}</p>
-                          <p className="text-[11px] text-slate-500">ครู: {t.teacherName || '-'}</p>
-                        </td>
-                        <td className="border border-slate-300 px-2 py-2.5"></td>
-                        <td className="border border-slate-300 px-2 py-2.5"></td>
-                        <td className="border border-slate-300 px-2 py-2.5"></td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-
-              <div className="pt-4 space-y-2">
-                <p className="font-bold text-xs">รายชื่อคณะกรรมการตัดสินและรับรองผล:</p>
-                {docComp.judges.length === 0 ? (
-                  <p className="text-xs text-slate-500">ลงชื่อ .................................................... ประธานกรรมการตัดสิน</p>
-                ) : (
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 pt-3 text-center text-xs">
-                    {docComp.judges.map((j) => (
-                      <div key={j.id}>
-                        <p>ลงชื่อ ..........................................</p>
-                        <p className="mt-1 font-semibold">({j.name})</p>
-                        <p className="text-[11px] text-slate-500">{j.position}</p>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
+      {/* Modal 3: Printable Match-Day Docs Suite (4 แบบเอกสารวันแข่ง — Admin Only) */}
+      {canAccessMatchDayDocs && (
+        <MatchDayDocsModal
+          isOpen={Boolean(docsModalItems)}
+          onClose={() => setDocsModalItems(null)}
+          initialDocType="checkin"
+          items={docsModalItems || []}
+          combinedJudges={combinedJudges}
+          stageView={stageView}
+          selectedNetwork={selectedNetwork}
+          groupLabel={groupFilter === 'ALL' ? 'ทุกหมวดหมู่ / ทุกกลุ่มสาระ' : groupFilter}
+          settings={settings}
+        />
       )}
     </div>
   );

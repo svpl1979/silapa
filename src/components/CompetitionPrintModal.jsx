@@ -1,6 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { X, Printer, Download, CheckSquare, Square, Layers, FileText, MapPin } from 'lucide-react';
-import html2pdf from 'html2pdf.js';
 import {
   COMPETITION_GROUPS,
   GROUP_VENUE_MAP,
@@ -380,6 +379,7 @@ const CompetitionPrintModal = ({
         jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
         pagebreak: { mode: ['css', 'legacy'] },
       };
+      const { default: html2pdf } = await import('html2pdf.js');
       await html2pdf().set(opt).from(previewRef.current).save();
     } finally {
       setIsExportingPdf(false);
@@ -387,8 +387,8 @@ const CompetitionPrintModal = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
-      <div className="bg-white rounded-3xl w-full max-w-6xl max-h-[92vh] shadow-2xl border border-slate-200 flex flex-col overflow-hidden">
+    <div className="fixed inset-0 z-[120] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
+      <div className="bg-white rounded-3xl w-full max-w-6xl max-h-[92dvh] my-auto shadow-2xl border border-slate-200 flex flex-col overflow-hidden">
         
         {/* Top Modal Bar */}
         <div className="flex items-center justify-between px-5 sm:px-6 py-4 border-b border-slate-200 bg-slate-50/90 shrink-0">

@@ -6,6 +6,7 @@ import { COMPETITION_GROUPS, GRADE_LEVELS, getCompetitionStageMeta } from '../da
 import TeamMembersEditor from '../components/TeamMembersEditor';
 import IdCardPrintModal from '../components/IdCardPrintModal';
 import { getDistrictScheduleStatus, getNetworkScheduleStatus } from '../utils/scheduleUtils';
+import { ensureActiveFirebaseSession } from '../firebase/authService';
 import { getCategoryMeta, getCategoryCardStyle } from '../utils/topicIcons';
 import {
   createEmptyStudent,
@@ -47,6 +48,7 @@ const PublicRegistration = ({ setCurrentPath, currentPath = '' }) => {
     networkSchedules,
     competitionSchedules,
     settings,
+    loading,
   } = useCompetition();
   const { addToast } = useToast();
   const { user, effectiveRole, isAdmin, roleMeta, canRegisterSchool, canScoreTasks } = useAuth();
@@ -54,6 +56,7 @@ const PublicRegistration = ({ setCurrentPath, currentPath = '' }) => {
   const isPrivilegedAdmin = (roleMeta?.tier ?? 0) >= 3;
   const isNetworkAdminOnly = effectiveRole === ROLES.NETWORK_ADMIN;
   const isSchoolAdminOnly = effectiveRole === ROLES.SCHOOL_ADMIN;
+  const canPickMultipleSchools = isNetworkAdminOnly || isPrivilegedAdmin;
 
   const queryParams = useMemo(() => {
     const q = currentPath.includes('?') ? currentPath.split('?')[1] : window.location.search;
@@ -573,6 +576,8 @@ const PublicRegistration = ({ setCurrentPath, currentPath = '' }) => {
 
     setIsSubmitting(true);
     try {
+      // Ensure Firebase Auth session & authProfiles/{uid} are active before Firestore write
+      await ensureActiveFirebaseSession(user);
       const targetStage = activeTargetStage;
 
       if (targetStage === 'network') {
@@ -582,7 +587,7 @@ const PublicRegistration = ({ setCurrentPath, currentPath = '' }) => {
           competitionName: `${selectedComp?.name || ''} ${selectedComp?.level || ''}`.trim(),
           competitionCode: selectedComp?.code || '',
           group: selectedComp?.group || '',
-          schoolId: user?.schoolId || selectedSchoolId,
+          schoolId: String(user?.schoolId || user?.code || selectedSchoolId || ''),
           schoolName: customSchoolName,
           network: networkName,
           ...flattened,
@@ -613,7 +618,8 @@ const PublicRegistration = ({ setCurrentPath, currentPath = '' }) => {
           network: networkName,
           ...flattened,
           stage: 'district',
-          status: 'approved',
+          status: isPrivilegedAdmin ? 'approved' : 'pending',
+          districtApprovalStatus: isPrivilegedAdmin ? 'approved' : 'pending',
           registrationSource: isPrivilegedAdmin ? 'district_admin' : 'direct_open_district',
         });
 
@@ -621,7 +627,7 @@ const PublicRegistration = ({ setCurrentPath, currentPath = '' }) => {
         addToast(
           isPrivilegedAdmin
             ? 'ลงทะเบียนเข้าระดับเขตพื้นที่ (กรณีพิเศษ) เรียบร้อยแล้ว!'
-            : 'ส่งใบสมัครตรงระดับเขตพื้นที่เรียบร้อยแล้ว!',
+            : 'ส่งใบสมัครตรงระดับเขตพื้นที่เรียบร้อยแล้ว รอแอดมินเขตพื้นที่ตรวจสอบและอนุมัติ',
           'success'
         );
       }
@@ -641,6 +647,8 @@ const PublicRegistration = ({ setCurrentPath, currentPath = '' }) => {
     setActiveStep(1);
   };
 
+  const skipSchoolStep = Boolean(isSchoolAdminOnly && customSchoolName && networkName);
+
   const handleNextFromStep1 = () => {
     if (filteredEnabledComps.length === 0 && enabledCompetitions.length > 0) {
       addToast('ไม่พบรายการแข่งขันในหมวดหมู่และระดับชั้นที่เลือก', 'error');
@@ -654,16 +662,21 @@ const PublicRegistration = ({ setCurrentPath, currentPath = '' }) => {
       addToast('รายการแข่งขันนี้ถูกปิดรับสมัครชั่วคราว กรุณาเลือกรายการที่เปิดใช้งานอยู่', 'error');
       return;
     }
-    if (existingDuplicateEntry) {
+    // P15: Allow Network/District/Super Admins to advance to Step 2 so they can pick a different school
+    if (existingDuplicateEntry && !canPickMultipleSchools) {
       addToast('โรงเรียนนี้ได้ลงทะเบียนรายการแข่งขันนี้ไปแล้ว (ห้ามสมัครซ้ำ) หากต้องการแก้ไขกรุณาไปที่รายการเดิม', 'error');
       return;
     }
-    setActiveStep(2);
+    setActiveStep(skipSchoolStep ? 3 : 2);
   };
 
   const handleNextFromStep2 = () => {
     if (!customSchoolName || !networkName) {
       addToast('กรุณาตรวจสอบชื่อโรงเรียนและกลุ่มเครือข่ายให้ครบถ้วน', 'error');
+      return;
+    }
+    if (existingDuplicateEntry) {
+      addToast(`โรงเรียน "${customSchoolName}" ได้ลงทะเบียนรายการนี้ไปแล้ว (ห้ามสมัครซ้ำ) กรุณาเลือกโรงเรียนอื่น`, 'error');
       return;
     }
     setActiveStep(3);
@@ -683,10 +696,12 @@ const PublicRegistration = ({ setCurrentPath, currentPath = '' }) => {
 
   const registrationTimelineSteps = [
     { step: 1, title: 'เลือกรายการแข่งขัน', subtitle: 'กำหนดกิจกรรมและระดับชั้นที่ต้องการส่งเข้าแข่งขัน' },
-    { step: 2, title: 'สังกัดโรงเรียน & เครือข่าย', subtitle: 'ยืนยันข้อมูลสถานศึกษาและกลุ่มเครือข่ายต้นสังกัด' },
+    ...(!skipSchoolStep
+      ? [{ step: 2, title: 'สังกัดโรงเรียน & เครือข่าย', subtitle: 'ยืนยันข้อมูลสถานศึกษาและกลุ่มเครือข่ายต้นสังกัด' }]
+      : []),
     { step: 3, title: 'รายชื่อนักเรียน ครู และรูปถ่าย', subtitle: 'กรอกผู้เข้าแข่งขัน ครูผู้ฝึกสอน และอัปโหลดรูปติดบัตร' },
-    { step: 4, title: 'ตรวจสอบ & ยืนยันส่งสมัคร', subtitle: 'ทบทวนความถูกต้องก่อนส่งเข้าสู่ระบบกลุ่มเครือข่าย' },
-  ];
+    { step: 4, title: 'ตรวจสอบ & ยืนยันส่งสมัคร', subtitle: 'ทบทวนความถูกต้องก่อนส่งเข้าสู่ระบบ' },
+  ].map((s, idx) => ({ ...s, displayStep: idx + 1 }));
 
   const payloadKB = estimatePayloadKB(filledMembers.students, filledMembers.teachers);
   const rawSchoolLabel = user?.schoolName || customSchoolName || '';
@@ -745,7 +760,7 @@ const PublicRegistration = ({ setCurrentPath, currentPath = '' }) => {
           {[
             {
               num: '1',
-              title: 'โรงเรียนสมัครเข้าเครือข่าย',
+              title: 'สมัครแข่งขัน',
               desc: 'กรอกรายชื่อนักเรียน ครู และรูปถ่าย',
               badge: 'ขั้นตอนของคุณตอนนี้',
               active: true,
@@ -862,7 +877,7 @@ const PublicRegistration = ({ setCurrentPath, currentPath = '' }) => {
             {activeRegWindow.reason}
           </p>
           {activeRegWindow.rangeText && (
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-100 text-amber-900 text-xs font-bold font-mono border border-amber-300/80">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-100 text-amber-900 text-xs font-bold font-prompt border border-amber-300/80">
               <span>⏱️ กรอบเวลารับสมัคร: {activeRegWindow.rangeText}</span>
             </div>
           )}
@@ -938,6 +953,36 @@ const PublicRegistration = ({ setCurrentPath, currentPath = '' }) => {
             </button>
           </div>
         </div>
+      ) : isRegistrationClosed && !canBypassRegLock ? (
+        <div className="glass-panel rounded-3xl p-6 sm:p-8 border border-amber-200 bg-white/95 text-center space-y-4 shadow-sm">
+          <div className="w-14 h-14 rounded-2xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center mx-auto">
+            <Lock className="w-7 h-7" />
+          </div>
+          <div className="space-y-1 max-w-lg mx-auto">
+            <h3 className="text-base sm:text-lg font-extrabold font-prompt text-slate-800">
+              ยังไม่เปิดให้กรอกแบบฟอร์มลงทะเบียน ({activeRegWindow.statusLabel})
+            </h3>
+            <p className="text-xs sm:text-sm font-sarabun text-slate-600 leading-relaxed">
+              {activeRegWindow.reason}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+            <button
+              type="button"
+              onClick={() => setCurrentPath('/competitions')}
+              className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold font-prompt shadow-xs transition-colors cursor-pointer"
+            >
+              ดูรายการแข่งขันทั้งหมด
+            </button>
+            <button
+              type="button"
+              onClick={() => setCurrentPath('/participants')}
+              className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold font-prompt transition-colors cursor-pointer"
+            >
+              ตรวจสอบรายชื่อผู้สมัคร
+            </button>
+          </div>
+        </div>
       ) : (
         /* Vertical 4-Step Interactive Timeline Card Flow */
         <form onSubmit={handleSubmit} className="space-y-1">
@@ -963,7 +1008,7 @@ const PublicRegistration = ({ setCurrentPath, currentPath = '' }) => {
                         : 'bg-white text-slate-400 border-2 border-slate-200 cursor-default'
                       }`}
                   >
-                    {isCompleted ? <Check className="w-4 h-4" /> : stepMeta.step}
+                    {isCompleted ? <Check className="w-4 h-4" /> : stepMeta.displayStep}
                   </button>
                   {!isLast && (
                     <div
@@ -993,7 +1038,7 @@ const PublicRegistration = ({ setCurrentPath, currentPath = '' }) => {
                               ? 'bg-blue-50 text-blue-700 border-blue-200'
                               : 'bg-slate-100 text-slate-500 border-slate-200'
                             }`}>
-                            ขั้นตอนที่ {stepMeta.step}
+                            ขั้นตอนที่ {stepMeta.displayStep}
                           </span>
                           <h3 className={`font-extrabold font-prompt ${isCurrent ? 'text-base sm:text-lg text-slate-900' : 'text-sm text-slate-800'
                             }`}>
@@ -1023,8 +1068,8 @@ const PublicRegistration = ({ setCurrentPath, currentPath = '' }) => {
                   {stepMeta.step === 1 && (
                     isCurrent ? (
                       <div className="mt-4 space-y-4">
-                        {/* Mode Switcher when District Admin opens direct registration for specific competitions */}
-                        {!isPrivilegedAdmin && directDistrictCompetitions.length > 0 && (
+                        {/* Mode Switcher when District Admin opens direct registration for specific competitions (School Admin / Public only, not Network Admin) */}
+                        {!isPrivilegedAdmin && !isNetworkAdminOnly && directDistrictCompetitions.length > 0 && (
                           <div className="p-3 rounded-2xl bg-amber-50/70 border border-amber-200 space-y-2">
                             <p className="text-xs font-bold text-amber-900 font-prompt flex items-center gap-1.5">
                               <Trophy className="w-4 h-4 text-amber-600 shrink-0" />
@@ -1200,7 +1245,12 @@ const PublicRegistration = ({ setCurrentPath, currentPath = '' }) => {
                             </div>
                           )}
 
-                          {enabledCompetitions.length === 0 ? (
+                          {loading && enabledCompetitions.length === 0 ? (
+                            <div className="p-6 rounded-2xl bg-blue-50/60 border border-blue-100 text-blue-700 text-xs sm:text-sm font-sarabun flex items-center justify-center gap-2.5">
+                              <span className="w-4 h-4 rounded-full border-2 border-blue-600 border-t-transparent animate-spin" />
+                              <span className="font-prompt font-bold">กำลังโหลดรายการแข่งขัน...</span>
+                            </div>
+                          ) : enabledCompetitions.length === 0 ? (
                             <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs sm:text-sm font-sarabun flex items-start gap-2.5">
                               <AlertCircle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
                               <div>
@@ -1301,14 +1351,20 @@ const PublicRegistration = ({ setCurrentPath, currentPath = '' }) => {
                           <button
                             type="button"
                             onClick={handleNextFromStep1}
-                            disabled={Boolean(existingDuplicateEntry)}
+                            disabled={Boolean(existingDuplicateEntry && !canPickMultipleSchools)}
                             className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-full font-bold text-xs sm:text-sm font-prompt shadow-sm transition-colors ${
-                              existingDuplicateEntry
+                              existingDuplicateEntry && !canPickMultipleSchools
                                 ? 'bg-slate-300 text-slate-500 cursor-not-allowed shadow-none'
                                 : 'bg-blue-600 hover:bg-blue-700 text-white cursor-pointer'
                             }`}
                           >
-                            <span>{existingDuplicateEntry ? 'สมัครรายการนี้แล้ว (ห้ามซ้ำ)' : 'ขั้นตอนถัดไป'}</span>
+                            <span>
+                              {existingDuplicateEntry && !canPickMultipleSchools
+                                ? 'สมัครรายการนี้แล้ว (ห้ามซ้ำ)'
+                                : existingDuplicateEntry && canPickMultipleSchools
+                                ? 'ขั้นตอนถัดไป (เลือกโรงเรียนอื่น)'
+                                : 'ขั้นตอนถัดไป'}
+                            </span>
                             <ArrowRight className="w-4 h-4" />
                           </button>
                         </div>
@@ -1403,27 +1459,6 @@ const PublicRegistration = ({ setCurrentPath, currentPath = '' }) => {
                               />
                             </div>
                           </div>
-
-                          {isSchoolAdminOnly && (
-                            <div className={`p-3 rounded-2xl border text-xs font-sarabun flex items-start gap-2.5 ${
-                              activeTargetStage === 'district'
-                                ? 'bg-amber-50/80 border-amber-200 text-amber-900'
-                                : 'bg-emerald-50/75 border-emerald-200 text-emerald-900'
-                            }`}>
-                              <CheckCircle2 className={`w-4 h-4 shrink-0 mt-0.5 ${activeTargetStage === 'district' ? 'text-amber-600' : 'text-emerald-600'}`} />
-                              <span>
-                                {activeTargetStage === 'district' ? (
-                                  <>
-                                    รายการนี้ทางเขตพื้นที่<strong>เปิดรับสมัครตรงสำหรับทุกโรงเรียน</strong> — ข้อมูลจะเข้าสู่ระดับเขตพื้นที่ทันที และสามารถแก้ไขรายชื่อนักเรียน/ครูได้ภายในกรอบเวลาแก้ไขระดับเขต
-                                  </>
-                                ) : (
-                                  <>
-                                    โรงเรียนแข่งขันในกลุ่มเครือข่าย <strong>&ldquo;{networkName || '-'}&rdquo;</strong> เท่านั้น — <strong>ไม่จำเป็นต้องไปสมัครซ้ำที่ระดับเขต</strong> เมื่อโรงเรียนได้รับรางวัลชนะเลิศ (อันดับ 1) แอดมินเครือข่ายจะคัดเลือกและโอนข้อมูลเข้าสู่ระดับเขตให้โดยอัตโนมัติ
-                                  </>
-                                )}
-                              </span>
-                            </div>
-                          )}
 
                           <div className="pt-1 flex items-center justify-between gap-2">
                             <button
@@ -1547,7 +1582,7 @@ const PublicRegistration = ({ setCurrentPath, currentPath = '' }) => {
                           <div className="pt-2 flex items-center justify-between gap-2 border-t border-slate-100">
                             <button
                               type="button"
-                              onClick={() => setActiveStep(2)}
+                              onClick={() => setActiveStep(skipSchoolStep ? 1 : 2)}
                               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs sm:text-sm cursor-pointer transition-colors"
                             >
                               <ArrowLeft className="w-4 h-4" />

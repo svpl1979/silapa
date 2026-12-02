@@ -8,6 +8,7 @@ import IdCardPrintModal from '../components/IdCardPrintModal';
 import NetworkScheduleControl from '../components/NetworkScheduleControl';
 import NetworkUsersAndScorers from '../components/NetworkUsersAndScorers';
 import NetworkDashboardOverview from '../components/NetworkDashboardOverview';
+import networkHeroBg from '../assets/network-hero-bg.jpg';
 import { getNetworkScheduleStatus } from '../utils/scheduleUtils';
 import {
   createEmptyStudent,
@@ -23,7 +24,8 @@ import {
   ArrowRight, Users, Filter, Search, ChevronDown, Star,
   AlertCircle, ClipboardList, XCircle, Edit3, BarChart2,
   Layers, Lock, School, RotateCcw, Printer, CreditCard, Camera, X, Save,
-  Calendar, Clock, UserCheck, UserCog, Medal, Check
+  Calendar, Clock, UserCheck, UserCog, Medal, Check, Megaphone, Undo2,
+  ShieldCheck, ChevronRight, FileCheck2
 } from 'lucide-react';
 
 // ────────────────────────────────────────────────────────────
@@ -36,10 +38,11 @@ const STATUS_MAP = {
 };
 
 const AWARD_MAP = {
-  'เหรียญทอง':    'bg-amber-50 text-amber-700 border-amber-300',
-  'เหรียญเงิน':  'bg-slate-100 text-slate-600 border-slate-300',
-  'เหรียญทองแดง':'bg-orange-50 text-orange-700 border-orange-300',
-  'เข้าร่วม':    'bg-slate-50 text-slate-500 border-slate-200',
+  'เหรียญทอง':          'bg-amber-50 text-amber-700 border-amber-300',
+  'เหรียญเงิน':        'bg-slate-100 text-slate-600 border-slate-300',
+  'เหรียญทองแดง':      'bg-orange-50 text-orange-700 border-orange-300',
+  'เข้าร่วม':          'bg-slate-50 text-slate-500 border-slate-200',
+  'เข้าร่วมการแข่งขัน': 'bg-slate-50 text-slate-500 border-slate-200',
 };
 
 // ────────────────────────────────────────────────────────────
@@ -49,9 +52,9 @@ const StatusBadge = ({ status }) => {
   const cfg = STATUS_MAP[status] || STATUS_MAP.pending;
   const Icon = cfg.icon;
   return (
-    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold border ${cfg.bg} ${cfg.text} ${cfg.border}`}>
-      <Icon className="w-3 h-3" />
-      {cfg.label}
+    <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border whitespace-nowrap ${cfg.bg} ${cfg.text} ${cfg.border}`}>
+      <Icon className="w-3 h-3 shrink-0" />
+      <span>{cfg.label}</span>
     </span>
   );
 };
@@ -75,7 +78,7 @@ const AwardBadge = ({ level }) => {
 // TAB 1: REGISTRATION — School Admin ลงทะเบียน | Network Admin อนุมัติ
 // ────────────────────────────────────────────────────────────
 const TabRegistration = ({ selectedNetwork, effectiveRole, user, onOpenSchedule }) => {
-  const { addToast } = useToast();
+  const { addToast, confirmDialog } = useToast();
   const { roleMeta } = useAuth();
   const {
     competitions,
@@ -138,6 +141,8 @@ const TabRegistration = ({ selectedNetwork, effectiveRole, user, onOpenSchedule 
   const [showForm, setShowForm] = useState(false);
   const [filterStatus, setFilterStatus] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [formGroupFilter, setFormGroupFilter] = useState('ALL');
+  const [formCompSearch, setFormCompSearch] = useState('');
   const [form, setForm] = useState({
     competitionId: '',
     schoolId: userSchool?.id || '',
@@ -311,7 +316,13 @@ const TabRegistration = ({ selectedNetwork, effectiveRole, user, onOpenSchedule 
   };
 
   const handleDeleteReg = async (reg) => {
-    if (!window.confirm(`ต้องการลบรายชื่อ "${reg.studentName}" หรือไม่?`)) return;
+    const ok = await confirmDialog({
+      title: 'ลบรายการลงทะเบียน',
+      message: `ต้องการลบรายชื่อ "${reg.studentName}" หรือไม่?`,
+      confirmText: 'ลบรายชื่อ',
+      variant: 'danger',
+    });
+    if (!ok) return;
     await deleteNetworkRegistration(reg.id);
     addToast('ลบรายการลงทะเบียนเรียบร้อยแล้ว', 'info');
   };
@@ -500,25 +511,90 @@ const TabRegistration = ({ selectedNetwork, effectiveRole, user, onOpenSchedule 
                 </select>
               )}
             </div>
-            <div className="sm:col-span-2">
-              <label className="font-semibold text-slate-700 block mb-1">รายการแข่งขัน *</label>
-              <select
-                value={form.competitionId}
-                onChange={e => setForm(f => ({ ...f, competitionId: e.target.value }))}
-                className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-700 focus:outline-none focus:border-blue-400 font-sarabun"
-                required
-              >
-                <option value="">-- เลือกรายการแข่งขัน --</option>
-                {groupedEnabledComps.map(([grpName, comps]) => (
-                  <optgroup key={grpName} label={grpName}>
-                    {comps.map(c => (
-                      <option key={c.id} value={c.id}>
-                        {c.code} | {c.name} ({c.level}) • นักเรียน {c.maxParticipantsPerSchool || 1} / ครู {c.maxTeachersPerSchool || 1}{chosenSchoolRegCompIds.has(c.id) ? ' ✓ [สมัครแล้ว]' : ''}
-                      </option>
+            <div className="sm:col-span-2 space-y-2">
+              <label className="font-semibold text-slate-700 block">รายการแข่งขัน *</label>
+              {/* Filter by Subject Group + Keyword Search for fast selection */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <select
+                  value={formGroupFilter}
+                  onChange={(e) => {
+                    setFormGroupFilter(e.target.value);
+                    setForm((f) => ({ ...f, competitionId: '' }));
+                  }}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-slate-700 text-xs font-prompt focus:outline-none focus:bg-white focus:border-blue-400 cursor-pointer"
+                >
+                  <option value="ALL">ทุกกลุ่มสาระ / หมวดหมู่ ({enabledCompetitions.length} รายการ)</option>
+                  {groupedEnabledComps.map(([grpName, comps]) => (
+                    <option key={grpName} value={grpName}>
+                      {grpName} ({comps.length} รายการ)
+                    </option>
+                  ))}
+                </select>
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={formCompSearch}
+                    onChange={(e) => setFormCompSearch(e.target.value)}
+                    placeholder="พิมพ์ค้นหาชื่อรายการ, รหัส หรือระดับชั้น..."
+                    className="w-full pl-8 pr-8 py-2 rounded-xl bg-slate-50 border border-slate-200 text-slate-700 text-xs font-sarabun focus:outline-none focus:bg-white focus:border-blue-400"
+                  />
+                  {formCompSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setFormCompSearch('')}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                      aria-label="ล้างคำค้นหา"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+              {(() => {
+                const q = formCompSearch.trim().toLowerCase();
+                const filteredGroups = groupedEnabledComps
+                  .filter(([grpName]) => formGroupFilter === 'ALL' || grpName === formGroupFilter)
+                  .map(([grpName, comps]) => [
+                    grpName,
+                    q
+                      ? comps.filter(
+                          (c) =>
+                            (c.name || '').toLowerCase().includes(q) ||
+                            (c.code || '').toLowerCase().includes(q) ||
+                            (c.level || '').toLowerCase().includes(q) ||
+                            grpName.toLowerCase().includes(q)
+                        )
+                      : comps,
+                  ])
+                  .filter(([, comps]) => comps.length > 0);
+                const totalMatched = filteredGroups.reduce((sum, [, comps]) => sum + comps.length, 0);
+
+                return (
+                  <select
+                    value={form.competitionId}
+                    onChange={(e) => setForm((f) => ({ ...f, competitionId: e.target.value }))}
+                    className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-700 focus:outline-none focus:border-blue-400 font-sarabun"
+                    required
+                  >
+                    <option value="">
+                      {totalMatched > 0
+                        ? `-- เลือกรายการแข่งขัน (พบ ${totalMatched} รายการ) --`
+                        : '-- ไม่พบรายการที่ตรงกับคำค้นหา --'}
+                    </option>
+                    {filteredGroups.map(([grpName, comps]) => (
+                      <optgroup key={grpName} label={`${grpName} (${comps.length})`}>
+                        {comps.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.code} | {c.name} ({c.level}) • นักเรียน {c.maxParticipantsPerSchool || 1} / ครู {c.maxTeachersPerSchool || 1}
+                            {chosenSchoolRegCompIds.has(c.id) ? ' ✓ [สมัครแล้ว]' : ''}
+                          </option>
+                        ))}
+                      </optgroup>
                     ))}
-                  </optgroup>
-                ))}
-              </select>
+                  </select>
+                );
+              })()}
               {isFormDuplicate && (
                 <p className="mt-1.5 text-[11px] font-bold text-rose-600 flex items-center gap-1">
                   <AlertCircle className="w-3.5 h-3.5 shrink-0" />
@@ -554,13 +630,13 @@ const TabRegistration = ({ selectedNetwork, effectiveRole, user, onOpenSchedule 
       {/* Registrations Table */}
       <div className="glass-panel rounded-2xl border border-slate-200 overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-xs">
+          <table className="w-full min-w-[760px] text-xs">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-100">
-                <th className="text-left px-4 py-3 text-slate-400 font-semibold uppercase tracking-wider">รายการ / นักเรียน</th>
-                <th className="text-left px-4 py-3 text-slate-400 font-semibold uppercase tracking-wider hidden sm:table-cell">โรงเรียน / ครู</th>
-                <th className="text-left px-4 py-3 text-slate-400 font-semibold uppercase tracking-wider">สถานะ</th>
-                <th className="text-left px-4 py-3 text-slate-400 font-semibold uppercase tracking-wider">จัดการ / บัตร</th>
+                <th className="text-left px-4 py-3 text-slate-400 font-semibold uppercase tracking-wider whitespace-nowrap">รายการ / นักเรียน</th>
+                <th className="text-left px-4 py-3 text-slate-400 font-semibold uppercase tracking-wider hidden sm:table-cell whitespace-nowrap">โรงเรียน / ครู</th>
+                <th className="text-left px-4 py-3 text-slate-400 font-semibold uppercase tracking-wider whitespace-nowrap">สถานะ</th>
+                <th className="text-left px-4 py-3 text-slate-400 font-semibold uppercase tracking-wider whitespace-nowrap">จัดการ / บัตร</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 font-sarabun">
@@ -574,7 +650,7 @@ const TabRegistration = ({ selectedNetwork, effectiveRole, user, onOpenSchedule 
                 const totalMembers = members.students.length + members.teachers.length;
                 return (
                 <tr key={r.id} className="hover:bg-slate-50/60 transition-colors">
-                  <td className="px-4 py-3">
+                  <td className="px-4 py-3 align-middle">
                     <p className="font-bold text-slate-800 font-prompt">{r.competitionName}</p>
                     <p className="text-slate-600 mt-0.5 flex items-center gap-1.5 flex-wrap">
                       <Users className="w-3 h-3 shrink-0" />
@@ -582,35 +658,35 @@ const TabRegistration = ({ selectedNetwork, effectiveRole, user, onOpenSchedule 
                       {r.studentLevel && <span className="text-slate-400">({r.studentLevel})</span>}
                     </p>
                     <div className="flex items-center gap-1.5 mt-1 flex-wrap">
-                      <span className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-bold">
+                      <span className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-bold whitespace-nowrap">
                         นักเรียน {members.students.length} • ครู {members.teachers.length}
                       </span>
-                      <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                      <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border whitespace-nowrap ${
                         photoCount > 0 ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-50 text-slate-400 border-slate-200'
                       }`}>
-                        <Camera className="w-2.5 h-2.5" /> รูป {photoCount}/{totalMembers}
+                        <Camera className="w-2.5 h-2.5 shrink-0" /> รูป {photoCount}/{totalMembers}
                       </span>
                     </div>
                   </td>
-                  <td className="px-4 py-3 hidden sm:table-cell">
+                  <td className="px-4 py-3 align-middle hidden sm:table-cell">
                     <p className="inline-flex items-center gap-1.5 font-semibold text-slate-700">
                       <School className="w-3.5 h-3.5 text-blue-600 shrink-0" />
                       <span>{r.schoolName}</span>
                     </p>
                     <p className="text-slate-400">ครู{r.teacherName}</p>
                   </td>
-                  <td className="px-4 py-3">
+                  <td className="px-4 py-3 align-middle whitespace-nowrap">
                     <StatusBadge status={r.status} />
                   </td>
-                  <td className="px-4 py-3">
-                    <div className="flex items-center gap-1.5 flex-wrap">
+                  <td className="px-4 py-3 align-middle whitespace-nowrap">
+                    <div className="flex items-center gap-1.5 flex-nowrap">
                       <button
                         type="button"
                         onClick={() => setIdCardEntries([r])}
                         title="พิมพ์บัตรประจำตัวนักเรียนและครู"
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[11px] font-bold cursor-pointer"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer"
                       >
-                        <Printer className="w-3 h-3" />
+                        <Printer className="w-3 h-3 shrink-0" />
                         <span>พิมพ์บัตร</span>
                       </button>
 
@@ -618,9 +694,9 @@ const TabRegistration = ({ selectedNetwork, effectiveRole, user, onOpenSchedule 
                         isEditLocked ? (
                           <span
                             title={netSchedule.edit.reason || 'ปิดการแก้ไขรายชื่อตามกรอบเวลาแล้ว'}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-400 border border-slate-200 text-[11px] font-bold"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-400 border border-slate-200 text-[11px] font-bold whitespace-nowrap shrink-0"
                           >
-                            <Lock className="w-3 h-3" />
+                            <Lock className="w-3 h-3 shrink-0" />
                             <span>ล็อกแก้ไข</span>
                           </span>
                         ) : (
@@ -628,9 +704,9 @@ const TabRegistration = ({ selectedNetwork, effectiveRole, user, onOpenSchedule 
                             type="button"
                             onClick={() => openEditMembersModal(r)}
                             title="แก้ไขรายชื่อ / อัปโหลดรูปถ่าย"
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-[11px] font-bold cursor-pointer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer"
                           >
-                            <Edit3 className="w-3 h-3" />
+                            <Edit3 className="w-3 h-3 shrink-0" />
                             <span>รูปถ่าย/รายชื่อ</span>
                           </button>
                         )
@@ -639,14 +715,14 @@ const TabRegistration = ({ selectedNetwork, effectiveRole, user, onOpenSchedule 
                       {isNetwork && r.status === 'pending' && (
                         <>
                           <button onClick={() => handleApprove(r.id)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold hover:bg-emerald-700 cursor-pointer">
-                            <Check className="w-3.5 h-3.5" />
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold whitespace-nowrap shrink-0 hover:bg-emerald-700 cursor-pointer">
+                            <Check className="w-3.5 h-3.5 shrink-0" />
                             <span>อนุมัติ</span>
                           </button>
                           <button onClick={() => handleReject(r.id)}
                             aria-label="ปฏิเสธ"
-                            className="inline-flex items-center justify-center px-2 py-1 rounded-lg bg-red-50 border border-red-200 text-red-600 text-[11px] font-bold hover:bg-red-100 cursor-pointer">
-                            <X className="w-3.5 h-3.5" />
+                            className="inline-flex items-center justify-center px-2 py-1 rounded-lg bg-red-50 border border-red-200 text-red-600 text-[11px] font-bold shrink-0 hover:bg-red-100 cursor-pointer">
+                            <X className="w-3.5 h-3.5 shrink-0" />
                           </button>
                         </>
                       )}
@@ -678,8 +754,8 @@ const TabRegistration = ({ selectedNetwork, effectiveRole, user, onOpenSchedule 
         const maxSt = Math.max(comp?.maxParticipantsPerSchool || 1, editStudents.length);
         const maxTc = Math.max(comp?.maxTeachersPerSchool || 1, editTeachers.length);
         return (
-          <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
-            <div className="bg-white rounded-3xl p-5 sm:p-6 max-w-2xl w-full shadow-2xl border border-slate-200 max-h-[88vh] overflow-y-auto space-y-4">
+          <div className="fixed inset-0 z-[120] bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+            <div className="bg-white rounded-3xl p-5 sm:p-6 max-w-2xl w-full shadow-2xl border border-slate-200 my-auto max-h-[90dvh] overflow-y-auto space-y-4">
               <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                 <div>
                   <h3 className="text-base font-bold font-prompt text-slate-800">
@@ -748,19 +824,21 @@ const TabRegistration = ({ selectedNetwork, effectiveRole, user, onOpenSchedule 
 // TAB 2: RESULTS & SELECTION — บันทึกผลคะแนน + คัดเลือกตัวแทน
 // ────────────────────────────────────────────────────────────
 const TabResults = ({ selectedNetwork, effectiveRole, onOpenTransfer }) => {
-  const { addToast } = useToast();
-  const { roleMeta } = useAuth();
+  const { addToast, confirmDialog } = useToast();
+  const { user, roleMeta } = useAuth();
   const {
     networkRegistrations, networkResults,
     saveNetworkResult, toggleSelectForDistrict,
     transferSelectedToDistrict, recalcNetworkRanks,
-    systemLocks,
+    systemLocks, isCompetitionPublished, isCompetitionOfficiallyConfirmed,
+    publishCompetitionResult, unpublishCompetitionResult, updateScoringWorkflow,
   } = useCompetition();
 
   const isAdminOverride = (roleMeta?.tier ?? 1) >= 3;
   const isDistrictClosed = !systemLocks?.districtCompetitionOpen;
   const isScoringLocked = !systemLocks?.allowNetworkScoring && !isAdminOverride;
-  const isTransferLocked = (isDistrictClosed || !systemLocks?.allowTransferToDistrict) && !isAdminOverride;
+  // Never allow transferring into District when District competition or transfer gate is closed
+  const isTransferLocked = isDistrictClosed || !systemLocks?.allowTransferToDistrict;
 
   const isNetwork = [ROLES.NETWORK_ADMIN, ROLES.DISTRICT_ADMIN, ROLES.CENTRAL_ADMIN, ROLES.SUPER_ADMIN].includes(effectiveRole);
   const [editingId, setEditingId] = useState(null);
@@ -791,11 +869,20 @@ const TabResults = ({ selectedNetwork, effectiveRole, onOpenTransfer }) => {
       addToast('ระบบปิดการบันทึกคะแนนระดับกลุ่มเครือข่ายตามกรอบเวลาแล้ว', 'error');
       return;
     }
+    // P1: Block score edits when competition is already published or officially confirmed
+    if (
+      isCompetitionOfficiallyConfirmed('network', reg.competitionId, selectedNetwork) ||
+      isCompetitionPublished('network', reg.competitionId, selectedNetwork)
+    ) {
+      addToast('รายการนี้ประกาศผล/ยืนยันผลแล้ว กรุณากด "ยกเลิกประกาศผล" ก่อนแก้ไขคะแนน', 'error');
+      return;
+    }
     const score = parseFloat(scoreInput);
     if (isNaN(score) || score < 0 || score > 100) {
       addToast('คะแนนต้องอยู่ระหว่าง 0-100', 'error'); return;
     }
     try {
+      const prevRes = getResult(reg.id);
       await saveNetworkResult({
         networkRegId: reg.id,
         competitionId: reg.competitionId,
@@ -805,10 +892,22 @@ const TabResults = ({ selectedNetwork, effectiveRole, onOpenTransfer }) => {
         studentName: reg.studentName,
         teacherName: reg.teacherName,
         score,
-        isSelectedForDistrict: getResult(reg.id)?.isSelectedForDistrict || false,
-        isTransferredToDistrict: getResult(reg.id)?.isTransferredToDistrict || false,
+        isSelectedForDistrict: prevRes?.isSelectedForDistrict || false,
+        isTransferredToDistrict: prevRes?.isTransferredToDistrict || false,
       });
-      addToast(`บันทึกคะแนน ${reg.studentName} เรียบร้อยแล้ว (จัดอันดับและเหรียญตามเกณฑ์อัตโนมัติ)`, 'success');
+      const actorName = user?.displayName || 'แอดมินเครือข่าย';
+      await updateScoringWorkflow(
+        'network',
+        reg.competitionId,
+        selectedNetwork,
+        { lastSavedAt: new Date().toISOString(), lastSavedBy: actorName },
+        {
+          by: actorName,
+          action: 'บันทึก/แก้คะแนน',
+          detail: `${reg.schoolName}: ${prevRes?.score ?? 'ว่าง'} → ${score}`,
+        }
+      );
+      addToast(`บันทึกคะแนน ${reg.studentName} แล้ว (ยังไม่ประกาศผลต่อสาธารณะ กรุณาตรวจสอบและกดประกาศผลรายการนี้)`, 'success');
       setEditingId(null);
       setScoreInput('');
     } catch {
@@ -985,6 +1084,49 @@ const TabResults = ({ selectedNetwork, effectiveRole, onOpenTransfer }) => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {isNetwork && filterComp !== 'all' && (() => {
+            const compObj = competitionOptions.find((c) => c.competitionId === filterComp);
+            const compName = compObj?.competitionName || filterComp;
+            const isPub = isCompetitionPublished('network', filterComp, selectedNetwork);
+            const actorName = user?.displayName || 'แอดมินเครือข่าย';
+            return (
+              <button
+                type="button"
+                onClick={async () => {
+                  if (isPub) {
+                    const ok = await confirmDialog({
+                      title: 'ยกเลิกประกาศผลรายการนี้',
+                      message: `ต้องการยกเลิกประกาศผล "${compName}" ชั่วคราว เพื่อแก้ไขคะแนนและประกาศใหม่หรือไม่?`,
+                      confirmText: 'ยกเลิกประกาศผล',
+                      variant: 'warning',
+                    });
+                    if (!ok) return;
+                    await unpublishCompetitionResult('network', filterComp, selectedNetwork, actorName);
+                    addToast(`ยกเลิกประกาศผล "${compName}" แล้ว`, 'info');
+                  } else {
+                    const ok = await confirmDialog({
+                      title: 'ประกาศผลการแข่งขัน',
+                      message: `ยืนยันประกาศผล "${compName}" ต่อสาธารณะและโรงเรียนในเครือข่ายใช่หรือไม่?`,
+                      confirmText: 'ประกาศผลรายการนี้',
+                      variant: 'success',
+                    });
+                    if (!ok) return;
+                    await publishCompetitionResult('network', filterComp, selectedNetwork, actorName);
+                    addToast(`ประกาศผล "${compName}" เรียบร้อยแล้ว`, 'success');
+                  }
+                }}
+                className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border cursor-pointer transition-all ${
+                  isPub
+                    ? 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-300'
+                    : 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600 shadow-xs'
+                }`}
+              >
+                {isPub ? <Undo2 className="w-3.5 h-3.5" /> : <Megaphone className="w-3.5 h-3.5" />}
+                <span>{isPub ? 'ประกาศผลแล้ว • ยกเลิก' : 'ประกาศผลรายการนี้'}</span>
+              </button>
+            );
+          })()}
+
           {isNetwork && onOpenTransfer && (
             <button
               type="button"
@@ -1058,7 +1200,9 @@ const TabResults = ({ selectedNetwork, effectiveRole, onOpenTransfer }) => {
               </thead>
               <tbody className="divide-y divide-slate-100 font-sarabun">
                 {filteredRegs.map(reg => {
-                  const res = getResult(reg.id);
+                  const rawRes = getResult(reg.id);
+                  const compPublished = isCompetitionPublished('network', reg.competitionId, selectedNetwork);
+                  const res = (isNetwork || compPublished) ? rawRes : null;
                   const isEditing = editingId === reg.id;
                   return (
                     <tr key={reg.id} className={`hover:bg-slate-50/60 transition-colors ${res?.isSelectedForDistrict ? 'bg-blue-50/30' : ''}`}>
@@ -1090,7 +1234,9 @@ const TabResults = ({ selectedNetwork, effectiveRole, onOpenTransfer }) => {
                       <td className="px-4 py-3 text-center">
                         {res ? (
                           <div className="flex flex-col items-center gap-1">
-                            <span className="font-extrabold text-slate-700 font-prompt">#{res.rank}</span>
+                            <span className="font-extrabold text-slate-700 font-prompt">
+                              {res.rank ? `#${res.rank}` : '-'}
+                            </span>
                             <AwardBadge level={res.awardLevel} />
                           </div>
                         ) : (
@@ -1149,6 +1295,14 @@ const TabResults = ({ selectedNetwork, effectiveRole, onOpenTransfer }) => {
                               <Lock className="w-3 h-3 text-slate-400" />
                               <span>ล็อกคะแนน</span>
                             </span>
+                          ) : compPublished || isCompetitionOfficiallyConfirmed('network', reg.competitionId, selectedNetwork) ? (
+                            <span
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 text-[11px] font-bold border border-emerald-200"
+                              title="ประกาศผล/ยืนยันผลแล้ว ต้องกดยกเลิกประกาศผลก่อนจึงจะแก้ไขคะแนนได้"
+                            >
+                              <Lock className="w-3 h-3 text-emerald-600" />
+                              <span>ประกาศผลแล้ว</span>
+                            </span>
                           ) : (
                             <button
                               onClick={() => { setEditingId(reg.id); setScoreInput(res?.score ?? ''); }}
@@ -1183,15 +1337,16 @@ const TabTransferToDistrict = ({ selectedNetwork, effectiveRole, onGoToResults }
     competitions,
     networkRegistrations,
     networkResults,
+    participants,
     toggleSelectForDistrict,
     transferSelectedToDistrict,
     systemLocks,
   } = useCompetition();
 
   const isNetwork = [ROLES.NETWORK_ADMIN, ROLES.DISTRICT_ADMIN, ROLES.CENTRAL_ADMIN, ROLES.SUPER_ADMIN].includes(effectiveRole);
-  const isAdminOverride = (roleMeta?.tier ?? 1) >= 3;
   const isDistrictClosed = !systemLocks?.districtCompetitionOpen;
-  const isTransferLocked = (isDistrictClosed || !systemLocks?.allowTransferToDistrict) && !isAdminOverride;
+  // Strict gate: nobody can transfer to District until District competition & transfer gate are explicitly open
+  const isTransferLocked = isDistrictClosed || !systemLocks?.allowTransferToDistrict;
 
   const [searchQuery, setSearchQuery] = useState('');
   const [groupFilter, setGroupFilter] = useState('ALL');
@@ -1415,9 +1570,9 @@ const TabTransferToDistrict = ({ selectedNetwork, effectiveRole, onGoToResults }
     setTransferringCompId(card.competitionId);
     try {
       const res = await transferSelectedToDistrict(selectedNetwork, card.competitionId);
-      addToast(`โอนตัวแทนรายการ "${card.competitionName}" จำนวน ${res.transferredCount} ทีม เข้าสู่ระดับเขตฯ เรียบร้อยแล้ว`, 'success');
-    } catch {
-      addToast('เกิดข้อผิดพลาดในการโอนตัวแทนรายการนี้', 'error');
+      addToast(`ส่งตัวแทนรายการ "${card.competitionName}" จำนวน ${res.transferredCount} ทีม เข้าสู่ระดับเขตฯ แล้ว (รอแอดมินเขตฯ ตรวจสอบและอนุมัติ)`, 'success');
+    } catch (err) {
+      addToast(err?.message || 'เกิดข้อผิดพลาดในการโอนตัวแทนรายการนี้', 'error');
     } finally {
       setTransferringCompId(null);
     }
@@ -1440,9 +1595,9 @@ const TabTransferToDistrict = ({ selectedNetwork, effectiveRole, onGoToResults }
     setIsTransferringAll(true);
     try {
       const res = await transferSelectedToDistrict(selectedNetwork);
-      addToast(`โอนตัวแทนทั้งหมด ${res.transferredCount} ทีม เข้าสู่ระดับเขตพื้นที่เรียบร้อยแล้ว`, 'success');
-    } catch {
-      addToast('เกิดข้อผิดพลาดในการโอนตัวแทนเข้าสู่ระดับเขตฯ', 'error');
+      addToast(`ส่งตัวแทนทั้งหมด ${res.transferredCount} ทีม เข้าสู่ระดับเขตพื้นที่แล้ว (รอแอดมินเขตฯ ตรวจสอบและอนุมัติทีละรายการ)`, 'success');
+    } catch (err) {
+      addToast(err?.message || 'เกิดข้อผิดพลาดในการโอนตัวแทนเข้าสู่ระดับเขตฯ', 'error');
     } finally {
       setIsTransferringAll(false);
     }
@@ -1512,11 +1667,9 @@ const TabTransferToDistrict = ({ selectedNetwork, effectiveRole, onGoToResults }
                 : (systemLocks?.transferDeadline ? `กำหนดการเดิม: ${systemLocks.transferDeadline}` : '')}
             </p>
           </div>
-          {isAdminOverride && (
-            <span className="px-2.5 py-1 rounded-full bg-white/85 border border-amber-300 text-amber-900 text-[10px] font-bold shrink-0">
-              สิทธิ์แอดมินเขต/สูงสุด: โอนได้ทันที
-            </span>
-          )}
+          <span className="px-2.5 py-1 rounded-full bg-white/85 border border-amber-300 text-amber-900 text-[10px] font-bold shrink-0">
+            ล็อกการโอนจนกว่าเขตจะเปิดรับ
+          </span>
         </div>
       )}
 
@@ -1769,32 +1922,63 @@ const TabTransferToDistrict = ({ selectedNetwork, effectiveRole, onGoToResults }
                             <span className="text-[11px] text-slate-400">ยังไม่บันทึกคะแนน</span>
                           )}
 
-                          {isTransferred ? (
-                            <span className="inline-flex items-center gap-1 px-3 py-1 rounded-xl bg-emerald-100 text-emerald-800 border border-emerald-200 text-[11px] font-bold">
-                              <CheckCircle2 className="w-3.5 h-3.5" />
-                              <span>โอนเข้าเขตแล้ว</span>
-                            </span>
-                          ) : res && res.rank === 1 ? (
-                            <button
-                              type="button"
-                              onClick={() => handleToggleRep(res)}
-                              className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border cursor-pointer transition-all ${
-                                isSelected
-                                  ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                                  : 'bg-white text-slate-600 border-slate-200 hover:border-blue-400 hover:text-blue-700'
-                              }`}
-                            >
-                              {isSelected ? '⭐ ตัวแทนชนะเลิศ' : '+ เลือกเป็นตัวแทน'}
-                            </button>
-                          ) : res ? (
-                            <span className="px-2.5 py-1 rounded-xl bg-slate-100 text-slate-400 text-[11px]">
-                              เฉพาะชนะเลิศอันดับ 1
-                            </span>
-                          ) : (
-                            <span className="px-2.5 py-1 rounded-xl bg-slate-100 text-slate-400 text-[11px]">
-                              รอคะแนน
-                            </span>
-                          )}
+                          {(() => {
+                            const distEntry = (participants || []).find(
+                              (p) =>
+                                p.sourceNetworkRegId === reg.id ||
+                                (res?.id && p.sourceNetworkResultId === res.id)
+                            );
+                            if (isTransferred) {
+                              if (distEntry?.status === 'approved') {
+                                return (
+                                  <span className="inline-flex items-center gap-1 px-3 py-1 rounded-xl bg-emerald-100 text-emerald-800 border border-emerald-200 text-[11px] font-bold">
+                                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                                    <span>เขตฯ อนุมัติแล้ว</span>
+                                  </span>
+                                );
+                              }
+                              return (
+                                <span className="inline-flex items-center gap-1 px-3 py-1 rounded-xl bg-amber-100 text-amber-800 border border-amber-200 text-[11px] font-bold">
+                                  <Clock className="w-3.5 h-3.5 shrink-0" />
+                                  <span>โอนแล้ว • รอเขตฯ อนุมัติ</span>
+                                </span>
+                              );
+                            }
+                            if (res && res.rank === 1) {
+                              return (
+                                <div className="flex flex-col items-end gap-1">
+                                  {res.districtReturnNote && (
+                                    <span className="px-2 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-bold">
+                                      เขตฯ ส่งกลับ: {res.districtReturnNote}
+                                    </span>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => handleToggleRep(res)}
+                                    className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border cursor-pointer transition-all ${
+                                      isSelected
+                                        ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                                        : 'bg-white text-slate-600 border-slate-200 hover:border-blue-400 hover:text-blue-700'
+                                    }`}
+                                  >
+                                    {isSelected ? '⭐ ตัวแทนชนะเลิศ' : '+ เลือกเป็นตัวแทน'}
+                                  </button>
+                                </div>
+                              );
+                            }
+                            if (res) {
+                              return (
+                                <span className="px-2.5 py-1 rounded-xl bg-slate-100 text-slate-400 text-[11px]">
+                                  เฉพาะชนะเลิศอันดับ 1
+                                </span>
+                              );
+                            }
+                            return (
+                              <span className="px-2.5 py-1 rounded-xl bg-slate-100 text-slate-400 text-[11px]">
+                                รอคะแนน
+                              </span>
+                            );
+                          })()}
                         </div>
                       </div>
                     );
@@ -1868,7 +2052,17 @@ const TabOverview = ({ onSelectNetwork }) => {
 // MAIN COMPONENT
 // ────────────────────────────────────────────────────────────
 const NetworkCompetition = ({ setCurrentPath, currentPath = '' }) => {
-  const { user, effectiveRole, isAdmin, roleMeta, can, canScoreTasks } = useAuth();
+  const {
+    user,
+    effectiveRole,
+    isAdmin,
+    isDistrictAdmin,
+    isSuperAdmin,
+    roleMeta,
+    can,
+    canScoreTasks,
+    canEditNetworkData,
+  } = useAuth();
   const { networkGroups, committees } = useCompetition();
   const isPrivilegedAdmin = (roleMeta?.tier ?? 0) >= 3;
   const isScopedToUserNetwork = !isPrivilegedAdmin && !!user?.network;
@@ -1877,6 +2071,9 @@ const NetworkCompetition = ({ setCurrentPath, currentPath = '' }) => {
   const [selectedNetwork, setSelectedNetwork] = useState(
     user?.network || networkGroups[0] || ''
   );
+  const canManageCurrentNetwork = canEditNetworkData(selectedNetwork);
+  const isDistrictReadOnly = isDistrictAdmin && !isSuperAdmin && !canManageCurrentNetwork;
+  const isDistrictEmergencyMode = isDistrictAdmin && !isSuperAdmin && canManageCurrentNetwork;
   const [activeTab, setActiveTab] = useState(() =>
     (roleMeta?.tier ?? 0) >= 2 ? 'dashboard' : 'registration'
   );
@@ -1919,17 +2116,17 @@ const NetworkCompetition = ({ setCurrentPath, currentPath = '' }) => {
   const TABS = isNetworkAdminOrHigher
     ? [
         { id: 'dashboard',    label: 'ภาพรวมงาน', icon: BarChart2 },
+        { id: 'schedule',     label: 'กรอบเวลารับสมัคร & แก้ไข', icon: Calendar },
+        { id: 'users',        label: 'ผู้ใช้ & เจ้าหน้าที่คะแนน', icon: UserCog },
         { id: 'registration', label: 'ลงทะเบียน & อนุมัติ', icon: UserPlus },
         { id: 'results',      label: 'บันทึกผลคะแนนเครือข่าย', icon: Trophy },
         { id: 'transfer',     label: 'โอนตัวแทนเข้าเขตฯ (แยกรายการ)', icon: Send },
-        { id: 'users',        label: 'ผู้ใช้ & เจ้าหน้าที่คะแนน', icon: UserCog },
-        { id: 'schedule',     label: 'กรอบเวลารับสมัคร & แก้ไข', icon: Calendar },
         ...(isPrivilegedAdmin ? [{ id: 'overview', label: 'ภาพรวมทุกกลุ่ม (18 กลุ่ม)', icon: BarChart2 }] : []),
       ]
     : [
-        { id: 'registration', label: 'ลงทะเบียนเข้าเครือข่าย', icon: UserPlus },
-        { id: 'results',      label: 'ผลการแข่งขันเครือข่าย', icon: Trophy },
         { id: 'schedule',     label: 'กรอบเวลารับสมัคร & แก้ไข', icon: Calendar },
+        { id: 'registration', label: 'สมัครแข่งขัน', icon: UserPlus },
+        { id: 'results',      label: 'ผลการแข่งขันเครือข่าย', icon: Trophy },
       ];
 
   if (!isAdmin) {
@@ -1974,107 +2171,170 @@ const NetworkCompetition = ({ setCurrentPath, currentPath = '' }) => {
   return (
     <div className="space-y-6 py-2">
 
-      {/* Header with Modern Colorful Badge */}
-      <div className="border-b border-slate-200 pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
-        <div className="flex items-center gap-3.5">
-          <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-blue-600 via-sky-500 to-cyan-400 text-white shadow-md shadow-blue-500/25 flex items-center justify-center shrink-0">
-            <Building2 className="w-6 h-6" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2 text-blue-600 text-xs font-semibold uppercase tracking-wider mb-0.5">
-              <span>Network Group Competition System</span>
-            </div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-800 font-prompt">
-              การแข่งขันระดับกลุ่มเครือข่ายสถานศึกษา
-            </h1>
-            <p className="text-slate-500 text-xs mt-0.5 font-sarabun">
-              ระบบลงทะเบียน · บันทึกผล · คัดเลือกตัวแทน → ระดับเขตพื้นที่การศึกษา
-            </p>
-          </div>
-        </div>
+      {/* Bespoke Sky & School Network Hero Banner (Dynamic for all 18 Networks) */}
+      <div
+        className="relative overflow-hidden rounded-3xl border border-sky-200/90 shadow-lg shadow-sky-500/15 bg-cover bg-no-repeat px-5 py-5 sm:px-7 sm:py-6"
+        style={{
+          backgroundImage: `url(${networkHeroBg})`,
+          backgroundPosition: 'right 55%',
+        }}
+      >
+        {/* Subtle left-side luminous veil for razor-sharp Thai text contrast while keeping school & flowers vibrant */}
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-white/70 via-sky-50/35 to-transparent" />
 
-        <button
-          type="button"
-          onClick={() => setCurrentPath('/committees?stage=network')}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white hover:bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold font-prompt shadow-xs transition-all cursor-pointer self-start sm:self-auto shrink-0"
-        >
-          <UserCheck className="w-4 h-4 text-emerald-600" />
-          <span>รับสมัคร/อนุมัติกรรมการเครือข่าย</span>
-          {pendingNetJudges > 0 && (
-            <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200 text-[10.5px] font-bold">
-              รอตรวจ {pendingNetJudges}
-            </span>
-          )}
-        </button>
+        <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="flex items-start sm:items-center gap-4 sm:gap-5 min-w-0">
+            {/* Glossy Sky-Blue Squircle Badge with Soft White Halo */}
+            <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-gradient-to-br from-sky-400 via-blue-500 to-blue-600 text-white ring-4 sm:ring-[6px] ring-white/85 shadow-lg shadow-blue-500/30 flex items-center justify-center shrink-0">
+              <FileCheck2 className="w-7 h-7 sm:w-8 sm:h-8 drop-shadow-xs" />
+            </div>
+
+            <div className="min-w-0 space-y-2">
+              {/* Top Vivid Pills */}
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-gradient-to-r from-blue-600 to-sky-500 text-white text-[11px] sm:text-xs font-extrabold font-prompt shadow-md shadow-blue-500/25">
+                  <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                  <span>การแข่งขันระดับกลุ่มเครือข่ายสถานศึกษา</span>
+                </span>
+                {activeTab !== 'overview' && isScopedToUserNetwork && (
+                  <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-gradient-to-r from-amber-400 to-yellow-400 text-amber-950 text-[11px] sm:text-xs font-extrabold font-prompt shadow-md shadow-amber-500/20">
+                    <Lock className="w-3.5 h-3.5 shrink-0" />
+                    <span>ล็อกตามสังกัดของคุณ</span>
+                  </span>
+                )}
+                {activeTab !== 'overview' && !isScopedToUserNetwork && (
+                  <div className="relative inline-flex items-center">
+                    <select
+                      value={selectedNetwork}
+                      onChange={e => setSelectedNetwork(e.target.value)}
+                      aria-label="เลือกกลุ่มเครือข่าย"
+                      className="pl-3.5 pr-8 py-1 rounded-full bg-white/95 hover:bg-white border border-sky-300 text-xs font-extrabold text-blue-800 shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-400 cursor-pointer appearance-none font-prompt transition-colors"
+                    >
+                      {networkGroups.map(net => (
+                        <option key={net} value={net} className="text-slate-800 bg-white">
+                          เปลี่ยนเครือข่าย: {net}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown className="w-3.5 h-3.5 absolute right-2.5 top-1/2 -translate-y-1/2 text-blue-600 pointer-events-none" />
+                  </div>
+                )}
+              </div>
+
+              {/* Bold Two-Tone Headline with Golden Accent Underline & Playful Sparkle */}
+              <div className="relative inline-block">
+                <h1 className="text-2xl sm:text-3xl md:text-[34px] font-extrabold font-prompt tracking-tight leading-tight flex items-baseline flex-wrap gap-x-2">
+                  {activeTab === 'overview' ? (
+                    <span className="text-[#153E75] drop-shadow-[0_2px_0_rgba(255,255,255,0.9)]">
+                      ภาพรวมทุกกลุ่มเครือข่าย (18 กลุ่ม)
+                    </span>
+                  ) : (
+                    <>
+                      <span className="text-[#153E75] drop-shadow-[0_2px_0_rgba(255,255,255,0.95)]">
+                        กลุ่มเครือข่าย
+                      </span>
+                      <span className="relative inline-flex items-center gap-1.5">
+                        <span className="bg-gradient-to-r from-blue-600 via-sky-500 to-cyan-500 bg-clip-text text-transparent drop-shadow-[0_2px_0_rgba(255,255,255,0.85)]">
+                          {selectedNetwork}
+                        </span>
+                        {/* Playful fresh-green sparkle accent */}
+                        <svg className="w-5 h-5 sm:w-6 sm:h-6 text-emerald-500 -mt-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round">
+                          <path d="M5 9L9 4" />
+                          <path d="M11 12L17 9" />
+                          <path d="M10 17L15 17" />
+                        </svg>
+                      </span>
+                    </>
+                  )}
+                </h1>
+                {/* Sleek Golden Brush Underline */}
+                <div className="mt-0.5 h-1 w-44 sm:w-56 rounded-full bg-gradient-to-r from-amber-400 via-yellow-400 to-transparent opacity-90" />
+              </div>
+
+              {/* Frosted White Subtitle Pill */}
+              <div>
+                <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/90 backdrop-blur-md border border-sky-200/80 shadow-xs text-[11.5px] sm:text-xs font-bold font-sarabun text-slate-700">
+                  <Users className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                  <span>ระบบลงทะเบียน · บันทึกผลคะแนน · คัดเลือกตัวแทนสู่ระดับเขตพื้นที่การศึกษา</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Right White Pill CTA Button */}
+          <button
+            type="button"
+            onClick={() => setCurrentPath('/committees?stage=network')}
+            className="inline-flex items-center gap-2 px-4 sm:px-5 py-2.5 rounded-full bg-white/95 hover:bg-white text-emerald-700 border border-white shadow-lg shadow-sky-900/15 text-xs sm:text-[13px] font-extrabold font-prompt transition-all hover:-translate-y-0.5 cursor-pointer self-start lg:self-center shrink-0"
+          >
+            <UserCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span>รับสมัคร/อนุมัติกรรมการเครือข่าย</span>
+            {pendingNetJudges > 0 && (
+              <span className="px-2 py-0.5 rounded-full bg-amber-400 text-amber-950 text-[10.5px] font-extrabold">
+                รอตรวจ {pendingNetJudges}
+              </span>
+            )}
+            <ChevronRight className="w-4 h-4 text-emerald-500 shrink-0" />
+          </button>
+        </div>
       </div>
 
-      {/* Unified Toolbar: Tabs Navigation + Network Selector */}
-      <div className="glass-panel p-3.5 sm:p-4 rounded-2xl border border-slate-200/80 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        {/* Tab Navigation */}
-        <div className="flex flex-wrap items-center gap-1.5 bg-slate-100/90 p-1.5 rounded-2xl">
+      {/* District Admin Read-Only vs Emergency Override Banner */}
+      {activeTab !== 'overview' && isDistrictReadOnly && (
+        <div className="rounded-2xl px-4 py-3 bg-sky-50/95 border border-sky-200 text-sky-900 flex items-start sm:items-center gap-2.5 text-xs font-sarabun shadow-2xs">
+          <Lock className="w-4 h-4 text-sky-600 shrink-0 mt-0.5 sm:mt-0" />
+          <p className="leading-relaxed">
+            <strong className="font-prompt font-extrabold">โหมดดูติดตามเท่านั้น (Read-Only):</strong>{' '}
+            แอดมินเขตพื้นที่สามารถดูภาพรวมและตรวจสอบความคืบหน้าของเครือข่าย {selectedNetwork} ได้ แต่ไม่สามารถแก้ไขข้อมูลแทนเครือข่าย (หากมีกรณีฉุกเฉินให้แอดมินสูงสุดเปิดสิทธิ์ชั่วคราวที่เมนูจัดการผู้ใช้งาน)
+          </p>
+        </div>
+      )}
+      {activeTab !== 'overview' && isDistrictEmergencyMode && (
+        <div className="rounded-2xl px-4 py-3 bg-amber-50/95 border border-amber-300 text-amber-950 flex items-start sm:items-center gap-2.5 text-xs font-sarabun shadow-2xs">
+          <ShieldCheck className="w-4 h-4 text-amber-600 shrink-0 mt-0.5 sm:mt-0" />
+          <p className="leading-relaxed">
+            <strong className="font-prompt font-extrabold">โหมดช่วยแก้ไขฉุกเฉิน:</strong>{' '}
+            คุณได้รับอนุญาตจากแอดมินสูงสุดให้ช่วยจัดการข้อมูลเครือข่าย {selectedNetwork} เป็นกรณีพิเศษ
+          </p>
+        </div>
+      )}
+
+      {/* Vibrant Full-Width Tab Navigation */}
+      <div className="bg-white/95 backdrop-blur-md p-2 rounded-2xl border border-slate-200/80 shadow-xs">
+        <div className="flex flex-wrap items-center gap-1.5">
           {TABS.map(tab => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;
             const tabColors = {
-              dashboard:    { grad: 'from-blue-600 to-indigo-600', text: 'text-blue-600', bg: 'bg-blue-50' },
-              registration: { grad: 'from-emerald-500 to-teal-600', text: 'text-emerald-600', bg: 'bg-emerald-50' },
-              results:      { grad: 'from-amber-400 via-orange-500 to-yellow-500', text: 'text-amber-600', bg: 'bg-amber-50' },
-              transfer:     { grad: 'from-blue-600 via-cyan-500 to-teal-500', text: 'text-blue-600', bg: 'bg-blue-50' },
-              users:        { grad: 'from-purple-600 via-indigo-600 to-blue-600', text: 'text-purple-600', bg: 'bg-purple-50' },
-              schedule:     { grad: 'from-rose-500 to-pink-500', text: 'text-rose-600', bg: 'bg-rose-50' },
-              overview:     { grad: 'from-blue-600 to-sky-500', text: 'text-blue-600', bg: 'bg-blue-50' },
-            }[tab.id] || { grad: 'from-blue-500 to-sky-600', text: 'text-blue-600', bg: 'bg-blue-50' };
+              dashboard:    { grad: 'from-blue-600 to-indigo-600', shadow: 'shadow-blue-500/25', text: 'text-blue-600', bg: 'bg-blue-50' },
+              registration: { grad: 'from-emerald-500 to-teal-600', shadow: 'shadow-emerald-500/25', text: 'text-emerald-600', bg: 'bg-emerald-50' },
+              results:      { grad: 'from-amber-500 to-orange-500', shadow: 'shadow-amber-500/25', text: 'text-amber-600', bg: 'bg-amber-50' },
+              transfer:     { grad: 'from-sky-500 to-cyan-600', shadow: 'shadow-sky-500/25', text: 'text-sky-600', bg: 'bg-sky-50' },
+              users:        { grad: 'from-purple-600 to-indigo-600', shadow: 'shadow-purple-500/25', text: 'text-purple-600', bg: 'bg-purple-50' },
+              schedule:     { grad: 'from-rose-500 to-pink-500', shadow: 'shadow-rose-500/25', text: 'text-rose-600', bg: 'bg-rose-50' },
+              overview:     { grad: 'from-blue-600 to-sky-500', shadow: 'shadow-blue-500/25', text: 'text-blue-600', bg: 'bg-blue-50' },
+            }[tab.id] || { grad: 'from-blue-500 to-sky-600', shadow: 'shadow-blue-500/25', text: 'text-blue-600', bg: 'bg-blue-50' };
 
             return (
               <button
                 key={tab.id}
                 onClick={() => setActiveTab(tab.id)}
-                className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap
+                className={`flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-xs font-bold font-prompt transition-all cursor-pointer whitespace-nowrap
                   ${isActive
-                    ? 'bg-white text-slate-800 shadow-sm border border-slate-200/60'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/50'
+                    ? `bg-gradient-to-r ${tabColors.grad} text-white shadow-md ${tabColors.shadow}`
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80'
                   }`}
               >
-                <div className={`w-5.5 h-5.5 rounded-lg flex items-center justify-center shrink-0 ${
-                  isActive ? `bg-gradient-to-tr ${tabColors.grad} text-white shadow-2xs` : `${tabColors.bg} ${tabColors.text}`
+                <div className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 ${
+                  isActive ? 'bg-white/20 text-white' : `${tabColors.bg} ${tabColors.text}`
                 }`}>
-                  <Icon className="w-3 h-3" />
+                  <Icon className="w-3.5 h-3.5" />
                 </div>
                 <span>{tab.label}</span>
               </button>
             );
           })}
         </div>
-
-        {/* Network Selector (hide on overview tab) */}
-        {activeTab !== 'overview' && (
-          <div className="flex items-center gap-2.5 flex-wrap">
-            <label className="text-xs font-bold text-slate-600 shrink-0 font-prompt">กลุ่มเครือข่าย:</label>
-            {isScopedToUserNetwork ? (
-              <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800 font-sarabun">
-                <Lock className="w-3.5 h-3.5 text-emerald-600" />
-                <span>{selectedNetwork}</span>
-                <span className="text-[10px] px-2 py-0.5 rounded-full bg-white text-emerald-700 border border-emerald-200">
-                  ล็อกตามสังกัดของคุณ
-                </span>
-              </div>
-            ) : (
-              <div className="relative">
-                <Building2 className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                <select
-                  value={selectedNetwork}
-                  onChange={e => setSelectedNetwork(e.target.value)}
-                  className="pl-9 pr-8 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-800 focus:outline-none focus:border-blue-500 cursor-pointer appearance-none min-w-[210px] font-sarabun"
-                >
-                  {networkGroups.map(net => (
-                    <option key={net} value={net}>{net}</option>
-                  ))}
-                </select>
-                <ChevronDown className="w-3 h-3 absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-              </div>
-            )}
-          </div>
-        )}
       </div>
 
       {/* Tab Content */}
@@ -2084,13 +2344,13 @@ const NetworkCompetition = ({ setCurrentPath, currentPath = '' }) => {
             selectedNetwork={selectedNetwork}
             onSwitchTab={(tabId) => setActiveTab(tabId)}
             setCurrentPath={setCurrentPath}
-            canManage={isNetworkAdminOrHigher}
+            canManage={canManageCurrentNetwork}
           />
         )}
         {activeTab === 'registration' && (
           <TabRegistration
             selectedNetwork={selectedNetwork}
-            effectiveRole={effectiveRole}
+            effectiveRole={isDistrictReadOnly ? ROLES.SCHOOL_ADMIN : effectiveRole}
             user={user}
             onOpenSchedule={() => setActiveTab('schedule')}
           />
@@ -2098,28 +2358,40 @@ const NetworkCompetition = ({ setCurrentPath, currentPath = '' }) => {
         {activeTab === 'results' && (
           <TabResults
             selectedNetwork={selectedNetwork}
-            effectiveRole={effectiveRole}
-            onOpenTransfer={isNetworkAdminOrHigher ? () => setActiveTab('transfer') : undefined}
+            effectiveRole={isDistrictReadOnly ? ROLES.SCHOOL_ADMIN : effectiveRole}
+            onOpenTransfer={canManageCurrentNetwork ? () => setActiveTab('transfer') : undefined}
           />
         )}
         {activeTab === 'transfer' && (
-          <TabTransferToDistrict
-            selectedNetwork={selectedNetwork}
-            effectiveRole={effectiveRole}
-            onGoToResults={() => setActiveTab('results')}
-          />
+          isDistrictReadOnly ? (
+            <div className="glass-panel rounded-3xl p-8 text-center border border-sky-200 bg-white/95 space-y-2">
+              <Lock className="w-8 h-8 text-sky-500 mx-auto" />
+              <h3 className="text-base font-extrabold font-prompt text-slate-800">
+                สงวนสิทธิ์การโอนตัวแทนไว้สำหรับแอดมินเครือข่าย {selectedNetwork}
+              </h3>
+              <p className="text-xs text-slate-500 font-sarabun max-w-md mx-auto">
+                แอดมินเขตพื้นที่อยู่ในโหมดดูติดตามเท่านั้น หากเครือข่ายมีเหตุฉุกเฉินไม่สามารถโอนตัวแทนเองได้ กรุณาให้แอดมินสูงสุดเปิดสิทธิ์แก้ไขฉุกเฉินให้เป็นรายกรณี
+              </p>
+            </div>
+          ) : (
+            <TabTransferToDistrict
+              selectedNetwork={selectedNetwork}
+              effectiveRole={effectiveRole}
+              onGoToResults={() => setActiveTab('results')}
+            />
+          )
         )}
         {activeTab === 'users' && (
           <NetworkUsersAndScorers
             networkName={selectedNetwork}
             stageScope="network"
-            canManage={isNetworkAdminOrHigher}
+            canManage={canManageCurrentNetwork}
           />
         )}
         {activeTab === 'schedule' && (
           <NetworkScheduleControl
             networkName={selectedNetwork}
-            canEdit={isNetworkAdminOrHigher}
+            canEdit={canManageCurrentNetwork}
             user={user}
           />
         )}

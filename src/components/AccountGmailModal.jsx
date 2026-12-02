@@ -17,10 +17,8 @@ const GoogleMark = () => (
 );
 
 const AccountGmailModal = ({ isOpen, onClose }) => {
-  const { user, effectiveRoles, linkMyGmail, unlinkMyGmail } = useAuth();
-  const { addToast } = useToast();
-  const [manualEmail, setManualEmail] = useState('');
-  const [showManual, setShowManual] = useState(false);
+  const { user, effectiveRoles, linkMyGmail, unlinkMyGmail, canSelfBindGmail } = useAuth();
+  const { addToast, confirmDialog } = useToast();
   const [isWorking, setIsWorking] = useState(false);
 
   useEffect(() => {
@@ -48,26 +46,15 @@ const AccountGmailModal = ({ isOpen, onClose }) => {
     }
   };
 
-  const handleManualBind = async (e) => {
-    e.preventDefault();
-    if (!manualEmail.trim()) return;
-    setIsWorking(true);
-    try {
-      const res = await linkMyGmail(manualEmail.trim());
-      if (res.success) {
-        addToast(`ผูกอีเมล "${res.email}" เรียบร้อยแล้ว`, 'success');
-        setManualEmail('');
-        setShowManual(false);
-      } else if (res.message) {
-        addToast(res.message, 'warning');
-      }
-    } finally {
-      setIsWorking(false);
-    }
-  };
-
   const handleUnlink = async () => {
-    if (!window.confirm('ต้องการยกเลิกการผูกบัญชี Gmail จากบัญชีนี้หรือไม่?')) return;
+    const ok = await confirmDialog({
+      title: 'ยกเลิกการผูกบัญชี Gmail',
+      message: 'ต้องการยกเลิกการผูกบัญชี Gmail จากบัญชีนี้หรือไม่?\n(คุณยังสามารถเข้าสู่ระบบด้วยชื่อผู้ใช้และรหัสผ่านเดิมได้)',
+      confirmText: 'ยกเลิกผูก Gmail',
+      cancelText: 'คงไว้ตามเดิม',
+      variant: 'warning',
+    });
+    if (!ok) return;
     setIsWorking(true);
     try {
       const res = await unlinkMyGmail();
@@ -81,11 +68,11 @@ const AccountGmailModal = ({ isOpen, onClose }) => {
 
   return (
     <div
-      className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-slate-900/45 backdrop-blur-xs no-print"
+      className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-slate-900/45 backdrop-blur-xs overflow-y-auto no-print"
       onClick={onClose}
     >
       <div
-        className="bg-white rounded-[2rem] p-6 sm:p-7 max-w-md w-full shadow-2xl border-2 border-white space-y-4 font-trirong"
+        className="bg-white rounded-[2rem] p-6 sm:p-7 max-w-md w-full my-auto max-h-[90dvh] overflow-y-auto shadow-2xl border-2 border-white space-y-4 font-trirong"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -201,26 +188,42 @@ const AccountGmailModal = ({ isOpen, onClose }) => {
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                disabled={isWorking}
-                onClick={handlePopupBind}
-                className="flex-1 inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl bg-white hover:bg-emerald-100/70 border border-emerald-300 text-slate-800 text-xs font-bold font-prompt cursor-pointer transition-colors disabled:opacity-60"
-              >
-                <GoogleMark />
-                <span>เปลี่ยนบัญชี Google</span>
-              </button>
-              <button
-                type="button"
-                disabled={isWorking}
-                onClick={handleUnlink}
-                className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-bold font-prompt cursor-pointer transition-colors disabled:opacity-60"
-              >
-                <Unlink className="w-3.5 h-3.5" />
-                <span>ยกเลิกผูก</span>
-              </button>
-            </div>
+            {canSelfBindGmail ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={isWorking}
+                  onClick={handlePopupBind}
+                  className="flex-1 inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl bg-white hover:bg-emerald-100/70 border border-emerald-300 text-slate-800 text-xs font-bold font-prompt cursor-pointer transition-colors disabled:opacity-60"
+                >
+                  <GoogleMark />
+                  <span>เปลี่ยนบัญชี Google</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isWorking}
+                  onClick={handleUnlink}
+                  className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-bold font-prompt cursor-pointer transition-colors disabled:opacity-60"
+                >
+                  <Unlink className="w-3.5 h-3.5" />
+                  <span>ยกเลิกผูก</span>
+                </button>
+              </div>
+            ) : (
+              <p className="text-[11px] text-emerald-800 bg-white/80 border border-emerald-200 rounded-xl px-3 py-2 font-sarabun">
+                หากต้องการเปลี่ยนหรือยกเลิก Gmail ของโรงเรียน กรุณาแจ้งแอดมินเครือข่ายหรือแอดมินสูงสุด
+              </p>
+            )}
+          </div>
+        ) : !canSelfBindGmail ? (
+          <div className="rounded-2xl bg-amber-50/90 border border-amber-200 p-4 space-y-1.5">
+            <p className="text-xs font-bold font-prompt text-amber-900 flex items-center gap-1.5">
+              <Lock className="w-4 h-4 text-amber-600 shrink-0" />
+              <span>จำกัดการผูก Gmail สำหรับบัญชีโรงเรียน</span>
+            </p>
+            <p className="text-[11px] text-amber-800 font-sarabun leading-relaxed">
+              เพื่อป้องกันการแอบอ้างเข้าถึงบัญชีโรงเรียน ระบบไม่อนุญาตให้ผูก Gmail ด้วยตนเอง หากต้องการเข้าสู่ระบบด้วย Gmail กรุณาแจ้ง <strong>แอดมินเครือข่าย</strong> หรือ <strong>แอดมินสูงสุด</strong> ให้ผูกอีเมลจากหน้าจัดการผู้ใช้งาน
+            </p>
           </div>
         ) : (
           <div className="rounded-2xl bg-sky-50/80 border border-sky-200/90 p-4 space-y-3">
@@ -230,7 +233,7 @@ const AccountGmailModal = ({ isOpen, onClose }) => {
                 <span>ยังไม่ได้ผูกบัญชี Gmail</span>
               </p>
               <p className="text-[11px] text-slate-600 font-sarabun leading-relaxed">
-                ผูกบัญชี Google (Gmail) กับบัญชีนี้เพื่อให้แอดมินเข้าสู่ระบบได้สะดวกในคลิกเดียวโดยไม่ต้องจำรหัสผ่าน
+                ยืนยันตัวตนผ่านหน้าต่าง Google เพื่อผูกบัญชี Gmail ของคุณอย่างปลอดภัย สำหรับเข้าสู่ระบบในคลิกเดียว
               </p>
             </div>
 
@@ -241,42 +244,8 @@ const AccountGmailModal = ({ isOpen, onClose }) => {
               className="w-full py-2.5 px-4 rounded-xl bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 font-bold font-prompt text-xs sm:text-sm shadow-xs flex items-center justify-center gap-2 cursor-pointer transition-all disabled:opacity-60"
             >
               <GoogleMark />
-              <span>{isWorking ? 'กำลังเชื่อมต่อ Google...' : 'ผูกบัญชีด้วย Google (Gmail) ทันที'}</span>
+              <span>{isWorking ? 'กำลังเชื่อมต่อ Google...' : 'ยืนยันและผูกบัญชีด้วย Google (Gmail)'}</span>
             </button>
-
-            {!showManual ? (
-              <button
-                type="button"
-                onClick={() => setShowManual(true)}
-                className="w-full text-[11px] font-bold font-prompt text-blue-700 hover:underline cursor-pointer text-center"
-              >
-                หรือระบุอีเมล Gmail ด้วยตนเอง
-              </button>
-            ) : (
-              <form onSubmit={handleManualBind} className="space-y-2 pt-1 border-t border-sky-200/70">
-                <label className="text-[11px] font-bold text-slate-600 font-prompt flex items-center gap-1">
-                  <KeyRound className="w-3 h-3" />
-                  <span>ระบุอีเมล Gmail ที่ต้องการผูก</span>
-                </label>
-                <div className="flex gap-2">
-                  <input
-                    type="email"
-                    required
-                    value={manualEmail}
-                    onChange={(e) => setManualEmail(e.target.value)}
-                    placeholder="example@gmail.com"
-                    className="flex-1 px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-sans focus:outline-none focus:border-blue-500"
-                  />
-                  <button
-                    type="submit"
-                    disabled={isWorking}
-                    className="px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold font-prompt cursor-pointer disabled:opacity-60"
-                  >
-                    บันทึก
-                  </button>
-                </div>
-              </form>
-            )}
           </div>
         )}
 

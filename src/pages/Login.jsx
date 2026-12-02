@@ -168,9 +168,9 @@ const Login = ({ setCurrentPath, currentPath = '' }) => {
     }
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    const res = login(email, password);
+    const res = await login(email, password);
     if (res.success) {
       addToast(`เข้าสู่ระบบสำเร็จ: ${res.user?.displayName || ''}`, 'success');
       const target = getDefaultLanding(res.user);
@@ -480,7 +480,7 @@ const Login = ({ setCurrentPath, currentPath = '' }) => {
 
             <p className="flex items-center justify-center gap-1.5 text-[11px] text-center text-slate-400 font-sarabun">
               <Lock className="w-3.5 h-3.5 shrink-0" />
-              <span>ระบบจะคงการเข้าสู่ระบบไว้จนกว่าคุณจะกดออกจากระบบ (ผูก Gmail ได้หลังล็อกอิน)</span>
+              <span>ระบบจะคงการเข้าสู่ระบบไว้จนกว่าคุณจะกดออกจากระบบ (แอดมิน/เจ้าหน้าที่ผูก Gmail ได้หลังล็อกอิน · โรงเรียนติดต่อแอดมินเครือข่าย)</span>
             </p>
           </div>
 

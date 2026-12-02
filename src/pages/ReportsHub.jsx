@@ -1,8 +1,9 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useCompetition, getWorkflowKey } from '../context/CompetitionContext';
 import { COMPETITION_GROUPS } from '../data/mockData';
 import { normalizeEntryMembers } from '../utils/memberUtils';
+import { getEffectiveServiceFlag } from '../utils/scheduleUtils';
 import {
   BarChart3,
   Download,
@@ -15,6 +16,7 @@ import {
   Lock,
   RotateCcw,
   Medal,
+  Users,
 } from 'lucide-react';
 
 const ReportsHub = () => {
@@ -28,38 +30,62 @@ const ReportsHub = () => {
     participants,
     results,
     scoringWorkflows,
+    isCompetitionPublished,
     systemLocks,
+    networkSchedules,
   } = useCompetition();
 
+  const isNetworkScoped = (roleMeta?.tier ?? 0) === 2 && Boolean(user?.network);
   const isPrivilegedViewer = (roleMeta?.tier ?? 0) >= 2;
-  const canSeeMedals = Boolean(systemLocks?.allowViewResults) || isPrivilegedViewer;
 
   const [reportTab, setReportTab] = useState('schools'); // 'schools' | 'networks' | 'categories'
   const [stageView, setStageView] = useState(() =>
-    systemLocks?.districtCompetitionOpen ? 'district' : 'network'
+    isNetworkScoped ? 'network' : systemLocks?.districtCompetitionOpen ? 'district' : 'network'
   );
   const [networkFilter, setNetworkFilter] = useState(() =>
-    (roleMeta?.tier ?? 0) === 2 && user?.network ? user.network : 'ALL'
+    isNetworkScoped ? user.network : 'ALL'
   );
   const [searchQuery, setSearchQuery] = useState('');
+
+  useEffect(() => {
+    if (isNetworkScoped && user?.network) {
+      setStageView('network');
+      setNetworkFilter(user.network);
+      if (reportTab === 'networks') {
+        setReportTab('schools');
+      }
+    }
+  }, [isNetworkScoped, user?.network, reportTab]);
+
+  const effectiveNetworkFilter = isNetworkScoped ? user.network : networkFilter;
+  const canSeeMedals =
+    isPrivilegedViewer ||
+    getEffectiveServiceFlag(
+      stageView,
+      effectiveNetworkFilter,
+      'allowViewResults',
+      systemLocks,
+      networkSchedules
+    );
 
   const activeRegistrations = useMemo(() => {
     const base = stageView === 'network' ? networkRegistrations : participants;
     return (base || []).filter(
       (r) =>
         r.status !== 'rejected' &&
-        (networkFilter === 'ALL' || r.network === networkFilter)
+        (effectiveNetworkFilter === 'ALL' || r.network === effectiveNetworkFilter)
     );
-  }, [stageView, networkRegistrations, participants, networkFilter]);
+  }, [stageView, networkRegistrations, participants, effectiveNetworkFilter]);
 
   const activeResults = useMemo(() => {
     const base = stageView === 'network' ? networkResults : results;
     return (base || []).filter(
       (r) =>
         (r.attendanceStatus || 'competed') === 'competed' &&
-        (networkFilter === 'ALL' || r.network === networkFilter)
+        (effectiveNetworkFilter === 'ALL' || r.network === effectiveNetworkFilter) &&
+        (isPrivilegedViewer || isCompetitionPublished(stageView, r.competitionId, r.network || ''))
     );
-  }, [stageView, networkResults, results, networkFilter]);
+  }, [stageView, networkResults, results, effectiveNetworkFilter, isPrivilegedViewer, isCompetitionPublished]);
 
   // 1. School Medal Standings
   const schoolReportRows = useMemo(() => {
@@ -82,6 +108,12 @@ const ReportsHub = () => {
       return map.get(name);
     };
 
+    if (isNetworkScoped && user?.network) {
+      (schools || [])
+        .filter((s) => s.network === user.network)
+        .forEach((s) => ensureSchool(s.name, s.network));
+    }
+
     activeRegistrations.forEach((reg) => {
       const row = ensureSchool(reg.schoolName, reg.network || '');
       if (!row) return;
@@ -98,7 +130,7 @@ const ReportsHub = () => {
         if (res.awardLevel === 'เหรียญทอง') row.gold += 1;
         else if (res.awardLevel === 'เหรียญเงิน') row.silver += 1;
         else if (res.awardLevel === 'เหรียญทองแดง') row.bronze += 1;
-        else if (res.awardLevel === 'เข้าร่วม') row.participate += 1;
+        else if (res.awardLevel === 'เข้าร่วม' || res.awardLevel === 'เข้าร่วมการแข่งขัน') row.participate += 1;
       });
     }
 
@@ -111,19 +143,46 @@ const ReportsHub = () => {
         if (b.bronze !== a.bronze) return b.bronze - a.bronze;
         return b.teams - a.teams;
       });
-  }, [activeRegistrations, activeResults, canSeeMedals, searchQuery]);
+  }, [activeRegistrations, activeResults, canSeeMedals, searchQuery, isNetworkScoped, user?.network, schools]);
+
+  // Network Overview Strip for Network Admin
+  const myNetworkOverview = useMemo(() => {
+    if (!isNetworkScoped || !user?.network) return null;
+    const netSchools = (schools || []).filter((s) => s.network === user.network);
+    const joinedSet = new Set(activeRegistrations.map((r) => r.schoolName).filter(Boolean));
+    let totalStudents = 0;
+    let totalTeachers = 0;
+    activeRegistrations.forEach((r) => {
+      const norm = normalizeEntryMembers(r);
+      totalStudents += norm.students.length;
+      totalTeachers += norm.teachers.length;
+    });
+    return {
+      totalSchools: netSchools.length,
+      joinedSchools: joinedSet.size,
+      totalTeams: activeRegistrations.length,
+      totalStudents,
+      totalTeachers,
+      gold: canSeeMedals ? activeResults.filter((r) => r.awardLevel === 'เหรียญทอง').length : 0,
+      silver: canSeeMedals ? activeResults.filter((r) => r.awardLevel === 'เหรียญเงิน').length : 0,
+      bronze: canSeeMedals ? activeResults.filter((r) => r.awardLevel === 'เหรียญทองแดง').length : 0,
+    };
+  }, [isNetworkScoped, user?.network, schools, activeRegistrations, activeResults, canSeeMedals]);
 
   // 2. Network Summary Rows (18 Networks)
   const networkReportRows = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return (networkGroups || [])
-      .filter((n) => !q || n.toLowerCase().includes(q))
+      .filter((n) => (!isNetworkScoped || n === user?.network) && (!q || n.toLowerCase().includes(q)))
       .map((netName) => {
         const regs = (networkRegistrations || []).filter(
           (r) => r.status !== 'rejected' && r.network === netName
         );
         const resList = (networkResults || []).filter(
-          (r) => r.network === netName && (r.attendanceStatus || 'competed') === 'competed'
+          (r) =>
+            r.network === netName &&
+            (r.attendanceStatus || 'competed') === 'competed' &&
+            (isPrivilegedViewer || isCompetitionPublished('network', r.competitionId, netName))
         );
         const schoolSet = new Set(regs.map((r) => r.schoolName).filter(Boolean));
         const compSet = new Set(regs.map((r) => r.competitionId).filter(Boolean));
@@ -292,13 +351,78 @@ const ReportsHub = () => {
         </div>
       )}
 
+      {myNetworkOverview && (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 no-print">
+          <div className="p-4 rounded-3xl bg-white/95 border border-emerald-200/80 shadow-xs space-y-1">
+            <div className="flex items-center justify-between text-emerald-700">
+              <span className="text-xs font-bold font-prompt">โรงเรียนในเครือข่าย</span>
+              <School className="w-4 h-4 shrink-0" />
+            </div>
+            <p className="text-2xl font-extrabold font-prompt text-slate-900">
+              {myNetworkOverview.joinedSchools}
+              <span className="text-sm font-semibold text-slate-400"> / {myNetworkOverview.totalSchools} แห่ง</span>
+            </p>
+            <p className="text-[11px] text-slate-500 font-sarabun truncate">
+              ส่งรายชื่อเข้าร่วมในเครือข่าย {user.network}
+            </p>
+          </div>
+
+          <div className="p-4 rounded-3xl bg-white/95 border border-blue-200/80 shadow-xs space-y-1">
+            <div className="flex items-center justify-between text-blue-700">
+              <span className="text-xs font-bold font-prompt">ทีมที่ลงทะเบียน</span>
+              <Trophy className="w-4 h-4 shrink-0" />
+            </div>
+            <p className="text-2xl font-extrabold font-prompt text-slate-900">
+              {myNetworkOverview.totalTeams}
+              <span className="text-sm font-semibold text-slate-400"> ทีม</span>
+            </p>
+            <p className="text-[11px] text-slate-500 font-sarabun">
+              {stageView === 'network' ? 'รอบคัดเลือกระดับเครือข่าย' : 'ตัวแทนระดับเขตฯ ของเครือข่าย'}
+            </p>
+          </div>
+
+          <div className="p-4 rounded-3xl bg-white/95 border border-indigo-200/80 shadow-xs space-y-1">
+            <div className="flex items-center justify-between text-indigo-700">
+              <span className="text-xs font-bold font-prompt">นักเรียน &amp; ครูในเครือข่าย</span>
+              <Users className="w-4 h-4 shrink-0" />
+            </div>
+            <p className="text-2xl font-extrabold font-prompt text-slate-900">
+              {myNetworkOverview.totalStudents}
+              <span className="text-sm font-semibold text-slate-400"> คน</span>
+            </p>
+            <p className="text-[11px] text-slate-500 font-sarabun">
+              ครูผู้ฝึกสอนรวม {myNetworkOverview.totalTeachers} ท่าน
+            </p>
+          </div>
+
+          <div className="p-4 rounded-3xl bg-white/95 border border-amber-200/80 shadow-xs space-y-1">
+            <div className="flex items-center justify-between text-amber-700">
+              <span className="text-xs font-bold font-prompt">สรุปเหรียญรางวัล</span>
+              <Medal className="w-4 h-4 shrink-0" />
+            </div>
+            <p className="text-lg sm:text-xl font-extrabold font-prompt text-slate-900">
+              {myNetworkOverview.gold} ทอง · {myNetworkOverview.silver} เงิน · {myNetworkOverview.bronze} ทองแดง
+            </p>
+            <p className="text-[11px] text-slate-500 font-sarabun">
+              เฉพาะโรงเรียนในเครือข่าย {user.network}
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Tabs & Filters */}
       <div className="glass-panel p-4 rounded-3xl border border-slate-200/80 space-y-3 no-print">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-1.5 bg-slate-100 p-1 rounded-2xl w-fit">
             {[
-              { id: 'schools', label: 'สรุปเหรียญรายโรงเรียน', icon: School },
-              { id: 'networks', label: 'สรุปรวม 18 ศูนย์เครือข่าย', icon: Building2 },
+              {
+                id: 'schools',
+                label: isNetworkScoped ? 'สรุปรายโรงเรียนในเครือข่าย' : 'สรุปเหรียญรายโรงเรียน',
+                icon: School,
+              },
+              ...(!isNetworkScoped
+                ? [{ id: 'networks', label: 'สรุปรวม 18 ศูนย์เครือข่าย', icon: Building2 }]
+                : []),
               { id: 'categories', label: 'สรุปรายกลุ่มสาระ (21 หมวด)', icon: Layers },
             ].map((t) => {
               const Icon = t.icon;
@@ -329,15 +453,17 @@ const ReportsHub = () => {
               >
                 ระดับเครือข่าย
               </button>
-              <button
-                type="button"
-                onClick={() => setStageView('district')}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold font-prompt cursor-pointer ${
-                  stageView === 'district' ? 'bg-blue-600 text-white' : 'text-slate-600'
-                }`}
-              >
-                ระดับเขตพื้นที่
-              </button>
+              {!isNetworkScoped && (
+                <button
+                  type="button"
+                  onClick={() => setStageView('district')}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold font-prompt cursor-pointer ${
+                    stageView === 'district' ? 'bg-blue-600 text-white' : 'text-slate-600'
+                  }`}
+                >
+                  ระดับเขตพื้นที่
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -355,24 +481,31 @@ const ReportsHub = () => {
           </div>
 
           {reportTab !== 'networks' && (
-            <select
-              value={networkFilter}
-              onChange={(e) => setNetworkFilter(e.target.value)}
-              className="px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-xs sm:text-sm text-slate-700 cursor-pointer"
-            >
-              <option value="ALL">-- ทุกศูนย์เครือข่าย --</option>
-              {networkGroups.map((n) => (
-                <option key={n} value={n}>{n}</option>
-              ))}
-            </select>
+            isNetworkScoped ? (
+              <div className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs sm:text-sm font-bold font-sarabun shrink-0">
+                <Lock className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                <span>เครือข่าย: {user.network} (เฉพาะในสังกัด)</span>
+              </div>
+            ) : (
+              <select
+                value={networkFilter}
+                onChange={(e) => setNetworkFilter(e.target.value)}
+                className="px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-xs sm:text-sm text-slate-700 cursor-pointer"
+              >
+                <option value="ALL">-- ทุกศูนย์เครือข่าย --</option>
+                {networkGroups.map((n) => (
+                  <option key={n} value={n}>{n}</option>
+                ))}
+              </select>
+            )
           )}
 
-          {(searchQuery || networkFilter !== 'ALL') && (
+          {(searchQuery || (!isNetworkScoped && networkFilter !== 'ALL')) && (
             <button
               type="button"
               onClick={() => {
                 setSearchQuery('');
-                setNetworkFilter('ALL');
+                if (!isNetworkScoped) setNetworkFilter('ALL');
               }}
               className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold font-prompt cursor-pointer"
             >

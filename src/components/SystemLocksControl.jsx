@@ -769,10 +769,22 @@ const SystemLocksControl = () => {
             {/* Switch Toggle */}
             <button
               type="button"
-              onClick={() => handleToggle('allowTransferToDistrict')}
-              className={`relative inline-flex h-7 w-13 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                locks.allowTransferToDistrict ? 'bg-cyan-600' : 'bg-slate-300'
+              disabled={!locks.districtCompetitionOpen && !locks.allowTransferToDistrict}
+              onClick={() => {
+                if (!locks.districtCompetitionOpen && !locks.allowTransferToDistrict) {
+                  addToast('กรุณาเปิด "การแข่งขันระดับเขตพื้นที่" ด้านบนก่อนเปิดรับโอนตัวแทนเข้าเขต', 'warning');
+                  return;
+                }
+                handleToggle('allowTransferToDistrict');
+              }}
+              className={`relative inline-flex h-7 w-13 shrink-0 rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                !locks.districtCompetitionOpen && !locks.allowTransferToDistrict
+                  ? 'bg-slate-200 opacity-60 cursor-not-allowed'
+                  : locks.allowTransferToDistrict
+                  ? 'bg-cyan-600 cursor-pointer'
+                  : 'bg-slate-300 cursor-pointer'
               }`}
+              title={!locks.districtCompetitionOpen ? 'ต้องเปิดการแข่งขันระดับเขตพื้นที่ก่อน' : undefined}
             >
               <span
                 className={`pointer-events-none inline-block h-6 w-6 transform rounded-full bg-white shadow-lg ring-0 transition duration-200 ease-in-out ${

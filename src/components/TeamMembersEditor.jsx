@@ -4,14 +4,21 @@ import {
 } from 'lucide-react';
 import { useToast } from '../context/ToastContext';
 import {
-  compressIdPhoto,
   createEmptyStudent,
   createEmptyTeacher,
   resizeMemberSlots,
   estimatePayloadKB,
 } from '../utils/memberUtils';
+import { uploadMemberPhoto } from '../firebase/storageService';
 
-const PhotoUploadBox = ({ photo, onUpload, onRemove, accent = 'blue', disabled = false }) => {
+const PhotoUploadBox = ({
+  photo,
+  onUpload,
+  onRemove,
+  accent = 'blue',
+  disabled = false,
+  memberType = 'student',
+}) => {
   const inputRef = useRef(null);
   const { addToast } = useToast();
   const [processing, setProcessing] = useState(false);
@@ -21,8 +28,8 @@ const PhotoUploadBox = ({ photo, onUpload, onRemove, accent = 'blue', disabled =
     if (!file) return;
     setProcessing(true);
     try {
-      const dataUrl = await compressIdPhoto(file);
-      onUpload(dataUrl);
+      const { url } = await uploadMemberPhoto(file, { memberType });
+      onUpload(url);
     } catch (err) {
       addToast(err.message || 'ไม่สามารถอัปโหลดรูปภาพได้', 'error');
     } finally {
@@ -240,6 +247,7 @@ const TeamMembersEditor = ({
               <PhotoUploadBox
                 photo={student.photo}
                 accent="blue"
+                memberType="student"
                 disabled={disabled}
                 onUpload={(dataUrl) => updateStudentField(idx, 'photo', dataUrl)}
                 onRemove={() => updateStudentField(idx, 'photo', '')}
@@ -358,6 +366,7 @@ const TeamMembersEditor = ({
               <PhotoUploadBox
                 photo={teacher.photo}
                 accent="emerald"
+                memberType="teacher"
                 disabled={disabled}
                 onUpload={(dataUrl) => updateTeacherField(idx, 'photo', dataUrl)}
                 onRemove={() => updateTeacherField(idx, 'photo', '')}

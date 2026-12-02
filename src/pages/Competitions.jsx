@@ -35,7 +35,7 @@ const Competitions = ({ setCurrentPath, defaultViewMode = 'grid' }) => {
     bulkToggleCompetitionsEnabled,
   } = useCompetition();
   const { canManageAll, user, isAdmin } = useAuth();
-  const { addToast } = useToast();
+  const { addToast, confirmDialog } = useToast();
 
   const initialParams = useMemo(() => new URLSearchParams(window.location.search), []);
   const [viewMode, setViewMode] = useState(defaultViewMode); // 'grid' | 'grouped' | 'byLevel'
@@ -293,13 +293,18 @@ const Competitions = ({ setCurrentPath, defaultViewMode = 'grid' }) => {
 
   // Delete
   const handleDelete = async (comp) => {
-    if (window.confirm(`ต้องการลบรายการแข่งขัน "${comp.name}" หรือไม่?\n(การลบนี้จะส่งผลต่อข้อมูลที่เกี่ยวข้อง)`)) {
-      try {
-        await deleteCompetition(comp.id);
-        addToast(`ลบรายการแข่งขัน "${comp.name}" เรียบร้อยแล้ว`, 'info');
-      } catch (err) {
-        addToast('เกิดข้อผิดพลาดในการลบรายการแข่งขัน', 'error');
-      }
+    const ok = await confirmDialog({
+      title: 'ลบรายการแข่งขัน',
+      message: `ต้องการลบรายการแข่งขัน "${comp.name}" หรือไม่?\n(การลบนี้จะส่งผลต่อข้อมูลที่เกี่ยวข้อง)`,
+      confirmText: 'ลบรายการ',
+      variant: 'danger',
+    });
+    if (!ok) return;
+    try {
+      await deleteCompetition(comp.id);
+      addToast(`ลบรายการแข่งขัน "${comp.name}" เรียบร้อยแล้ว`, 'info');
+    } catch (err) {
+      addToast('เกิดข้อผิดพลาดในการลบรายการแข่งขัน', 'error');
     }
   };
 
@@ -1054,8 +1059,8 @@ const Competitions = ({ setCurrentPath, defaultViewMode = 'grid' }) => {
 
       {/* Add / Edit Competition Modal */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-xl w-full shadow-2xl border border-slate-100 space-y-5 my-8">
+        <div className="fixed inset-0 z-[120] bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-xl w-full shadow-2xl border border-slate-100 space-y-5 my-auto max-h-[90dvh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-100 pb-4">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center font-bold">

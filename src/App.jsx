@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { ToastProvider } from './context/ToastContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { CompetitionProvider } from './context/CompetitionContext';
@@ -6,27 +6,37 @@ import DashboardLayout from './components/DashboardLayout';
 import ErrorBoundary from './components/ErrorBoundary';
 import StageGateway from './components/StageGateway';
 
-import Landing from './pages/Landing';
-import Login from './pages/Login';
-import Competitions from './pages/Competitions';
-import PublicRegistration from './pages/PublicRegistration';
-import Participants from './pages/Participants';
-import Results from './pages/Results';
-import Committees from './pages/Committees';
-import DownloadCertificate from './pages/DownloadCertificate';
-import VerifyCertificate from './pages/VerifyCertificate';
-import CertificateDesigner from './pages/CertificateDesigner';
-import Admin from './pages/Admin';
-import NetworkCompetition from './pages/NetworkCompetition';
-import UserManagement from './pages/UserManagement';
-import Register from './pages/Register';
-import DistrictManagement from './pages/DistrictManagement';
-import MyScoringTasks from './pages/MyScoringTasks';
-import ChangeRequests from './pages/ChangeRequests';
-import ScheduleAndDocs from './pages/ScheduleAndDocs';
-import SchoolPhotosHub from './pages/SchoolPhotosHub';
-import ReportsHub from './pages/ReportsHub';
-import SchoolDashboard from './pages/SchoolDashboard';
+// Route-level code-splitting (Upgrade Item 9)
+const Landing = lazy(() => import('./pages/Landing'));
+const Login = lazy(() => import('./pages/Login'));
+const Competitions = lazy(() => import('./pages/Competitions'));
+const PublicRegistration = lazy(() => import('./pages/PublicRegistration'));
+const Participants = lazy(() => import('./pages/Participants'));
+const Results = lazy(() => import('./pages/Results'));
+const Committees = lazy(() => import('./pages/Committees'));
+const DownloadCertificate = lazy(() => import('./pages/DownloadCertificate'));
+const VerifyCertificate = lazy(() => import('./pages/VerifyCertificate'));
+const CertificateDesigner = lazy(() => import('./pages/CertificateDesigner'));
+const Admin = lazy(() => import('./pages/Admin'));
+const NetworkCompetition = lazy(() => import('./pages/NetworkCompetition'));
+const UserManagement = lazy(() => import('./pages/UserManagement'));
+const Register = lazy(() => import('./pages/Register'));
+const DistrictManagement = lazy(() => import('./pages/DistrictManagement'));
+const MyScoringTasks = lazy(() => import('./pages/MyScoringTasks'));
+const ChangeRequests = lazy(() => import('./pages/ChangeRequests'));
+const ScheduleAndDocs = lazy(() => import('./pages/ScheduleAndDocs'));
+const SchoolPhotosHub = lazy(() => import('./pages/SchoolPhotosHub'));
+const ReportsHub = lazy(() => import('./pages/ReportsHub'));
+const SchoolDashboard = lazy(() => import('./pages/SchoolDashboard'));
+const MatchDayDocs = lazy(() => import('./pages/MatchDayDocs'));
+const RegistrationSummary = lazy(() => import('./pages/RegistrationSummary'));
+
+const PageLoader = () => (
+  <div className="flex flex-col items-center justify-center py-24 gap-3 text-slate-500">
+    <div className="w-9 h-9 rounded-full border-3 border-blue-600 border-t-transparent animate-spin" />
+    <p className="text-xs sm:text-sm font-bold font-prompt">กำลังโหลดหน้า...</p>
+  </div>
+);
 
 const AppContent = () => {
   const [currentPath, setCurrentPath] = useState(() => {
@@ -66,6 +76,10 @@ const AppContent = () => {
   const renderPage = () => {
     const pathName = currentPath.split('?')[0];
 
+    if (pathName.startsWith('/cert/')) {
+      return <VerifyCertificate setCurrentPath={setCurrentPath} />;
+    }
+
     switch (pathName) {
       case '/':
         return hasEnteredPortal ? (
@@ -89,8 +103,10 @@ const AppContent = () => {
         return <Register setCurrentPath={setCurrentPath} />;
       case '/participants':
         return <Participants setCurrentPath={setCurrentPath} />;
+      case '/registration-summary':
+        return <RegistrationSummary setCurrentPath={setCurrentPath} />;
       case '/results':
-        return <Results setCurrentPath={setCurrentPath} />;
+        return <Results setCurrentPath={setCurrentPath} currentPath={currentPath} />;
       case '/committees':
         return <Committees setCurrentPath={setCurrentPath} currentPath={currentPath} />;
       case '/network':
@@ -101,6 +117,8 @@ const AppContent = () => {
         return <ChangeRequests setCurrentPath={setCurrentPath} currentPath={currentPath} />;
       case '/schedule':
         return <ScheduleAndDocs setCurrentPath={setCurrentPath} currentPath={currentPath} />;
+      case '/matchday-docs':
+        return <MatchDayDocs setCurrentPath={setCurrentPath} currentPath={currentPath} />;
       case '/school-photos':
         return <SchoolPhotosHub setCurrentPath={setCurrentPath} currentPath={currentPath} />;
       case '/school-dashboard':
@@ -120,7 +138,7 @@ const AppContent = () => {
       case '/admin/users':
         return <UserManagement setCurrentPath={setCurrentPath} />;
       case '/admin/designer':
-        return <CertificateDesigner setCurrentPath={setCurrentPath} />;
+        return <CertificateDesigner setCurrentPath={setCurrentPath} currentPath={currentPath} />;
       case '/admin':
         return <Admin setCurrentPath={setCurrentPath} />;
       case '/login':
@@ -149,7 +167,7 @@ const AppContent = () => {
           setCurrentPath('/');
         }}
       >
-        {renderPage()}
+        <Suspense fallback={<PageLoader />}>{renderPage()}</Suspense>
       </ErrorBoundary>
     </DashboardLayout>
   );

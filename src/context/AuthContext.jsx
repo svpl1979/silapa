@@ -3,6 +3,16 @@ import { signInWithPopup, signOut, onAuthStateChanged } from 'firebase/auth';
 import { SCHOOLS_LIST } from '../data/schoolsData.js';
 import { auth, googleProvider, isMockFirebase } from '../firebase/config';
 import * as firestoreService from '../firebase/firestore';
+import {
+  toCanonicalAuthEmail,
+  hashPasswordSha256,
+  verifyPasswordHash,
+  provisionFirebaseAuthUser,
+  verifyGoogleAccountForLinking,
+  signInFirebaseWithPassword,
+  syncAuthProfile,
+  ensureActiveFirebaseSession,
+} from '../firebase/authService';
 
 const AuthContext = createContext(null);
 
@@ -158,6 +168,32 @@ export const getPrimaryRole = (rolesOrUser) => {
   return [...roles].sort((a, b) => (ROLE_PRIORITY[b] || 0) - (ROLE_PRIORITY[a] || 0))[0];
 };
 
+/**
+ * Determine whether a user is allowed to modify data for a specific network.
+ * - Super Admin: always true
+ * - Network Admin: true for their own network
+ * - District Admin: Read-Only by default; true ONLY when Super Admin granted emergency `allowNetworkOverride`
+ *   (scoped to `overrideNetworks` if specified, or all networks if `overrideNetworks` is empty).
+ */
+export const canUserEditNetworkData = (userObj, networkName = '') => {
+  if (!userObj) return false;
+  const roles = getUserRoles(userObj);
+  if (roles.includes(ROLES.SUPER_ADMIN)) return true;
+  if (roles.includes(ROLES.NETWORK_ADMIN)) {
+    if (!networkName || !userObj.network) return true;
+    return userObj.network === networkName;
+  }
+  if (roles.includes(ROLES.DISTRICT_ADMIN)) {
+    if (!userObj.allowNetworkOverride) return false;
+    const allowedNets = Array.isArray(userObj.overrideNetworks)
+      ? userObj.overrideNetworks.filter(Boolean)
+      : [];
+    if (allowedNets.length === 0) return true;
+    return Boolean(networkName && allowedNets.includes(networkName));
+  }
+  return false;
+};
+
 // Production default Super Admin only (179 schools log in via SCHOOLS_LIST; other admins are appointed in Firestore)
 const LEGACY_DEMO_UIDS = new Set(['sch-demo', 'sch-1035430069', 'scorer-001', 'network-001', 'district-001', 'central-001']);
 const DEMO_USERS = [
@@ -167,7 +203,6 @@ const DEMO_USERS = [
     displayName: 'ผู้ดูแลระบบสูงสุด (Super Admin)',
     role: ROLES.SUPER_ADMIN,
     roles: [ROLES.SUPER_ADMIN],
-    password: 'admin1234',
     loginId: 'admin',
     linkedGmail: 'sivapol7898@gmail.com',
   },
@@ -236,7 +271,7 @@ export const canAccess = (rolesOrRole, feature) => {
     district_dashboard:     3, // district+
     score_entry:            3, // district+
     manage_judges:          3, // district+
-    certificate_designer:   3, // district+
+    certificate_designer:   2, // network+ (network admin designs own network cert; district+ can design both)
     view_all_schools:       3, // district+
     manage_competitions:    3, // district+
     manage_categories:      3, // district+
@@ -247,7 +282,6 @@ export const canAccess = (rolesOrRole, feature) => {
     user_management:        4, // super only
     system_settings:        4, // super only
     cloud_services:         4, // super only
-    role_simulator:         4, // super only
   };
   return tier >= (map[feature] ?? 99);
 };
@@ -389,18 +423,18 @@ export const AuthProvider = ({ children }) => {
   useEffect(() => {
     if (!isMockFirebase && auth?.currentUser) {
       syncPhotoFromFirebaseUser(auth.currentUser);
+      if (user?.uid) {
+        syncAuthProfile(auth.currentUser, user);
+      }
     }
-  }, [user?.uid, user?.linkedGmail, syncPhotoFromFirebaseUser]);
+  }, [user?.uid, user?.linkedGmail, user?.role, user?.network, syncPhotoFromFirebaseUser]);
 
   // Persist allUsers changes to localStorage
   useEffect(() => {
     safeWriteLS('silapa_all_users', allUsers);
   }, [allUsers]);
 
-  // simulatedRole: Super Admin can preview other roles' UX
-  const [simulatedRole, setSimulatedRole] = useState(null);
-
-  const login = useCallback((loginId, password) => {
+  const login = useCallback(async (loginId, password) => {
     const trimmedId = (loginId || '').trim();
     const trimmedPw = (password || '').trim();
 
@@ -408,21 +442,62 @@ export const AuthProvider = ({ children }) => {
       return { success: false, message: 'กรุณาระบุชื่อผู้ใช้ หรือรหัสโรงเรียน (schoolId)' };
     }
 
-    // 1. Check existing allUsers (registered accounts, appointed admins, or demo accounts)
-    const found = allUsers.find(u => {
-      const idMatch = (u.loginId && u.loginId.toLowerCase() === trimmedId.toLowerCase()) ||
-                      (u.email && u.email.toLowerCase() === trimmedId.toLowerCase()) ||
-                      (u.schoolId && u.schoolId === trimmedId) ||
-                      (u.code && u.code === trimmedId);
-      if (!idMatch) return false;
+    const matchUserById = (list, idStr) =>
+      (list || []).find((u) => {
+        const lower = idStr.toLowerCase();
+        return (
+          (u.loginId && u.loginId.toLowerCase() === lower) ||
+          (u.email && u.email.toLowerCase() === lower) ||
+          (u.schoolId && u.schoolId === idStr) ||
+          (u.code && u.code === idStr)
+        );
+      });
 
-      const pwMatch = u.password === trimmedPw ||
-                      (u.schoolId && trimmedPw === u.schoolId) ||
-                      (trimmedId === u.schoolId && (trimmedPw === 'school1234' || trimmedPw === '123456'));
-      return pwMatch;
-    });
+    // 1. Try Firebase Auth Email/Password directly first (works even when Firestore `users` requires auth!)
+    let firebaseAuthUser = null;
+    let pool = [...allUsers];
+    const preFound = matchUserById(pool, trimmedId);
+    const candidateAuthEmail = preFound?.authEmail || toCanonicalAuthEmail(trimmedId);
 
+    if (!isMockFirebase && trimmedPw) {
+      const fbSign = await signInFirebaseWithPassword(candidateAuthEmail, trimmedPw, {
+        allowAutoProvision: false,
+      });
+      if (fbSign.ok && fbSign.user) {
+        firebaseAuthUser = fbSign.user;
+        // Now authenticated -> refresh users from Firestore so cross-device accounts resolve
+        try {
+          const remote = await firestoreService.getUsers();
+          if (Array.isArray(remote) && remote.length > 0) {
+            const map = new Map();
+            DEMO_USERS.forEach((d) => map.set(d.uid, { ...d, status: 'active' }));
+            pool.forEach((u) => map.set(u.uid, { ...(map.get(u.uid) || {}), ...u }));
+            remote.forEach((r) => map.set(r.uid, { ...(map.get(r.uid) || {}), ...r, status: r.status || 'active' }));
+            pool = Array.from(map.values());
+            setAllUsers(pool);
+          }
+        } catch {}
+      }
+    }
+
+    // 2. Check existing user record (authenticated via Firebase Auth, SHA-256 hash, or legacy migration)
+    const found = matchUserById(pool, trimmedId);
     if (found) {
+      let pwMatch = Boolean(firebaseAuthUser);
+      if (!pwMatch && found.passwordHash) {
+        pwMatch = await verifyPasswordHash(trimmedPw, found.passwordHash);
+      }
+      if (!pwMatch && found.password && found.password === trimmedPw) {
+        pwMatch = true;
+      }
+      if (!pwMatch && found.schoolId && trimmedPw === found.schoolId) {
+        pwMatch = true;
+      }
+
+      if (!pwMatch) {
+        return { success: false, message: 'รหัสผ่านไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง' };
+      }
+
       if (found.status === 'pending') {
         return { success: false, message: 'บัญชีของคุณกำลังรอการอนุมัติจากแอดมินเครือข่าย/เขตพื้นที่' };
       }
@@ -433,39 +508,75 @@ export const AuthProvider = ({ children }) => {
         return { success: false, message: 'บัญชีนี้ถูกปฏิเสธการเข้าถึง' };
       }
 
+      // Auto-migrate verified legacy account into Firebase Auth + SHA-256 hash (removing plaintext password)
+      if (!firebaseAuthUser && !isMockFirebase && trimmedPw.length >= 6) {
+        const migrated = await signInFirebaseWithPassword(candidateAuthEmail, trimmedPw, {
+          allowAutoProvision: true,
+        });
+        if (migrated.ok && migrated.user) {
+          firebaseAuthUser = migrated.user;
+        }
+      }
+
       const { password: _pw, ...rawUser } = found;
       const roles = getUserRoles(rawUser);
       const safeUser = {
         ...rawUser,
+        authEmail: rawUser.authEmail || candidateAuthEmail,
+        ...(firebaseAuthUser?.uid ? { authUid: firebaseAuthUser.uid } : {}),
         roles,
         role: getPrimaryRole(roles) || rawUser.role,
       };
+
+      if (firebaseAuthUser) {
+        await syncAuthProfile(firebaseAuthUser, safeUser);
+      }
+      if (found.password || (!found.passwordHash && trimmedPw) || (firebaseAuthUser?.uid && !found.authUid)) {
+        const passwordHash = found.passwordHash || (trimmedPw ? await hashPasswordSha256(trimmedPw) : '');
+        firestoreService.updateUserDoc(found.uid, {
+          ...(passwordHash ? { passwordHash } : {}),
+          authEmail: safeUser.authEmail,
+          ...(firebaseAuthUser?.uid ? { authUid: firebaseAuthUser.uid } : {}),
+        }).catch(() => {});
+      }
+
       setUser(safeUser);
-      setSimulatedRole(null);
       safeWriteLS('silapa_auth_user', safeUser);
       return { success: true, user: safeUser };
     }
 
-    // 2. Direct school login via schoolId (from the official 179 schools list)
+    // 3. Direct school login via 10-digit schoolId (from the official 179 schools list)
     const matchedSchool = SCHOOLS_LIST.find(
-      s => s.id === trimmedId || s.code === trimmedId || (s.name && s.name.trim() === trimmedId)
+      (s) => s.id === trimmedId || s.code === trimmedId || (s.name && s.name.trim() === trimmedId)
     );
 
     if (matchedSchool) {
-      const validSchoolPw = !trimmedPw ||
-                            trimmedPw === matchedSchool.id ||
-                            trimmedPw === matchedSchool.code ||
-                            trimmedPw === 'school1234' ||
-                            trimmedPw === '123456' ||
-                            (matchedSchool.adminEmail && trimmedPw === matchedSchool.adminEmail);
+      const effectivePw = trimmedPw || matchedSchool.id;
+      const validSchoolPw =
+        Boolean(firebaseAuthUser) ||
+        effectivePw === matchedSchool.id ||
+        effectivePw === matchedSchool.code ||
+        (matchedSchool.adminEmail && effectivePw === matchedSchool.adminEmail);
 
       if (validSchoolPw) {
+        const schoolAuthEmail = toCanonicalAuthEmail(matchedSchool.id);
+        if (!firebaseAuthUser && !isMockFirebase) {
+          const fbSchool = await signInFirebaseWithPassword(schoolAuthEmail, effectivePw, {
+            allowAutoProvision: true,
+          });
+          if (fbSchool.ok && fbSchool.user) {
+            firebaseAuthUser = fbSchool.user;
+          }
+        }
+
         const schoolUser = {
           uid: `sch-${matchedSchool.id}`,
           loginId: matchedSchool.id,
           schoolId: matchedSchool.id,
           code: matchedSchool.code || matchedSchool.id,
           email: matchedSchool.adminEmail || `${matchedSchool.id}@silapa.go.th`,
+          authEmail: schoolAuthEmail,
+          ...(firebaseAuthUser?.uid ? { authUid: firebaseAuthUser.uid } : {}),
           displayName: `แอดมิน ${matchedSchool.name}`,
           role: ROLES.SCHOOL_ADMIN,
           roles: [ROLES.SCHOOL_ADMIN],
@@ -474,13 +585,17 @@ export const AuthProvider = ({ children }) => {
           district: matchedSchool.district || '',
           size: matchedSchool.size || '',
           status: 'active',
-          loginMethod: 'school_id'
+          loginMethod: 'school_id',
         };
 
-        setAllUsers(prev => {
-          const exists = prev.some(u => u.schoolId === matchedSchool.id);
+        if (firebaseAuthUser) {
+          await syncAuthProfile(firebaseAuthUser, schoolUser);
+        }
+
+        setAllUsers((prev) => {
+          const exists = prev.some((u) => u.schoolId === matchedSchool.id);
           if (exists) {
-            return prev.map(u => {
+            return prev.map((u) => {
               if (u.schoolId !== matchedSchool.id) return u;
               const mergedRoles = getUserRoles({ roles: [...getUserRoles(u), ROLES.SCHOOL_ADMIN] });
               return { ...u, ...schoolUser, roles: mergedRoles, role: getPrimaryRole(mergedRoles) };
@@ -490,20 +605,19 @@ export const AuthProvider = ({ children }) => {
         });
 
         setUser(schoolUser);
-        setSimulatedRole(null);
-        safeWriteLS('silapa_auth_user', schoolUser);
+          safeWriteLS('silapa_auth_user', schoolUser);
         return { success: true, user: schoolUser };
       } else {
         return {
           success: false,
-          message: `รหัสผ่านไม่ถูกต้องสำหรับโรงเรียน ${matchedSchool.name}\n(รหัสผ่านเริ่มต้นคือ รหัสโรงเรียน ${matchedSchool.id} หรือ school1234)`
+          message: `รหัสผ่านไม่ถูกต้องสำหรับโรงเรียน ${matchedSchool.name}\n(รหัสผ่านเริ่มต้นคือ รหัสสถานศึกษา 10 หลัก: ${matchedSchool.id})`,
         };
       }
     }
 
     return {
       success: false,
-      message: `ไม่พบชื่อผู้ใช้หรือรหัสโรงเรียน "${trimmedId}" ในระบบ สพป.ยโสธร เขต 1\n(สำหรับโรงเรียน: ใช้รหัสสถานศึกษา 10 หลัก เช่น 1035430001, 1035430069)`,
+      message: `ไม่พบชื่อผู้ใช้หรือรหัสโรงเรียน "${trimmedId}" ในระบบ สพป.ยโสธร เขต 1\n(สำหรับโรงเรียน: ใช้รหัสสถานศึกษา 10 หลัก เช่น 1035430001, 1035430069 หรือเข้าสู่ระบบด้วย Gmail)`,
     };
   }, [allUsers]);
 
@@ -512,11 +626,12 @@ export const AuthProvider = ({ children }) => {
       return { success: false, message: 'อีเมลนี้ถูกใช้งานแล้ว' };
     }
 
+    const authEmail = toCanonicalAuthEmail(data.schoolId || data.email);
     const newUser = {
       uid: `u-${Date.now()}`,
       email: data.email,
+      authEmail,
       displayName: data.displayName,
-      password: data.password,
       loginId: data.schoolId || data.email,
       schoolId: data.schoolId,
       code: data.schoolId,
@@ -529,7 +644,17 @@ export const AuthProvider = ({ children }) => {
     };
 
     setAllUsers(prev => [...prev, newUser]);
-    firestoreService.saveUser(newUser);
+    (async () => {
+      const passwordHash = data.password ? await hashPasswordSha256(data.password) : '';
+      const prov = data.password ? await provisionFirebaseAuthUser(authEmail, data.password) : null;
+      const enriched = {
+        ...newUser,
+        ...(passwordHash ? { passwordHash } : {}),
+        ...(prov?.authUid ? { authUid: prov.authUid } : {}),
+      };
+      setAllUsers(prev => prev.map(u => (u.uid === newUser.uid ? { ...u, ...enriched } : u)));
+      await firestoreService.saveUser(enriched);
+    })();
     return { success: true };
   }, [allUsers]);
 
@@ -544,14 +669,10 @@ export const AuthProvider = ({ children }) => {
   }, []);
 
   // The "effective" roles for current session
-  const effectiveRoles = useMemo(() => {
-    if (simulatedRole) return [normalizeRoleKey(simulatedRole)].filter(Boolean);
-    return getUserRoles(user);
-  }, [simulatedRole, user]);
+  const effectiveRoles = useMemo(() => getUserRoles(user), [user]);
 
   const effectiveRole = useMemo(() => getPrimaryRole(effectiveRoles), [effectiveRoles]);
   const effectiveTier = ROLE_META[effectiveRole]?.tier ?? 0;
-  const isSimulating = !!simulatedRole && simulatedRole !== user?.role;
 
   // Super Admin or Network Admin (Tier >= 2): Create account with single or multiple roles
   const createUser = useCallback((data) => {
@@ -603,13 +724,16 @@ export const AuthProvider = ({ children }) => {
     const resolvedNetwork = actorTier === 2 ? (user?.network || data.network || '') : (data.network || '');
     const autoLinkedGmail = (data.linkedGmail || (isGmailAddress(trimmedEmail) ? trimmedEmail : '')).trim().toLowerCase();
 
+    const isActorSuperAdmin = actorRoles.includes(ROLES.SUPER_ADMIN);
+    const hasDistrictOnly = roles.includes(ROLES.DISTRICT_ADMIN) && !roles.includes(ROLES.SUPER_ADMIN);
+    const authEmail = toCanonicalAuthEmail(trimmedLoginId || trimmedEmail);
     const newUser = {
       uid: data.uid || `usr-${Date.now()}`,
       displayName: trimmedName,
       email: trimmedEmail || `${trimmedLoginId}@silapa.go.th`,
+      authEmail,
       ...(autoLinkedGmail ? { linkedGmail: autoLinkedGmail } : {}),
       loginId: trimmedLoginId,
-      password: trimmedPassword,
       role: primaryRole,
       roles,
       status: data.status || 'active',
@@ -617,6 +741,11 @@ export const AuthProvider = ({ children }) => {
       code: hasSchool ? (data.schoolId || '') : '',
       schoolName: hasSchool ? (data.schoolName || '') : '',
       network: hasNetworkScoped ? resolvedNetwork : '',
+      allowNetworkOverride: isActorSuperAdmin && hasDistrictOnly ? Boolean(data.allowNetworkOverride) : false,
+      overrideNetworks:
+        isActorSuperAdmin && hasDistrictOnly && data.allowNetworkOverride && Array.isArray(data.overrideNetworks)
+          ? data.overrideNetworks.filter(Boolean)
+          : [],
       assignedStage: hasScorer ? (data.assignedStage || 'network') : '',
       assignedGroups: hasScorer ? (Array.isArray(data.assignedGroups) ? data.assignedGroups : []) : [],
       assignedCompetitions: hasScorer
@@ -627,7 +756,18 @@ export const AuthProvider = ({ children }) => {
     };
 
     setAllUsers(prev => [...prev, newUser]);
-    firestoreService.saveUser(newUser);
+    // Provision in Firebase Auth (secondary app -> never signs out admin) + store SHA-256 hash only
+    (async () => {
+      const passwordHash = await hashPasswordSha256(trimmedPassword);
+      const prov = await provisionFirebaseAuthUser(authEmail, trimmedPassword);
+      const enriched = {
+        ...newUser,
+        passwordHash,
+        ...(prov?.authUid ? { authUid: prov.authUid } : {}),
+      };
+      setAllUsers(prev => prev.map(u => (u.uid === newUser.uid ? { ...u, ...enriched } : u)));
+      await firestoreService.saveUser(enriched);
+    })();
     return { success: true, user: newUser };
   }, [allUsers, user]);
 
@@ -688,11 +828,8 @@ export const AuthProvider = ({ children }) => {
     }
 
     const sanitized = { ...updates };
-    if (!sanitized.password || !String(sanitized.password).trim()) {
-      delete sanitized.password;
-    } else {
-      sanitized.password = String(sanitized.password).trim();
-    }
+    const newRawPassword = sanitized.password ? String(sanitized.password).trim() : '';
+    delete sanitized.password;
     if (sanitized.displayName !== undefined) sanitized.displayName = sanitized.displayName.trim();
     if (sanitized.email !== undefined) sanitized.email = nextEmail;
     if (sanitized.loginId !== undefined) sanitized.loginId = nextLoginId;
@@ -710,9 +847,40 @@ export const AuthProvider = ({ children }) => {
     sanitized.roles = nextRoles;
     sanitized.role = getPrimaryRole(nextRoles);
 
+    // Only Super Admin may grant or revoke emergency network override for District Admins
+    const isActorSuper = actorRoles.includes(ROLES.SUPER_ADMIN);
+    if (!isActorSuper) {
+      delete sanitized.allowNetworkOverride;
+      delete sanitized.overrideNetworks;
+    } else if (sanitized.allowNetworkOverride !== undefined) {
+      const hasDistrict = nextRoles.includes(ROLES.DISTRICT_ADMIN) && !nextRoles.includes(ROLES.SUPER_ADMIN);
+      sanitized.allowNetworkOverride = hasDistrict ? Boolean(sanitized.allowNetworkOverride) : false;
+      sanitized.overrideNetworks =
+        sanitized.allowNetworkOverride && Array.isArray(sanitized.overrideNetworks)
+          ? sanitized.overrideNetworks.filter(Boolean)
+          : [];
+    }
+
     const mergedUser = { ...target, ...sanitized };
+    delete mergedUser.password;
     setAllUsers(prev => prev.map(u => u.uid === uid ? mergedUser : u));
-    firestoreService.updateUserDoc(uid, mergedUser);
+    if (newRawPassword) {
+      (async () => {
+        const passwordHash = await hashPasswordSha256(newRawPassword);
+        const authEmail = mergedUser.authEmail || toCanonicalAuthEmail(nextLoginId || nextEmail);
+        const prov = await provisionFirebaseAuthUser(authEmail, newRawPassword);
+        const nextRecord = {
+          ...mergedUser,
+          passwordHash,
+          authEmail,
+          ...(prov?.authUid ? { authUid: prov.authUid } : {}),
+        };
+        setAllUsers(prev => prev.map(u => (u.uid === uid ? { ...u, ...nextRecord } : u)));
+        await firestoreService.updateUserDoc(uid, nextRecord);
+      })();
+    } else {
+      firestoreService.updateUserDoc(uid, mergedUser);
+    }
 
     if (user && user.uid === uid) {
       const { password: _pw, ...safeUser } = mergedUser;
@@ -791,7 +959,6 @@ export const AuthProvider = ({ children }) => {
 
   const logout = useCallback(() => {
     setUser(null);
-    setSimulatedRole(null);
     try { localStorage.removeItem('silapa_auth_user'); } catch {}
     if (auth && !isMockFirebase) {
       signOut(auth).catch(() => {});
@@ -922,8 +1089,10 @@ export const AuthProvider = ({ children }) => {
         firestoreService.updateUserDoc(found.uid, patch).catch(() => {});
       }
 
+      if (cred?.user) {
+        await syncAuthProfile(cred.user, safeUser);
+      }
       setUser(safeUser);
-      setSimulatedRole(null);
       safeWriteLS('silapa_auth_user', safeUser);
       return { success: true, user: safeUser };
     } catch (err) {
@@ -931,38 +1100,44 @@ export const AuthProvider = ({ children }) => {
     }
   }, [allUsers]);
 
-  // Self-service bind Gmail to current logged-in user (Super Admin / District / Network / School / Scorer)
-  const linkMyGmail = useCallback(async (manualEmail = '') => {
+  // Only appointed admins & scorers may self-bind Gmail via verified Google Sign-In Popup (prevents hijacking 10-digit school accounts)
+  const canSelfBindGmail = useMemo(
+    () =>
+      effectiveRoles.some((r) =>
+        [ROLES.SUPER_ADMIN, ROLES.DISTRICT_ADMIN, ROLES.NETWORK_ADMIN, ROLES.SCORER].includes(r)
+      ),
+    [effectiveRoles]
+  );
+
+  // Self-service bind Gmail via verified Google Popup ONLY (no manual email entry, disabled for pure school_admin)
+  const linkMyGmail = useCallback(async () => {
     if (!user?.uid) {
       return { success: false, message: 'กรุณาเข้าสู่ระบบก่อนดำเนินการผูกบัญชี Gmail' };
+    }
+    if (!canSelfBindGmail) {
+      return {
+        success: false,
+        message: 'เพื่อความปลอดภัย บัญชีโรงเรียนไม่สามารถผูก Gmail ด้วยตนเองได้ กรุณาแจ้งแอดมินเครือข่ายหรือแอดมินสูงสุดดำเนินการให้',
+      };
+    }
+    if (!auth || !googleProvider || isMockFirebase) {
+      return { success: false, message: 'ระบบยังไม่เชื่อมต่อ Firebase Auth สำหรับยืนยันตัวตนผ่าน Google' };
     }
 
     let linkedGmail = '';
     let googleUid = user.googleUid || '';
     let googlePhotoURL = user.googlePhotoURL || '';
 
-    const trimmedManual = (manualEmail || '').trim().toLowerCase();
-    if (trimmedManual) {
-      if (!trimmedManual.includes('@') || !trimmedManual.includes('.')) {
-        return { success: false, message: 'รูปแบบอีเมลไม่ถูกต้อง กรุณาระบุอีเมลให้ครบถ้วน' };
+    const verifyRes = await verifyGoogleAccountForLinking();
+    if (!verifyRes.ok) {
+      if (verifyRes.errorCode === 'auth/missing-email') {
+        return { success: false, message: 'ไม่พบอีเมลจากบัญชี Google ที่เลือก' };
       }
-      linkedGmail = trimmedManual;
-    } else {
-      if (!auth || !googleProvider || isMockFirebase) {
-        return { success: false, message: 'ไม่สามารถเปิดป๊อปอัป Google ได้ กรุณากรอกอีเมล Gmail ด้วยตนเองด้านล่างแทน' };
-      }
-      try {
-        const cred = await signInWithPopup(auth, googleProvider);
-        linkedGmail = (cred?.user?.email || '').trim().toLowerCase();
-        googleUid = cred?.user?.uid || '';
-        googlePhotoURL = cred?.user?.photoURL || '';
-        if (!linkedGmail) {
-          return { success: false, message: 'ไม่พบอีเมลจากบัญชี Google ที่เลือก' };
-        }
-      } catch (err) {
-        return { success: false, message: mapGoogleError(err) };
-      }
+      return { success: false, message: mapGoogleError(verifyRes.error || { code: verifyRes.errorCode }) };
     }
+    linkedGmail = verifyRes.email;
+    googleUid = verifyRes.uid;
+    googlePhotoURL = verifyRes.photoURL;
 
     const conflict = allUsers.find(
       (u) => u.uid !== user.uid && u.linkedGmail && u.linkedGmail.trim().toLowerCase() === linkedGmail
@@ -981,6 +1156,16 @@ export const AuthProvider = ({ children }) => {
       gmailLinkedAt: new Date().toISOString(),
     };
 
+    try {
+      await ensureActiveFirebaseSession(user);
+      await firestoreService.updateUserDoc(user.uid, patch, { throwOnError: true });
+    } catch (err) {
+      return {
+        success: false,
+        message: 'ไม่สามารถบันทึกการผูก Gmail ลงฐานข้อมูลได้ กรุณาออกจากระบบแล้วเข้าสู่ระบบใหม่ก่อนลองอีกครั้ง',
+      };
+    }
+
     const existing = allUsers.find((u) => u.uid === user.uid);
     const fullRecord = { ...(existing || user), ...patch, status: (existing || user).status || 'active' };
 
@@ -990,7 +1175,6 @@ export const AuthProvider = ({ children }) => {
         ? prev.map((u) => (u.uid === user.uid ? fullRecord : u))
         : [...prev, fullRecord];
     });
-    await firestoreService.saveUser(fullRecord);
 
     const { password: _pw, ...safeCurrent } = user;
     const nextUser = { ...safeCurrent, ...patch };
@@ -998,32 +1182,37 @@ export const AuthProvider = ({ children }) => {
     safeWriteLS('silapa_auth_user', nextUser);
 
     return { success: true, email: linkedGmail };
-  }, [user, allUsers]);
+  }, [user, allUsers, canSelfBindGmail]);
 
   const unlinkMyGmail = useCallback(async () => {
     if (!user?.uid) return { success: false };
+    if (!canSelfBindGmail) {
+      return {
+        success: false,
+        message: 'บัญชีโรงเรียนไม่สามารถยกเลิกการผูก Gmail ด้วยตนเองได้ กรุณาแจ้งแอดมินเครือข่ายหรือแอดมินสูงสุด',
+      };
+    }
     const patch = {
       linkedGmail: '',
       googleUid: '',
       googlePhotoURL: '',
       gmailLinkedAt: '',
     };
+    try {
+      await ensureActiveFirebaseSession(user);
+      await firestoreService.updateUserDoc(user.uid, patch, { throwOnError: true });
+    } catch {
+      return {
+        success: false,
+        message: 'ไม่สามารถยกเลิกการผูก Gmail ในฐานข้อมูลได้ กรุณาออกจากระบบแล้วเข้าสู่ระบบใหม่ก่อนลองอีกครั้ง',
+      };
+    }
     setAllUsers((prev) => prev.map((u) => (u.uid === user.uid ? { ...u, ...patch } : u)));
-    await firestoreService.updateUserDoc(user.uid, patch);
     const nextUser = { ...user, ...patch };
     setUser(nextUser);
     safeWriteLS('silapa_auth_user', nextUser);
     return { success: true };
-  }, [user]);
-
-  // Super Admin simulates viewing as another role
-  const switchSimulatedRole = useCallback((role) => {
-    if (getUserRoles(user).includes(ROLES.SUPER_ADMIN)) {
-      setSimulatedRole(role);
-    }
-  }, [user]);
-
-  const stopSimulating = useCallback(() => setSimulatedRole(null), []);
+  }, [user, canSelfBindGmail]);
 
   const value = {
     user,
@@ -1032,6 +1221,7 @@ export const AuthProvider = ({ children }) => {
     loginWithGoogle,
     linkMyGmail,
     unlinkMyGmail,
+    canSelfBindGmail,
     register,
     logout,
     approveUser,
@@ -1048,10 +1238,8 @@ export const AuthProvider = ({ children }) => {
     effectiveRole,
     effectiveRoles,
     roleMeta: ROLE_META[effectiveRole] || null,
-    isSimulating,
-    simulatedRole,
-    switchSimulatedRole,
-    stopSimulating,
+    isSimulating: false,
+    simulatedRole: null,
     hasRole:         (r) => effectiveRoles.includes(r),
 
     // Convenience helpers
@@ -1064,6 +1252,7 @@ export const AuthProvider = ({ children }) => {
     isDistrictAdmin:  hasMinRole(effectiveRoles, ROLES.DISTRICT_ADMIN),
     isSuperAdmin:     effectiveRoles.includes(ROLES.SUPER_ADMIN),
     canManageAll:     hasMinRole(effectiveRoles, ROLES.DISTRICT_ADMIN),
+    canEditNetworkData: (networkName = '') => canUserEditNetworkData(user, networkName),
     can:              (feature) => canAccess(effectiveRoles, feature),
     getDefaultLanding: () => getDefaultLanding({ roles: effectiveRoles, role: effectiveRole }),
   };

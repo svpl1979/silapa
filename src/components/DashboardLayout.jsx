@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import Navbar from './Navbar';
 import Sidebar from './Sidebar';
 import MobileBottomNav from './MobileBottomNav';
-import RoleSimulatorBar from './RoleSimulatorBar';
+import DevTestingNotice from './DevTestingNotice';
 import { useAuth, ROLES } from '../context/AuthContext';
 import { useCompetition } from '../context/CompetitionContext';
 import { Award, Heart, Sparkles, MapPin, Calendar } from 'lucide-react';
@@ -30,6 +30,14 @@ const DashboardLayout = ({ currentPath, setCurrentPath, children }) => {
           backgroundImage: `url(${globalBg})`,
         }}
       />
+      {/* Subtle Dynamic Theme Atmosphere Tint */}
+      <div
+        className="fixed inset-0 pointer-events-none z-0 transition-all duration-500"
+        style={{ background: 'var(--theme-bg-tint)' }}
+      />
+
+      {/* Beta / Development Testing Warning Banner & Modal */}
+      <DevTestingNotice />
 
       {/* Top Navbar */}
       <Navbar
@@ -47,12 +55,12 @@ const DashboardLayout = ({ currentPath, setCurrentPath, children }) => {
       />
 
       {/* Main Content Area */}
-      <main className={`flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10 ${isLanding ? 'py-1 sm:py-2' : 'py-6'}`}>
+      <main className={`flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative ${isLanding ? 'py-1 sm:py-2' : 'py-6'}`}>
         {children}
       </main>
 
       {/* Clean Minimal Footer matching certify2026 */}
-      <footer className="mt-16 border-t border-slate-200/70 bg-white/70 backdrop-blur-md relative z-10">
+      <footer className="mt-16 border-t border-slate-200/70 bg-white/70 backdrop-blur-md relative z-[1]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
           <div className="flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500 font-trirong">
             <div className="flex items-center gap-2">
@@ -79,9 +87,6 @@ const DashboardLayout = ({ currentPath, setCurrentPath, children }) => {
         onOpenSidebar={() => setSidebarOpen(true)}
         isSidebarOpen={sidebarOpen}
       />
-
-      {/* Role Simulator Bar (Super Admin only floating pill) */}
-      <RoleSimulatorBar />
     </div>
   );
 };

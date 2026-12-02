@@ -264,7 +264,7 @@ export const getDistrictScheduleStatus = (systemLocks = {}, now = new Date()) =>
 
 /**
  * Evaluate Network-level registration & edit timeframes for a specific network.
- * Falls back cleanly to districtLocks when the network hasn't set a custom schedule yet.
+ * Strictly blocks registration & participant editing until the network explicitly opens its competition (`isCompetitionOpen: true`).
  */
 export const getNetworkScheduleStatus = (
   networkSchedules = {},
@@ -273,34 +273,52 @@ export const getNetworkScheduleStatus = (
   now = new Date()
 ) => {
   const custom = networkName ? networkSchedules?.[networkName] : null;
+  const closedForNotOpen = (actionType = 'register') => ({
+    isOpen: false,
+    status: 'competition_not_open',
+    statusLabel: 'ยังไม่เปิดการแข่งขัน',
+    reason:
+      actionType === 'edit'
+        ? `กลุ่มเครือข่าย ${networkName || ''} ยังไม่เปิดการแข่งขัน จึงยังไม่สามารถแก้ไขรายชื่อได้`
+        : `กลุ่มเครือข่าย ${networkName || ''} ยังไม่เปิดการแข่งขันและยังไม่เปิดรับสมัคร กรุณารอประกาศจากแอดมินกลุ่มเครือข่าย`,
+    rangeText: 'รอแอดมินกลุ่มเครือข่ายเปิดการแข่งขัน',
+    isInvalidRange: false,
+    startAt: '',
+    endAt: '',
+  });
 
   if (custom) {
-    const registration = evaluateTimeWindow(
-      {
-        enabled: custom.allowRegistration !== false,
-        startAt: custom.registrationStartAt || '',
-        endAt: custom.registrationEndAt || '',
-        fallbackText: '',
-        closedNote:
-          custom.registrationClosedNote || DEFAULT_NETWORK_SCHEDULE.registrationClosedNote,
-        actionLabel: `รับสมัครกลุ่มเครือข่าย ${networkName}`,
-      },
-      now
-    );
-
-    const edit = evaluateTimeWindow(
-      {
-        enabled: custom.allowEditParticipants !== false,
-        startAt: custom.editStartAt || '',
-        endAt: custom.editEndAt || '',
-        fallbackText: '',
-        closedNote: custom.editClosedNote || DEFAULT_NETWORK_SCHEDULE.editClosedNote,
-        actionLabel: `แก้ไขรายชื่อนักเรียนและครูกลุ่มเครือข่าย ${networkName}`,
-      },
-      now
-    );
-
     const isCompetitionOpen = Boolean(custom.isCompetitionOpen);
+
+    const registration = isCompetitionOpen
+      ? evaluateTimeWindow(
+          {
+            enabled: custom.allowRegistration !== false,
+            startAt: custom.registrationStartAt || '',
+            endAt: custom.registrationEndAt || '',
+            fallbackText: '',
+            closedNote:
+              custom.registrationClosedNote || DEFAULT_NETWORK_SCHEDULE.registrationClosedNote,
+            actionLabel: `รับสมัครกลุ่มเครือข่าย ${networkName}`,
+          },
+          now
+        )
+      : closedForNotOpen('register');
+
+    const edit = isCompetitionOpen
+      ? evaluateTimeWindow(
+          {
+            enabled: custom.allowEditParticipants !== false,
+            startAt: custom.editStartAt || '',
+            endAt: custom.editEndAt || '',
+            fallbackText: '',
+            closedNote: custom.editClosedNote || DEFAULT_NETWORK_SCHEDULE.editClosedNote,
+            actionLabel: `แก้ไขรายชื่อนักเรียนและครูกลุ่มเครือข่าย ${networkName}`,
+          },
+          now
+        )
+      : closedForNotOpen('edit');
+
     const formattedDateRange = formatThaiDateRange(
       custom.competitionStartDate || '',
       custom.competitionEndDate || ''
@@ -334,13 +352,12 @@ export const getNetworkScheduleStatus = (
     };
   }
 
-  const districtFallback = getDistrictScheduleStatus(districtLocks, now);
   return {
     isCustom: false,
     isCompetitionOpen: false,
     isActive: false,
-    registration: districtFallback.registration,
-    edit: districtFallback.edit,
+    registration: closedForNotOpen('register'),
+    edit: closedForNotOpen('edit'),
     stageStatus: '',
     stageMeta: INACTIVE_NETWORK_STAGE,
     competitionStartDate: '',
@@ -354,4 +371,27 @@ export const getNetworkScheduleStatus = (
     updatedBy: '',
     raw: null,
   };
+};
+
+/**
+ * Resolve a service toggle flag ('allowViewResults', 'allowDownloadCertificates', etc.)
+ * with per-network override precedence so each network remains independent from others and District.
+ */
+export const getEffectiveServiceFlag = (
+  stageView = 'district',
+  networkName = '',
+  flagKey = 'allowViewResults',
+  systemLocks = {},
+  networkSchedules = {}
+) => {
+  if (stageView === 'network') {
+    if (networkName && networkName !== 'ALL') {
+      const customVal = networkSchedules?.[networkName]?.[flagKey];
+      if (typeof customVal === 'boolean') return customVal;
+      return Boolean(systemLocks?.[flagKey]);
+    }
+    if (Boolean(systemLocks?.[flagKey])) return true;
+    return Object.values(networkSchedules || {}).some((cfg) => cfg?.[flagKey] === true);
+  }
+  return Boolean(systemLocks?.[flagKey]);
 };

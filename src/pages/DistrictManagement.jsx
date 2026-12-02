@@ -8,7 +8,7 @@ import {
   Sparkles, ChevronRight, Lock, Save, Edit3,
   ExternalLink, Layers, ShieldCheck, Printer, BarChart3,
   Plus, Trash2, School, Building2, UserPlus, Key, Mail,
-  User, X, AlertCircle, Phone, Clock, Ban, UserCheck
+  User, X, AlertCircle, Phone, Clock, Ban, UserCheck, RotateCcw, Send, Check, Megaphone, Undo2
 } from 'lucide-react';
 import CompetitionPrintModal from '../components/CompetitionPrintModal';
 import SystemLocksControl from '../components/SystemLocksControl';
@@ -24,7 +24,10 @@ import {
 const DistrictManagement = ({ setCurrentPath, currentPath }) => {
   const {
     competitions, enabledCompetitions, directDistrictCompetitions, participants, networkRegistrations, results, networkResults, committees,
-    updateParticipant, deleteParticipant, saveResult, settings,
+    updateParticipant, deleteParticipant, saveResult, recalcDistrictRanks, settings,
+    isCompetitionPublished, isCompetitionOfficiallyConfirmed, updateScoringWorkflow,
+    publishCompetitionResult, unpublishCompetitionResult,
+    approveDistrictParticipant, approveDistrictCompetitionParticipants, returnDistrictParticipantToNetwork,
     systemLocks, networkSchedules, setDistrictCompetitionOpen,
     schools, networkGroups, addSchool, updateSchool, deleteSchool,
     addNetworkGroup, deleteNetworkGroup,
@@ -37,7 +40,7 @@ const DistrictManagement = ({ setCurrentPath, currentPath }) => {
     allUsers, appointNetworkAdmin, deleteAppointedUser
   } = useAuth();
   
-  const { addToast } = useToast();
+  const { addToast, confirmDialog, promptDialog } = useToast();
 
   // Read initial tab from currentPath or URL query
   const getTabFromUrl = (pathString) => {
@@ -57,6 +60,10 @@ const DistrictManagement = ({ setCurrentPath, currentPath }) => {
   const [activeTab, setActiveTab] = useState(() => getTabFromUrl(currentPath)); // 'schools' | 'networks' | 'competitions' | 'representatives' | 'scoring'
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedNetwork, setSelectedNetwork] = useState('ALL');
+  const [repViewMode, setRepViewMode] = useState('pending'); // 'pending' | 'all_grouped' | 'no_reps'
+  const [repSearch, setRepSearch] = useState('');
+  const [repGroupFilter, setRepGroupFilter] = useState('ALL');
+  const [approvingCompId, setApprovingCompId] = useState(null);
 
   // Sync tab with external navigation or URL change
   useEffect(() => {
@@ -174,13 +181,18 @@ const DistrictManagement = ({ setCurrentPath, currentPath }) => {
   };
 
   const handleDeleteSchool = async (id, name) => {
-    if (window.confirm(`คุณแน่ใจหรือไม่ว่าต้องการลบโรงเรียน "${name}" ออกจากระบบ?`)) {
-      try {
-        await deleteSchool(id);
-        addToast('ลบข้อมูลโรงเรียนเรียบร้อยแล้ว', 'info');
-      } catch (err) {
-        addToast('เกิดข้อผิดพลาดในการลบโรงเรียน', 'error');
-      }
+    const ok = await confirmDialog({
+      title: 'ลบข้อมูลโรงเรียน',
+      message: `คุณแน่ใจหรือไม่ว่าต้องการลบโรงเรียน "${name}" ออกจากระบบ?`,
+      confirmText: 'ลบโรงเรียน',
+      variant: 'danger',
+    });
+    if (!ok) return;
+    try {
+      await deleteSchool(id);
+      addToast('ลบข้อมูลโรงเรียนเรียบร้อยแล้ว', 'info');
+    } catch (err) {
+      addToast('เกิดข้อผิดพลาดในการลบโรงเรียน', 'error');
     }
   };
 
@@ -198,9 +210,13 @@ const DistrictManagement = ({ setCurrentPath, currentPath }) => {
   const handleDeleteNetwork = async (name) => {
     const count = schools.filter(s => s.network === name).length;
     if (count > 0) {
-      if (!window.confirm(`กลุ่มเครือข่าย "${name}" มีโรงเรียนสังกัดอยู่ ${count} แห่ง ต้องการลบจริงหรือไม่?`)) {
-        return;
-      }
+      const ok = await confirmDialog({
+        title: 'ยืนยันการลบกลุ่มเครือข่าย',
+        message: `กลุ่มเครือข่าย "${name}" มีโรงเรียนสังกัดอยู่ ${count} แห่ง\nต้องการลบกลุ่มเครือข่ายนี้จริงหรือไม่?`,
+        confirmText: 'ยืนยันลบกลุ่ม',
+        variant: 'danger',
+      });
+      if (!ok) return;
     }
     await deleteNetworkGroup(name);
     addToast(`ลบกลุ่มเครือข่าย "${name}" เรียบร้อยแล้ว`, 'info');
@@ -227,11 +243,16 @@ const DistrictManagement = ({ setCurrentPath, currentPath }) => {
     }
   };
 
-  const handleRemoveAppointedAdmin = (uid, name) => {
-    if (window.confirm(`ต้องการยกเลิกสิทธิ์แอดมินกลุ่มเครือข่ายของ "${name}" ใช่หรือไม่?`)) {
-      deleteAppointedUser(uid);
-      addToast('ยกเลิกสิทธิ์เรียบร้อยแล้ว', 'info');
-    }
+  const handleRemoveAppointedAdmin = async (uid, name) => {
+    const ok = await confirmDialog({
+      title: 'ยกเลิกสิทธิ์แอดมินกลุ่มเครือข่าย',
+      message: `ต้องการยกเลิกสิทธิ์แอดมินกลุ่มเครือข่ายของ "${name}" ใช่หรือไม่?`,
+      confirmText: 'ยกเลิกสิทธิ์',
+      variant: 'danger',
+    });
+    if (!ok) return;
+    deleteAppointedUser(uid);
+    addToast('ยกเลิกสิทธิ์เรียบร้อยแล้ว', 'info');
   };
 
   // -------------------------------------------------------------
@@ -293,10 +314,15 @@ const DistrictManagement = ({ setCurrentPath, currentPath }) => {
   };
 
   const handleDeleteComp = async (id, name) => {
-    if (window.confirm(`ต้องการลบรายการแข่งขัน "${name}" หรือไม่?`)) {
-      await deleteCompetition(id);
-      addToast('ลบรายการแข่งขันเรียบร้อยแล้ว', 'info');
-    }
+    const ok = await confirmDialog({
+      title: 'ลบรายการแข่งขัน',
+      message: `ต้องการลบรายการแข่งขัน "${name}" หรือไม่?`,
+      confirmText: 'ลบรายการ',
+      variant: 'danger',
+    });
+    if (!ok) return;
+    await deleteCompetition(id);
+    addToast('ลบรายการแข่งขันเรียบร้อยแล้ว', 'info');
   };
 
   const handleToggleCompEnabled = async (comp) => {
@@ -314,11 +340,25 @@ const DistrictManagement = ({ setCurrentPath, currentPath }) => {
 
   const handleToggleDirectDistrictReg = async (comp) => {
     const nextState = !Boolean(comp.allowDirectDistrictReg);
+    if (nextState) {
+      const existingNetReps = (participants || []).filter(
+        (p) => p.competitionId === comp.id && p.transferredFromNetwork && p.status !== 'rejected'
+      ).length;
+      if (existingNetReps > 0) {
+        const proceed = await confirmDialog({
+          title: 'รายการนี้มีตัวแทนจากเครือข่ายแล้ว',
+          message: `รายการ "${comp.name}" มีตัวแทนจากเครือข่ายโอนเข้ามาแล้ว ${existingNetReps} ทีม (ปกติการเปิดรับสมัครทั่วไปมีไว้สำหรับรายการที่ยังไม่มีตัวแทนเครือข่ายเลย) ต้องการเปิดรับสมัครตรงระดับเขตเพิ่มเติมหรือไม่?`,
+          confirmText: 'เปิดรับสมัครทั่วไป',
+          variant: 'warning',
+        });
+        if (!proceed) return;
+      }
+    }
     try {
       await toggleCompetitionDirectDistrictReg(comp.id, nextState);
       addToast(
         nextState
-          ? `เปิดปุ่มรับสมัครตรงระดับเขต (ทุกโรงเรียนสมัครได้) สำหรับ "${comp.name}" แล้ว`
+          ? `เปิดรับสมัครทั่วไประดับเขต (ทุกโรงเรียนสมัครได้) สำหรับ "${comp.name}" แล้ว`
           : `ปิดรับสมัครตรงระดับเขต สำหรับ "${comp.name}" แล้ว (รับเฉพาะตัวแทนเครือข่าย)`,
         nextState ? 'success' : 'info'
       );
@@ -388,19 +428,28 @@ const DistrictManagement = ({ setCurrentPath, currentPath }) => {
   // HANDLERS: Scoring (บันทึกคะแนนระดับเขต + สร้างผลอย่างเป็นทางการ & เลขเกียรติบัตร)
   // -------------------------------------------------------------
   const handleSaveScore = async (participant) => {
+    // P6: Enforce workflow lock when district competition is already published/confirmed
+    if (
+      isCompetitionOfficiallyConfirmed('district', participant.competitionId, '') ||
+      isCompetitionPublished('district', participant.competitionId, '')
+    ) {
+      addToast('รายการนี้ประกาศผล/ยืนยันผลระดับเขตแล้ว กรุณายกเลิกประกาศผลก่อนแก้ไขคะแนน', 'error');
+      return;
+    }
     const numScore = Number(scoreVal);
     if (isNaN(numScore) || numScore < 0 || numScore > 100) {
       addToast('กรุณาระบุคะแนนระหว่าง 0 ถึง 100', 'error');
       return;
     }
     try {
+      const existingRes = results.find((r) => r.participantId === participant.id);
       await updateParticipant(participant.id, {
         score: numScore,
         awardLevel: awardVal,
         status: 'approved',
       });
 
-      const savedRes = await saveResult({
+      await saveResult({
         participantId: participant.id,
         competitionId: participant.competitionId,
         competitionName: participant.competitionName,
@@ -410,12 +459,26 @@ const DistrictManagement = ({ setCurrentPath, currentPath }) => {
         teacherName: participant.teacherName || '',
         score: numScore,
         awardLevel: awardVal,
-        rank: 1,
-        isRepresentative: true,
+        rank: existingRes?.rank || 1,
+        isRepresentative: existingRes?.isRepresentative || false,
       });
+      await recalcDistrictRanks(participant.competitionId);
+
+      const actorName = user?.displayName || 'แอดมินเขตพื้นที่';
+      await updateScoringWorkflow(
+        'district',
+        participant.competitionId,
+        '',
+        { lastSavedAt: new Date().toISOString(), lastSavedBy: actorName },
+        {
+          by: actorName,
+          action: 'บันทึก/แก้คะแนนระดับเขต',
+          detail: `${participant.schoolName}: ${existingRes?.score ?? 'ว่าง'} → ${numScore}`,
+        }
+      );
 
       setScoringId(null);
-      addToast(`บันทึกผลคะแนนระดับเขตและออกเลขเกียรติบัตร ${savedRes?.certNumber || ''} เรียบร้อยแล้ว`, 'success');
+      addToast('บันทึกคะแนนแล้ว (ยังไม่ประกาศผลต่อสาธารณะ กรุณาตรวจสอบและกดประกาศผลรายการนี้)', 'success');
     } catch (err) {
       addToast('เกิดข้อผิดพลาดในการบันทึกคะแนน', 'error');
     }
@@ -750,11 +813,24 @@ const DistrictManagement = ({ setCurrentPath, currentPath }) => {
         >
           <span className="flex items-center gap-2 min-w-0">
             <Users className={`w-4 h-4 shrink-0 ${activeTab === 'representatives' ? 'text-white' : 'text-cyan-600'}`} />
-            <span className="truncate font-prompt">๔. ตัวแทนเขต</span>
+            <span className="truncate font-prompt">๔. ตรวจรับ/ตัวแทนเขต</span>
           </span>
-          <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono shrink-0 ${
-            activeTab === 'representatives' ? 'bg-white/20 text-white' : 'bg-cyan-50 text-cyan-700'
-          }`}>{participants.length}</span>
+          {(() => {
+            const pendingCnt = (participants || []).filter((p) => p.status === 'pending').length;
+            return (
+              <span
+                className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold shrink-0 ${
+                  activeTab === 'representatives'
+                    ? 'bg-white/20 text-white'
+                    : pendingCnt > 0
+                    ? 'bg-amber-100 text-amber-800 border border-amber-200'
+                    : 'bg-cyan-50 text-cyan-700'
+                }`}
+              >
+                {pendingCnt > 0 ? `รอ ${pendingCnt}` : participants.length}
+              </span>
+            );
+          })()}
         </button>
 
         <button
@@ -860,7 +936,7 @@ const DistrictManagement = ({ setCurrentPath, currentPath }) => {
                           <td className="py-3.5 px-4">
                             <div className="font-bold text-slate-800 text-sm">{sch.name}</div>
                             <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
-                              <span className="text-[11px] text-slate-400 font-mono">รหัส: {sch.code || sch.id}</span>
+                              <span className="text-[11px] text-slate-400 font-sarabun tabular-nums">รหัส: {sch.code || sch.id}</span>
                               {sch.size && (
                                 <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-medium">
                                   {sch.size}
@@ -1390,88 +1466,549 @@ const DistrictManagement = ({ setCurrentPath, currentPath }) => {
       )}
 
       {/* ──────────────────────────────────────────────────────────── */}
-      {/* TAB 4: NETWORK REPRESENTATIVES */}
+      {/* TAB 4: PER-COMPETITION VERIFICATION & ZERO-REP DIRECT REG    */}
       {/* ──────────────────────────────────────────────────────────── */}
-      {activeTab === 'representatives' && (
-        <div className="bg-white rounded-3xl border border-slate-200 shadow-xs overflow-hidden">
-          <div className="p-4 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <span className="font-bold text-sm text-slate-800 font-prompt">
-                รายชื่อตัวแทนที่ผ่านการคัดเลือกจากกลุ่มเครือข่ายเข้าสู่ระดับเขต ({participants.length} คน/ทีม)
-              </span>
-              <p className="text-[11px] text-slate-500 font-sarabun mt-0.5">
-                รอโอนจากเครือข่ายอีก {networkResults.filter(r => r.isSelectedForDistrict && !r.isTransferredToDistrict).length} รายการ
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setCurrentPath('/network?tab=transfer')}
-              className="px-3.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-bold cursor-pointer transition-colors"
-            >
-              ไปหน้าโอนตัวแทนเครือข่าย →
-            </button>
-          </div>
+      {activeTab === 'representatives' && (() => {
+        const allParts = participants || [];
+        const pendingParts = allParts.filter((p) => p.status === 'pending');
+        const approvedParts = allParts.filter((p) => p.status === 'approved');
+        const netRepCompIds = new Set(
+          allParts
+            .filter((p) => p.transferredFromNetwork && p.status !== 'rejected')
+            .map((p) => p.competitionId)
+            .filter(Boolean)
+        );
+        const zeroRepComps = (enabledCompetitions || []).filter(
+          (c) => !netRepCompIds.has(c.id)
+        );
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50/80 border-b border-slate-200 text-slate-600 font-bold uppercase">
-                <tr>
-                  <th className="py-3 px-4">#</th>
-                  <th className="py-3 px-4">ผู้เข้าแข่งขัน</th>
-                  <th className="py-3 px-4">รายการแข่งขัน</th>
-                  <th className="py-3 px-4">โรงเรียน / กลุ่มเครือข่าย</th>
-                  <th className="py-3 px-4">ครูผู้ฝึกสอน</th>
-                  <th className="py-3 px-4 text-center">ผลรอบเครือข่าย</th>
-                  <th className="py-3 px-4 text-center w-20">จัดการ</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 font-sarabun">
-                {participants.map((item, idx) => (
-                  <tr key={item.id} className="hover:bg-slate-50 transition-colors">
-                    <td className="py-3 px-4 text-slate-400 font-medium">{idx + 1}</td>
-                    <td className="py-3 px-4 font-bold text-slate-800">{item.studentName}</td>
-                    <td className="py-3 px-4 text-blue-700 font-semibold">{item.competitionName}</td>
-                    <td className="py-3 px-4">
-                      <div>{item.schoolName}</div>
-                      <span className="inline-block px-2 py-0.5 rounded bg-blue-50 text-blue-700 text-[10px] font-bold mt-0.5">
-                        {item.network}
-                      </span>
-                    </td>
-                    <td className="py-3 px-4 text-slate-600">{item.teacherName || '-'}</td>
-                    <td className="py-3 px-4 text-center">
-                      {item.networkScore !== undefined && item.networkScore !== null ? (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                          <CheckCircle2 className="w-3 h-3" />
-                          <span>อันดับ #{item.networkRank || 1} ({item.networkScore} คะแนน)</span>
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
-                          <CheckCircle2 className="w-3 h-3" />
-                          <span>ตัวแทนระดับเขต</span>
-                        </span>
-                      )}
-                    </td>
-                    <td className="py-3 px-4 text-center">
-                      <button
-                        onClick={async () => {
-                          if (window.confirm(`ต้องการลบตัวแทน "${item.studentName}" หรือไม่?`)) {
-                            await deleteParticipant(item.id);
-                            addToast('ลบตัวแทนเรียบร้อยแล้ว', 'info');
-                          }
-                        }}
-                        className="p-1.5 bg-slate-50 hover:bg-red-50 text-slate-600 hover:text-red-600 rounded-lg transition-colors cursor-pointer"
-                        title="ลบตัวแทน"
+        const q = repSearch.trim().toLowerCase();
+
+        // Build per-competition groups for 'pending' & 'all_grouped'
+        const compGroupMap = new Map();
+        allParts.forEach((item) => {
+          const cid = item.competitionId || `legacy_${item.competitionName}`;
+          const compObj = (competitions || []).find((c) => c.id === item.competitionId);
+          if (!compGroupMap.has(cid)) {
+            compGroupMap.set(cid, {
+              competitionId: cid,
+              comp: compObj || null,
+              code: item.competitionCode || compObj?.code || '',
+              name: item.competitionName || compObj?.name || 'ไม่ระบุรายการ',
+              level: compObj?.level || item.studentLevel || '',
+              group: item.group || compObj?.group || 'อื่น ๆ',
+              items: [],
+            });
+          }
+          compGroupMap.get(cid).items.push(item);
+        });
+
+        const groupedCompCards = Array.from(compGroupMap.values())
+          .map((grp) => {
+            const pendingCount = grp.items.filter((i) => i.status === 'pending').length;
+            const approvedCount = grp.items.filter((i) => i.status === 'approved').length;
+            const rejectedCount = grp.items.filter((i) => i.status === 'rejected').length;
+            return { ...grp, pendingCount, approvedCount, rejectedCount };
+          })
+          .filter((grp) => {
+            if (repViewMode === 'pending' && grp.pendingCount === 0) return false;
+            if (repGroupFilter !== 'ALL' && grp.group !== repGroupFilter) return false;
+            if (q) {
+              const hay = `${grp.code} ${grp.name} ${grp.group} ${grp.items
+                .map((i) => `${i.schoolName || ''} ${i.network || ''} ${i.studentName || ''}`)
+                .join(' ')}`.toLowerCase();
+              if (!hay.includes(q)) return false;
+            }
+            return true;
+          })
+          .sort((a, b) => {
+            if (b.pendingCount !== a.pendingCount) return b.pendingCount - a.pendingCount;
+            return (a.code || a.name).localeCompare(b.code || b.name, 'th');
+          });
+
+        const filteredZeroRepComps = zeroRepComps.filter((comp) => {
+          if (repGroupFilter !== 'ALL' && comp.group !== repGroupFilter) return false;
+          if (q) {
+            const hay = `${comp.code || ''} ${comp.name || ''} ${comp.group || ''} ${comp.level || ''}`.toLowerCase();
+            if (!hay.includes(q)) return false;
+          }
+          return true;
+        });
+
+        return (
+          <div className="space-y-4">
+            {/* Explanation Banner */}
+            <div className="p-4 rounded-3xl bg-gradient-to-r from-cyan-50 via-blue-50 to-indigo-50 border border-blue-200 text-xs sm:text-sm font-sarabun text-slate-700 flex flex-col md:flex-row md:items-center justify-between gap-3">
+              <div className="space-y-0.5">
+                <div className="font-bold text-blue-900 font-prompt flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4 text-blue-600 shrink-0" />
+                  <span>ระบบตรวจสอบและอนุมัติตัวแทนระดับเขตพื้นที่ (แยกอิสระจากฝั่งเครือข่าย)</span>
+                </div>
+                <p className="text-xs text-slate-600">
+                  รายชื่อที่ศูนย์เครือข่ายโอนเข้ามาจะอยู่ในสถานะ <strong>รอเขตฯ ตรวจสอบอนุมัติ</strong> จนกว่าเขตพื้นที่จะตรวจและกดอนุมัติทีละรายการแข่งขัน โรงเรียนตัวแทนจึงจะเข้าถึงข้อมูล แก้ไข หรือพิมพ์บัตรระดับเขตได้
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCurrentPath('/network?tab=transfer')}
+                className="px-3.5 py-2 rounded-xl bg-white hover:bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-bold font-prompt cursor-pointer transition-colors shrink-0 whitespace-nowrap"
+              >
+                ดูฝั่งโอนตัวแทนเครือข่าย →
+              </button>
+            </div>
+
+            {/* 4 Summary Tiles */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              <button
+                type="button"
+                onClick={() => setRepViewMode('pending')}
+                className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer ${
+                  repViewMode === 'pending'
+                    ? 'bg-amber-50 border-amber-400 ring-2 ring-amber-200/70'
+                    : 'bg-white border-slate-200 hover:border-amber-300'
+                }`}
+              >
+                <div className="text-[11px] font-bold text-amber-700 font-prompt">รอเขตฯ ตรวจสอบอนุมัติ</div>
+                <div className="text-2xl font-extrabold text-amber-900 font-prompt mt-0.5">{pendingParts.length} <span className="text-xs font-semibold">ทีม</span></div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setRepViewMode('all_grouped')}
+                className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer ${
+                  repViewMode === 'all_grouped'
+                    ? 'bg-emerald-50 border-emerald-400 ring-2 ring-emerald-200/70'
+                    : 'bg-white border-slate-200 hover:border-emerald-300'
+                }`}
+              >
+                <div className="text-[11px] font-bold text-emerald-700 font-prompt">เขตฯ อนุมัติเข้าแข่งขันแล้ว</div>
+                <div className="text-2xl font-extrabold text-emerald-900 font-prompt mt-0.5">{approvedParts.length} <span className="text-xs font-semibold">ทีม</span></div>
+              </button>
+
+              <div className="p-3.5 rounded-2xl border bg-white border-slate-200">
+                <div className="text-[11px] font-bold text-blue-700 font-prompt">รายการที่มีตัวแทนเครือข่าย</div>
+                <div className="text-2xl font-extrabold text-slate-900 font-prompt mt-0.5">{netRepCompIds.size} <span className="text-xs font-semibold">รายการ</span></div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setRepViewMode('no_reps')}
+                className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer ${
+                  repViewMode === 'no_reps'
+                    ? 'bg-indigo-50 border-indigo-400 ring-2 ring-indigo-200/70'
+                    : 'bg-white border-slate-200 hover:border-indigo-300'
+                }`}
+              >
+                <div className="text-[11px] font-bold text-indigo-700 font-prompt">ไม่มีตัวแทนเครือข่ายเลย (เปิดรับทั่วไป)</div>
+                <div className="text-2xl font-extrabold text-indigo-900 font-prompt mt-0.5">{zeroRepComps.length} <span className="text-xs font-semibold">รายการ</span></div>
+              </button>
+            </div>
+
+            {/* Filter & View Switcher Bar */}
+            <div className="bg-white p-3.5 rounded-2xl border border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-1.5 bg-slate-100 p-1 rounded-xl w-fit">
+                <button
+                  type="button"
+                  onClick={() => setRepViewMode('pending')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold font-prompt cursor-pointer whitespace-nowrap ${
+                    repViewMode === 'pending'
+                      ? 'bg-amber-500 text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  รอตรวจสอบทีละรายการ ({pendingParts.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRepViewMode('all_grouped')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold font-prompt cursor-pointer whitespace-nowrap ${
+                    repViewMode === 'all_grouped'
+                      ? 'bg-blue-600 text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  ทุกรายการที่ส่งเข้าเขต ({compGroupMap.size})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRepViewMode('no_reps')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold font-prompt cursor-pointer whitespace-nowrap ${
+                    repViewMode === 'no_reps'
+                      ? 'bg-indigo-600 text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  รายการไม่มีตัวแทนเครือข่าย ({zeroRepComps.length})
+                </button>
+              </div>
+
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 flex-1 lg:max-w-xl">
+                <div className="relative flex-1">
+                  <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="text"
+                    value={repSearch}
+                    onChange={(e) => setRepSearch(e.target.value)}
+                    placeholder="ค้นหารายการ, รหัส, โรงเรียน, เครือข่าย..."
+                    className="w-full pl-9 pr-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-sarabun focus:outline-none focus:border-blue-500"
+                  />
+                </div>
+                <select
+                  value={repGroupFilter}
+                  onChange={(e) => setRepGroupFilter(e.target.value)}
+                  className="px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-sarabun text-slate-700 cursor-pointer"
+                >
+                  <option value="ALL">-- ทุกกลุ่มสาระ --</option>
+                  {COMPETITION_GROUPS.map((g) => (
+                    <option key={g} value={g}>{g}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {/* Mode 1 & 2: Grouped By Competition Verification Cards */}
+            {repViewMode !== 'no_reps' ? (
+              groupedCompCards.length === 0 ? (
+                <div className="bg-white rounded-3xl border border-slate-200 p-10 text-center space-y-2">
+                  <CheckCircle2 className="w-10 h-10 text-emerald-500 mx-auto" />
+                  <p className="font-bold text-slate-700 font-prompt text-sm">
+                    {repViewMode === 'pending'
+                      ? 'ไม่มีตัวแทนที่รอการตรวจสอบอนุมัติในขณะนี้'
+                      : 'ไม่พบรายการแข่งขันตามเงื่อนไขที่เลือก'}
+                  </p>
+                  {repViewMode === 'pending' && approvedParts.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setRepViewMode('all_grouped')}
+                      className="px-4 py-1.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 text-xs font-bold font-prompt cursor-pointer"
+                    >
+                      ดูรายการที่อนุมัติแล้ว ({approvedParts.length} ทีม)
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  {groupedCompCards.map((grp) => {
+                    const isApprovingThis = approvingCompId === grp.competitionId;
+                    return (
+                      <div
+                        key={grp.competitionId}
+                        className={`bg-white rounded-3xl border shadow-xs overflow-hidden ${
+                          grp.pendingCount > 0 ? 'border-amber-300' : 'border-slate-200'
+                        }`}
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                        {/* Competition Header */}
+                        <div className={`px-4 py-3 border-b flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
+                          grp.pendingCount > 0 ? 'bg-amber-50/70 border-amber-200' : 'bg-slate-50 border-slate-200'
+                        }`}>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap mb-0.5">
+                              {grp.code && (
+                                <span className="px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 font-mono text-[10.5px] font-bold">
+                                  {grp.code}
+                                </span>
+                              )}
+                              <span className="px-2 py-0.5 rounded-full bg-slate-200/80 text-slate-700 text-[10.5px] font-bold">
+                                {grp.group}
+                              </span>
+                              {grp.pendingCount > 0 && (
+                                <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300 text-[10.5px] font-bold">
+                                  รออนุมัติ {grp.pendingCount} ทีม
+                                </span>
+                              )}
+                              {grp.approvedCount > 0 && (
+                                <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10.5px] font-bold">
+                                  อนุมัติแล้ว {grp.approvedCount} ทีม
+                                </span>
+                              )}
+                            </div>
+                            <h3 className="font-bold text-slate-900 text-sm sm:text-base font-prompt leading-snug">
+                              {grp.name}
+                            </h3>
+                          </div>
+
+                          {grp.pendingCount > 0 && (
+                            <button
+                              type="button"
+                              disabled={isApprovingThis}
+                              onClick={async () => {
+                                setApprovingCompId(grp.competitionId);
+                                try {
+                                  const reviewer = user?.displayName || 'แอดมินเขตพื้นที่';
+                                  const cnt = await approveDistrictCompetitionParticipants(
+                                    grp.competitionId,
+                                    reviewer
+                                  );
+                                  addToast(
+                                    `อนุมัติตัวแทนรายการ "${grp.name}" จำนวน ${cnt} ทีม เรียบร้อยแล้ว โรงเรียนตัวแทนเข้าถึงระบบระดับเขตได้ทันที`,
+                                    'success'
+                                  );
+                                } catch {
+                                  addToast('เกิดข้อผิดพลาดในการอนุมัติรายการ', 'error');
+                                } finally {
+                                  setApprovingCompId(null);
+                                }
+                              }}
+                              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-bold font-prompt shadow-xs cursor-pointer shrink-0 whitespace-nowrap"
+                            >
+                              <Check className="w-4 h-4 shrink-0" />
+                              <span>
+                                {isApprovingThis
+                                  ? 'กำลังอนุมัติ...'
+                                  : `อนุมัติทั้งรายการนี้ (${grp.pendingCount} ทีม)`}
+                              </span>
+                            </button>
+                          )}
+                        </div>
+
+                        {/* Teams Table for this competition */}
+                        <div className="overflow-x-auto">
+                          <table className="w-full min-w-[780px] text-left text-xs">
+                            <thead className="bg-slate-50/70 border-b border-slate-100 text-slate-600 font-bold">
+                              <tr>
+                                <th className="py-2.5 px-4 w-10 text-center">#</th>
+                                <th className="py-2.5 px-4 whitespace-nowrap">โรงเรียน / เครือข่าย</th>
+                                <th className="py-2.5 px-4 whitespace-nowrap">นักเรียน / ครูผู้ฝึกสอน</th>
+                                <th className="py-2.5 px-4 text-center whitespace-nowrap">แหล่งที่มา / ผลเครือข่าย</th>
+                                <th className="py-2.5 px-4 text-center whitespace-nowrap">สถานะฝั่งเขต</th>
+                                <th className="py-2.5 px-4 text-center whitespace-nowrap">ตรวจสอบ / จัดการ</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100 font-sarabun">
+                              {grp.items.map((item, idx) => {
+                                const isPending = item.status === 'pending';
+                                const isApproved = item.status === 'approved';
+                                const isRejected = item.status === 'rejected';
+                                return (
+                                  <tr
+                                    key={item.id}
+                                    className={`transition-colors ${
+                                      isPending
+                                        ? 'bg-amber-50/35 hover:bg-amber-50/60'
+                                        : isRejected
+                                        ? 'bg-rose-50/30 hover:bg-rose-50/50'
+                                        : 'hover:bg-slate-50'
+                                    }`}
+                                  >
+                                    <td className="py-3 px-4 text-center text-slate-400 font-mono">{idx + 1}</td>
+                                    <td className="py-3 px-4">
+                                      <div className="font-bold text-slate-900">{item.schoolName}</div>
+                                      {item.network && (
+                                        <span className="inline-block px-2 py-0.5 rounded bg-blue-50 text-blue-700 text-[10px] font-bold mt-0.5">
+                                          {item.network}
+                                        </span>
+                                      )}
+                                    </td>
+                                    <td className="py-3 px-4">
+                                      <div className="font-semibold text-slate-800">{item.studentName}</div>
+                                      <div className="text-[11px] text-slate-500">ครู: {item.teacherName || '-'}</div>
+                                    </td>
+                                    <td className="py-3 px-4 text-center whitespace-nowrap">
+                                      {item.transferredFromNetwork ? (
+                                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
+                                          <span>อันดับ #{item.networkRank || 1} ({item.networkScore ?? '-'} คะแนน)</span>
+                                        </span>
+                                      ) : (
+                                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-sky-50 text-sky-700 border border-sky-200">
+                                          <span>สมัครตรงระดับเขต</span>
+                                        </span>
+                                      )}
+                                    </td>
+                                    <td className="py-3 px-4 text-center whitespace-nowrap">
+                                      {isApproved ? (
+                                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                                          <span>อนุมัติแล้ว (รร. เข้าถึงได้)</span>
+                                        </span>
+                                      ) : isRejected ? (
+                                        <div>
+                                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
+                                            <Ban className="w-3.5 h-3.5 shrink-0" />
+                                            <span>ส่งกลับเครือข่าย</span>
+                                          </span>
+                                          {item.districtRejectReason && (
+                                            <div className="text-[10px] text-rose-600 mt-0.5">{item.districtRejectReason}</div>
+                                          )}
+                                        </div>
+                                      ) : (
+                                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800 border border-amber-300">
+                                          <Clock className="w-3.5 h-3.5 shrink-0" />
+                                          <span>รอเขตฯ อนุมัติ</span>
+                                        </span>
+                                      )}
+                                    </td>
+                                    <td className="py-3 px-4 text-center whitespace-nowrap">
+                                      <div className="inline-flex items-center gap-1.5 flex-nowrap">
+                                        {!isApproved && (
+                                          <button
+                                            type="button"
+                                            onClick={async () => {
+                                              await approveDistrictParticipant(
+                                                item.id,
+                                                user?.displayName || 'แอดมินเขตพื้นที่'
+                                              );
+                                              addToast(`อนุมัติ "${item.schoolName}" เข้าระดับเขตฯ แล้ว`, 'success');
+                                            }}
+                                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold font-prompt cursor-pointer whitespace-nowrap"
+                                          >
+                                            <Check className="w-3.5 h-3.5 shrink-0" />
+                                            <span>อนุมัติ</span>
+                                          </button>
+                                        )}
+
+                                        {isPending && (
+                                          <button
+                                            type="button"
+                                            onClick={async () => {
+                                              const reason = await promptDialog({
+                                                title: 'ส่งกลับรายการไปยังเครือข่าย',
+                                                message: `ระบุเหตุผลที่ส่งกลับ "${item.schoolName}" เพื่อให้กลุ่มเครือข่ายตรวจสอบ/แก้ไขก่อนโอนใหม่:`,
+                                                placeholder: 'เช่น ข้อมูลรายชื่อไม่ตรงเกณฑ์ หรือจำนวนสมาชิกเกิน',
+                                                confirmText: 'ส่งกลับเครือข่าย',
+                                              });
+                                              if (reason === null) return;
+                                              await returnDistrictParticipantToNetwork(
+                                                item.id,
+                                                reason,
+                                                user?.displayName || 'แอดมินเขตพื้นที่'
+                                              );
+                                              addToast(`ส่งกลับ "${item.schoolName}" ให้เครือข่ายแก้ไขเรียบร้อยแล้ว`, 'info');
+                                            }}
+                                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold font-prompt cursor-pointer whitespace-nowrap"
+                                          >
+                                            <RotateCcw className="w-3 h-3 shrink-0" />
+                                            <span>ส่งกลับเครือข่าย</span>
+                                          </button>
+                                        )}
+
+                                        {isApproved && (
+                                          <button
+                                            type="button"
+                                            onClick={async () => {
+                                              await updateParticipant(item.id, {
+                                                status: 'pending',
+                                                districtApprovalStatus: 'pending',
+                                              });
+                                              addToast(`พักสถานะ "${item.schoolName}" เป็นรอตรวจสอบแล้ว`, 'info');
+                                            }}
+                                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 hover:bg-amber-50 text-slate-600 hover:text-amber-700 border border-slate-200 text-[11px] font-bold font-prompt cursor-pointer whitespace-nowrap"
+                                            title="พักไว้เป็นรอตรวจสอบ"
+                                          >
+                                            <Clock className="w-3 h-3 shrink-0" />
+                                            <span>พักอนุมัติ</span>
+                                          </button>
+                                        )}
+
+                                        <button
+                                          type="button"
+                                          onClick={async () => {
+                                            const ok = await confirmDialog({
+                                              title: 'ลบรายชื่อระดับเขต',
+                                              message: `ต้องการลบ "${item.studentName}" (${item.schoolName}) ออกจากระดับเขตหรือไม่?`,
+                                              confirmText: 'ลบรายชื่อ',
+                                              variant: 'danger',
+                                            });
+                                            if (!ok) return;
+                                            await deleteParticipant(item.id);
+                                            addToast('ลบรายชื่อเรียบร้อยแล้ว', 'info');
+                                          }}
+                                          className="p-1.5 bg-slate-50 hover:bg-red-50 text-slate-600 hover:text-red-600 rounded-lg transition-colors cursor-pointer shrink-0"
+                                          title="ลบ"
+                                        >
+                                          <Trash2 className="w-3.5 h-3.5" />
+                                        </button>
+                                      </div>
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )
+            ) : (
+              /* Mode 3: Zero-Network-Representative Competitions (Direct General Registration Control) */
+              <div className="bg-white rounded-3xl border border-slate-200 shadow-xs overflow-hidden">
+                <div className="p-4 bg-indigo-50/70 border-b border-indigo-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <div className="font-bold text-sm text-indigo-950 font-prompt">
+                      รายการที่ยังไม่มีตัวแทนจากกลุ่มเครือข่ายเลย ({filteredZeroRepComps.length} รายการ)
+                    </div>
+                    <p className="text-xs text-indigo-700/80 font-sarabun mt-0.5">
+                      หากไม่มีเครือข่ายใดส่งตัวแทนเข้ามา เขตพื้นที่สามารถกด <strong>เปิดรับสมัครทั่วไป</strong> เพื่อให้โรงเรียนใดก็ได้สมัครตรงเข้าระดับเขต
+                    </p>
+                  </div>
+                </div>
+
+                {filteredZeroRepComps.length === 0 ? (
+                  <div className="p-10 text-center text-slate-400 text-sm font-sarabun">
+                    ไม่พบรายการที่ตรงตามเงื่อนไข
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[720px] text-left text-xs">
+                      <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold">
+                        <tr>
+                          <th className="py-3 px-4 whitespace-nowrap">รหัส</th>
+                          <th className="py-3 px-4 whitespace-nowrap">รายการแข่งขัน / ระดับชั้น</th>
+                          <th className="py-3 px-4 whitespace-nowrap">กลุ่มสาระ</th>
+                          <th className="py-3 px-4 text-center whitespace-nowrap">สถานะรับสมัครตรงเขตฯ</th>
+                          <th className="py-3 px-4 text-center whitespace-nowrap">เปิด-ปิดรับสมัครทั่วไป</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 font-sarabun">
+                        {filteredZeroRepComps.map((comp) => {
+                          const isOpenDirect = Boolean(comp.allowDirectDistrictReg);
+                          return (
+                            <tr key={comp.id} className="hover:bg-slate-50 transition-colors">
+                              <td className="py-3 px-4 font-mono font-bold text-blue-700 whitespace-nowrap">
+                                {comp.code}
+                              </td>
+                              <td className="py-3 px-4">
+                                <div className="font-bold text-slate-900 font-prompt">{comp.name}</div>
+                                <div className="text-[11px] text-slate-500">{comp.level}</div>
+                              </td>
+                              <td className="py-3 px-4 text-slate-600 whitespace-nowrap">{comp.group}</td>
+                              <td className="py-3 px-4 text-center whitespace-nowrap">
+                                <span
+                                  className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
+                                    isOpenDirect
+                                      ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                      : 'bg-slate-100 text-slate-500 border-slate-200'
+                                  }`}
+                                >
+                                  {isOpenDirect ? 'เปิดรับสมัครทั่วไปแล้ว' : 'ปิดรับสมัครตรง (รอเครือข่าย)'}
+                                </span>
+                              </td>
+                              <td className="py-3 px-4 text-center whitespace-nowrap">
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleDirectDistrictReg(comp)}
+                                  className={`px-3 py-1.5 rounded-xl text-[11px] font-bold font-prompt border cursor-pointer transition-colors whitespace-nowrap ${
+                                    isOpenDirect
+                                      ? 'bg-amber-500 hover:bg-amber-600 text-white border-amber-600'
+                                      : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-200'
+                                  }`}
+                                >
+                                  {isOpenDirect ? 'ปิดรับสมัครทั่วไป' : 'เปิดรับสมัครทั่วไป'}
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* ──────────────────────────────────────────────────────────── */}
       {/* TAB 5: SCORING & AWARDS */}
@@ -1502,17 +2039,42 @@ const DistrictManagement = ({ setCurrentPath, currentPath }) => {
             </div>
           )}
 
+          {participants.some((p) => p.status === 'pending') && (
+            <div className="p-3.5 rounded-2xl bg-cyan-50 border border-cyan-200 text-cyan-900 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs font-sarabun">
+              <span>
+                มีตัวแทนจากเครือข่ายรอตรวจสอบอนุมัติ <strong>{participants.filter((p) => p.status === 'pending').length}</strong> ทีม (เฉพาะทีมที่เขตฯ กดอนุมัติแล้วเท่านั้นที่จะแสดงในตารางบันทึกคะแนน)
+              </span>
+              <button
+                type="button"
+                onClick={() => handleTabChange('representatives')}
+                className="px-3 py-1.5 rounded-xl bg-cyan-600 hover:bg-cyan-700 text-white font-bold font-prompt text-xs cursor-pointer shrink-0"
+              >
+                ไปตรวจสอบอนุมัติตัวแทน →
+              </button>
+            </div>
+          )}
+
           <div className="bg-white rounded-3xl border border-slate-200 shadow-xs overflow-hidden">
-            <div className="p-4 bg-blue-50/70 border-b border-blue-100 flex items-center justify-between">
+            <div className="p-4 bg-blue-50/70 border-b border-blue-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Award className="w-5 h-5 text-blue-700" />
                 <span className="font-bold text-sm text-blue-900 font-prompt">
                   ระบบตัดสินและบันทึกคะแนนระดับเขตพื้นที่การศึกษา
                 </span>
               </div>
-              <span className="text-xs text-blue-600 font-sarabun">
-                เกณฑ์: เหรียญทอง (80-100), เหรียญเงิน (70-79), เหรียญทองแดง (60-69)
-              </span>
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-xs text-blue-600 font-sarabun">
+                  เกณฑ์: ทอง 80-100 · เงิน 70-79 · ทองแดง 60-69 · &lt;60 เข้าร่วมการแข่งขัน
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setCurrentPath('/results')}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold font-prompt cursor-pointer shadow-xs"
+                >
+                  <Megaphone className="w-3.5 h-3.5" />
+                  <span>ประกาศผล / ยกเลิกประกาศรายรายการ →</span>
+                </button>
+              </div>
             </div>
 
           <div className="overflow-x-auto">
@@ -1528,7 +2090,7 @@ const DistrictManagement = ({ setCurrentPath, currentPath }) => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 font-sarabun">
-                {participants.map((item) => {
+                {participants.filter((p) => p.status === 'approved').map((item) => {
                   const isEditing = scoringId === item.id;
                   const officialResult = results.find(r => r.participantId === item.id);
                   const displayScore = officialResult?.score ?? item.score;
@@ -1556,7 +2118,7 @@ const DistrictManagement = ({ setCurrentPath, currentPath }) => {
                               if (val >= 80) setAwardVal('เหรียญทอง');
                               else if (val >= 70) setAwardVal('เหรียญเงิน');
                               else if (val >= 60) setAwardVal('เหรียญทองแดง');
-                              else setAwardVal('เข้าร่วม');
+                              else setAwardVal('เข้าร่วมการแข่งขัน');
                             }}
                             min="0"
                             max="100"
@@ -1578,7 +2140,7 @@ const DistrictManagement = ({ setCurrentPath, currentPath }) => {
                             <option value="เหรียญทอง">🥇 เหรียญทอง</option>
                             <option value="เหรียญเงิน">🥈 เหรียญเงิน</option>
                             <option value="เหรียญทองแดง">🥉 เหรียญทองแดง</option>
-                            <option value="เข้าร่วม">เข้าร่วมการแข่งขัน</option>
+                            <option value="เข้าร่วมการแข่งขัน">เข้าร่วมการแข่งขัน</option>
                           </select>
                         ) : (
                           displayAward ? (
@@ -1606,6 +2168,15 @@ const DistrictManagement = ({ setCurrentPath, currentPath }) => {
                               ยกเลิก
                             </button>
                           </div>
+                        ) : isCompetitionPublished('district', item.competitionId, '') ||
+                          isCompetitionOfficiallyConfirmed('district', item.competitionId, '') ? (
+                          <span
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold text-[11px]"
+                            title="ประกาศผล/ยืนยันผลแล้ว ต้องยกเลิกประกาศผลก่อนจึงจะแก้ไขคะแนนได้"
+                          >
+                            <Lock className="w-3 h-3" />
+                            <span>ประกาศผลแล้ว</span>
+                          </span>
                         ) : (
                           <button
                             onClick={() => {
@@ -1653,8 +2224,8 @@ const DistrictManagement = ({ setCurrentPath, currentPath }) => {
       {/* MODAL 1: ADD / EDIT SCHOOL */}
       {/* ──────────────────────────────────────────────────────────── */}
       {schoolModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="bg-white rounded-3xl p-6 w-full max-w-md shadow-2xl border border-slate-100 space-y-4">
+        <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs overflow-y-auto animate-in fade-in duration-150">
+          <div className="bg-white rounded-3xl p-6 w-full max-w-md my-auto max-h-[90dvh] overflow-y-auto shadow-2xl border border-slate-100 space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <h3 className="font-bold text-slate-800 text-base font-prompt flex items-center gap-2">
                 <School className="w-5 h-5 text-blue-600" />
@@ -1755,8 +2326,8 @@ const DistrictManagement = ({ setCurrentPath, currentPath }) => {
       {/* MODAL 2: APPOINT NETWORK ADMIN */}
       {/* ──────────────────────────────────────────────────────────── */}
       {appointModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="bg-white rounded-3xl p-6 w-full max-w-md shadow-2xl border border-slate-100 space-y-4">
+        <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs overflow-y-auto animate-in fade-in duration-150">
+          <div className="bg-white rounded-3xl p-6 w-full max-w-md my-auto max-h-[90dvh] overflow-y-auto shadow-2xl border border-slate-100 space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <h3 className="font-bold text-slate-800 text-base font-prompt flex items-center gap-2">
                 <UserPlus className="w-5 h-5 text-emerald-600" />
@@ -1883,8 +2454,8 @@ const DistrictManagement = ({ setCurrentPath, currentPath }) => {
       {/* MODAL 3: ADD / EDIT COMPETITION */}
       {/* ──────────────────────────────────────────────────────────── */}
       {compModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="bg-white rounded-3xl p-6 w-full max-w-lg shadow-2xl border border-slate-100 space-y-4">
+        <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs overflow-y-auto animate-in fade-in duration-150">
+          <div className="bg-white rounded-3xl p-6 w-full max-w-lg my-auto max-h-[90dvh] overflow-y-auto shadow-2xl border border-slate-100 space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <h3 className="font-bold text-slate-800 text-base font-prompt flex items-center gap-2">
                 <Trophy className="w-5 h-5 text-blue-600" />

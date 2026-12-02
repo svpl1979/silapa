@@ -5,7 +5,7 @@ import {
   Trophy, UserPlus, Users, Award,
   Download, CheckCircle, X, LogIn, LogOut, Settings, Palette,
   BarChart3, ChevronRight, ChevronLeft, Building2, Building, Layers,
-  Home, UserCog, Menu, School, UserCheck, Send, Megaphone, Pin, ExternalLink, ArrowRight, Lock, ClipboardCheck, FileEdit, Calendar, Camera, Mail
+  Home, UserCog, Menu, School, UserCheck, Send, Megaphone, Pin, ExternalLink, ArrowRight, Lock, ClipboardCheck, FileEdit, FileText, Calendar, Camera, Mail
 } from 'lucide-react';
 import { ModernTopicIcon } from '../utils/topicIcons';
 import { NEWS_CATEGORIES, getEffectiveAnnouncements } from '../utils/announcements';
@@ -72,6 +72,7 @@ const Sidebar = ({ currentPath, setCurrentPath, isOpen, onClose }) => {
         { label: 'รายการแข่งขัน & หมวดหมู่', path: '/competitions', icon: Trophy },
         { label: 'ตารางและสถานที่แข่ง', path: '/schedule', icon: Calendar },
         { label: 'รายชื่อผู้เข้าแข่งขัน', path: '/participants', icon: Users },
+        { label: 'สรุปการลงทะเบียนรายหมวด', path: '/registration-summary', icon: ClipboardCheck },
         { label: 'ผลการแข่งขัน', path: '/results', icon: Award },
         { label: 'รายงาน & สรุปเหรียญ', path: '/reports', icon: BarChart3 },
         { label: 'ดาวน์โหลดเกียรติบัตร', path: '/download', icon: Download },
@@ -97,12 +98,14 @@ const Sidebar = ({ currentPath, setCurrentPath, isOpen, onClose }) => {
         { label: 'ตารางและสถานที่แข่ง', path: '/schedule', icon: Calendar, phase: 'prepare' },
         { label: 'กรรมการตัดสิน / รับสมัคร', path: '/committees', icon: UserCheck, phase: 'prepare' },
         { label: 'รายชื่อผู้เข้าแข่งขัน', path: '/participants', icon: Users, phase: 'register' },
+        { label: 'สรุปการลงทะเบียนรายหมวด', path: '/registration-summary', icon: ClipboardCheck, phase: 'register' },
         { label: 'รูปภาพ & ความครบถ้วน', path: '/school-photos', icon: Camera, phase: 'register' },
         { label: 'คำร้องแก้ไข/เปลี่ยนตัว', path: '/petitions', icon: FileEdit, phase: 'register' },
+        { label: 'เอกสารวันแข่งขัน (4 แบบ)', path: '/matchday-docs', icon: FileText, phase: 'matchday' },
         { label: 'งานของฉัน (กรอกคะแนน)', path: '/my-tasks', icon: ClipboardCheck, phase: 'matchday' },
-        { label: 'ผลรางวัล & คะแนน', path: '/results', icon: Award, phase: 'post' },
-        { label: 'รายงาน & สรุปเหรียญ', path: '/reports', icon: BarChart3, phase: 'post' },
+        { label: 'ประกาศผลการแข่งขัน', path: '/results', icon: Award, phase: 'post' },
         { label: 'ออกแบบเกียรติบัตร', path: '/admin/designer', icon: Palette, phase: 'post' },
+        { label: 'รายงาน & สรุปเหรียญ', path: '/reports', icon: BarChart3, phase: 'post' },
       ].forEach(pushItem);
     }
 
@@ -115,12 +118,15 @@ const Sidebar = ({ currentPath, setCurrentPath, isOpen, onClose }) => {
         { label: 'จัดการ & เปิด-ปิดรายการแข่งขัน', path: '/district?tab=competitions', icon: Layers, phase: 'prepare' },
         { label: 'ตารางและสถานที่แข่ง', path: '/schedule', icon: Calendar, phase: 'prepare' },
         { label: 'กรรมการตัดสิน / รับสมัคร', path: '/committees', icon: UserCheck, phase: 'prepare' },
+        { label: 'สรุปการลงทะเบียนรายหมวด', path: '/registration-summary', icon: ClipboardCheck, phase: 'register' },
         { label: 'รูปภาพ & ความครบถ้วน', path: '/school-photos', icon: Camera, phase: 'register' },
         { label: 'คำร้องแก้ไข/เปลี่ยนตัว', path: '/petitions', icon: FileEdit, phase: 'register' },
+        { label: 'เอกสารวันแข่งขัน (4 แบบ)', path: '/matchday-docs', icon: FileText, phase: 'matchday' },
         { label: 'งานของฉัน (กรอกคะแนน)', path: '/my-tasks', icon: ClipboardCheck, phase: 'matchday' },
         { label: 'ตัวแทน & บันทึกคะแนนเขต', path: '/district?tab=scoring', icon: Award, phase: 'matchday' },
-        { label: 'รายงาน & สรุปเหรียญ', path: '/reports', icon: BarChart3, phase: 'post' },
+        { label: 'ประกาศผลการแข่งขัน', path: '/results', icon: Megaphone, phase: 'post' },
         { label: 'ออกแบบเกียรติบัตร', path: '/admin/designer', icon: Palette, phase: 'post' },
+        { label: 'รายงาน & สรุปเหรียญ', path: '/reports', icon: BarChart3, phase: 'post' },
       ].forEach(pushItem);
     }
 
@@ -132,11 +138,14 @@ const Sidebar = ({ currentPath, setCurrentPath, isOpen, onClose }) => {
         { label: 'กรรมการตัดสิน / รับสมัคร', path: '/committees', icon: UserCheck, phase: 'prepare' },
         { label: 'ลงทะเบียน/เพิ่มผู้สมัครในกลุ่ม', path: '/register', icon: UserPlus, phase: 'register' },
         { label: 'รายชื่อในกลุ่มเครือข่าย', path: '/participants', icon: Users, phase: 'register' },
+        { label: 'สรุปการลงทะเบียนรายหมวด', path: '/registration-summary', icon: ClipboardCheck, phase: 'register' },
         { label: 'รูปภาพ & ความครบถ้วน', path: '/school-photos', icon: Camera, phase: 'register' },
         { label: 'คำร้องแก้ไข/เปลี่ยนตัว', path: '/petitions', icon: FileEdit, phase: 'register' },
+        { label: 'เอกสารวันแข่งขัน (4 แบบ)', path: '/matchday-docs', icon: FileText, phase: 'matchday' },
         { label: 'งานของฉัน (กรอกคะแนน)', path: '/my-tasks', icon: ClipboardCheck, phase: 'matchday' },
+        { label: 'ประกาศผลการแข่งขัน', path: '/results', icon: Award, phase: 'post' },
+        { label: 'ออกแบบเกียรติบัตรเครือข่าย', path: '/admin/designer', icon: Palette, phase: 'post' },
         { label: 'โอนตัวแทนเข้าเขตฯ', path: '/network?tab=transfer', icon: Send, phase: 'post' },
-        { label: 'ผลการแข่งขัน', path: '/results', icon: Award, phase: 'post' },
         { label: 'รายงาน & สรุปเหรียญ', path: '/reports', icon: BarChart3, phase: 'post' },
       ].forEach(pushItem);
     }
@@ -146,18 +155,21 @@ const Sidebar = ({ currentPath, setCurrentPath, isOpen, onClose }) => {
         { label: 'แดชบอร์ดโรงเรียน', path: '/school-dashboard', icon: Home, phase: 'overview' },
         { label: 'ศูนย์แข่งขันกลุ่มเครือข่าย', path: '/network', icon: Building2, phase: 'overview' },
         { label: 'ตารางและสถานที่แข่ง', path: '/schedule', icon: Calendar, phase: 'prepare' },
-        { label: 'ลงทะเบียนเข้าเครือข่าย', path: '/register', icon: UserPlus, phase: 'register' },
+        { label: 'สมัครแข่งขัน', path: '/register', icon: UserPlus, phase: 'register' },
         { label: 'รายชื่อผู้เข้าแข่งขัน', path: '/participants', icon: Users, phase: 'register' },
+        { label: 'สรุปการลงทะเบียนรายหมวด', path: '/registration-summary', icon: ClipboardCheck, phase: 'register' },
         { label: 'รูปภาพ & ความครบถ้วน', path: '/school-photos', icon: Camera, phase: 'register' },
         { label: 'คำร้องแก้ไข/เปลี่ยนตัว', path: '/petitions', icon: FileEdit, phase: 'register' },
-        { label: 'ผลการแข่งขัน', path: '/results', icon: Award, phase: 'post' },
-        { label: 'รายงาน & สรุปเหรียญ', path: '/reports', icon: BarChart3, phase: 'post' },
+        { label: 'ประกาศผลการแข่งขัน', path: '/results', icon: Award, phase: 'post' },
         { label: 'ดาวน์โหลดเกียรติบัตร', path: '/download', icon: Download, phase: 'post' },
+        { label: 'รายงาน & สรุปเหรียญ', path: '/reports', icon: BarChart3, phase: 'post' },
       ].forEach(pushItem);
     }
 
     if (effectiveRoles.includes(ROLES.SCORER)) {
       pushItem({ label: 'งานของฉัน (กรอกคะแนน)', path: '/my-tasks', icon: ClipboardCheck, phase: 'matchday' });
+      pushItem({ label: 'ประกาศผลการแข่งขัน', path: '/results', icon: Award, phase: 'post' });
+      pushItem({ label: 'สร้างเกียรติบัตร', path: '/admin/designer?tab=issue', icon: Palette, phase: 'post' });
     }
 
     return items;
@@ -502,11 +514,11 @@ const Sidebar = ({ currentPath, setCurrentPath, isOpen, onClose }) => {
       {/* Unified Announcements Modal (Opened from Sidebar) */}
       {isNewsModalOpen && (
         <div
-          className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-900/45 backdrop-blur-xs no-print"
+          className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-slate-900/45 backdrop-blur-xs overflow-y-auto no-print"
           onClick={() => setIsNewsModalOpen(false)}
         >
           <div
-            className="bg-white rounded-4xl p-6 sm:p-7 max-w-lg w-full shadow-2xl border border-pink-100 space-y-4 font-trirong"
+            className="bg-white rounded-4xl p-6 sm:p-7 max-w-lg w-full my-auto max-h-[90dvh] overflow-y-auto shadow-2xl border border-pink-100 space-y-4 font-trirong"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">

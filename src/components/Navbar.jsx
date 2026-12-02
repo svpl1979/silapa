@@ -1,22 +1,47 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useCompetition } from '../context/CompetitionContext';
+import { useToast } from '../context/ToastContext';
 import {
   LogOut, ShieldCheck, Menu,
   UserCircle, ChevronDown, Building2, Building,
-  School, ChevronRight, ClipboardCheck, Mail, GraduationCap
+  School, ChevronRight, ClipboardCheck, Mail, GraduationCap, Palette, Check
 } from 'lucide-react';
 import emblemImg from '../assets/emblem.png';
 import AccountGmailModal from './AccountGmailModal';
 import UserAvatar from './UserAvatar';
+import { THEME_OPTIONS, applyThemeToDocument, getStoredTheme, normalizeThemeId } from '../utils/themeConfig';
 
 const Navbar = ({ currentPath, setCurrentPath, toggleSidebar }) => {
-  const { user, logout, roleMeta, isScorer, canRegisterSchool } = useAuth();
-  const { settings } = useCompetition();
+  const { user, logout, isAdmin, canManageAll, roleMeta, isScorer, canRegisterSchool } = useAuth();
+  const { settings, updateSettings } = useCompetition();
+  const { addToast } = useToast();
 
   const [isLoginDropdownOpen, setIsLoginDropdownOpen] = useState(false);
   const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
+  const [activeTheme, setActiveTheme] = useState(() => normalizeThemeId(settings?.themeColor || getStoredTheme()));
   const loginDropdownRef = useRef(null);
+
+  useEffect(() => {
+    if (settings?.themeColor) {
+      setActiveTheme(normalizeThemeId(settings.themeColor));
+    }
+  }, [settings?.themeColor]);
+
+  const handleSelectTheme = async (themeObj) => {
+    const next = applyThemeToDocument(themeObj.id);
+    setActiveTheme(next);
+    if (canManageAll && updateSettings) {
+      try {
+        await updateSettings({ themeColor: next });
+        addToast(`เปลี่ยนสีธีมทั้งระบบเป็น "${themeObj.label}" เรียบร้อยแล้ว`, 'success');
+      } catch {
+        addToast(`เปลี่ยนสีธีมเป็น "${themeObj.label}" บนเครื่องนี้แล้ว`, 'info');
+      }
+    } else {
+      addToast(`เปลี่ยนสีธีมเป็น "${themeObj.label}" เรียบร้อยแล้ว`, 'success');
+    }
+  };
 
   // Close login dropdown on click outside
   useEffect(() => {
@@ -56,7 +81,10 @@ const Navbar = ({ currentPath, setCurrentPath, toggleSidebar }) => {
     <>
     <header className="sticky top-0 z-50 w-full transition-all no-print">
       {/* Main Navbar - Branding on left, Account controls on right */}
-      <div className="bg-gradient-to-r from-[#0052cc] via-[#0066e6] to-[#0091ea] border-b-[3px] border-white/90 rounded-b-2xl sm:rounded-b-3xl shadow-lg">
+      <div
+        className="border-b-[3px] border-white/90 rounded-b-2xl sm:rounded-b-3xl shadow-lg transition-all duration-300"
+        style={{ background: 'var(--theme-nav-gradient)' }}
+      >
         <div className="w-full max-w-[1536px] mx-auto px-3 sm:px-5 lg:px-6">
           <div className="flex items-center justify-between h-16 sm:h-18 gap-2 min-w-0">
 
@@ -119,6 +147,38 @@ const Navbar = ({ currentPath, setCurrentPath, toggleSidebar }) => {
             <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
               {user ? (
                 <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                  {/* Admin Theme Color Switcher (Blue / Green / Pink / Purple) */}
+                  {isAdmin && (
+                    <div
+                      className="flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1 rounded-full bg-white/15 backdrop-blur-md border border-white/25 shadow-xs"
+                      title={canManageAll ? 'เปลี่ยนสีธีมทั้งระบบ' : 'เปลี่ยนสีธีมหน้าจอของคุณ'}
+                    >
+                      <Palette className="w-3.5 h-3.5 text-white/90 shrink-0 hidden sm:block" />
+                      <div className="flex items-center gap-1">
+                        {THEME_OPTIONS.map((t) => {
+                          const isSelected = activeTheme === t.id;
+                          return (
+                            <button
+                              key={t.id}
+                              type="button"
+                              onClick={() => handleSelectTheme(t)}
+                              title={`ธีม${t.label}`}
+                              aria-label={`เปลี่ยนธีมเป็น${t.label}`}
+                              className={`w-5 h-5 rounded-full flex items-center justify-center transition-all cursor-pointer ${
+                                isSelected
+                                  ? 'ring-2 ring-white scale-110 shadow-sm'
+                                  : 'opacity-85 hover:opacity-100 hover:scale-110 ring-1 ring-white/50'
+                              }`}
+                              style={{ background: t.swatchGradient }}
+                            >
+                              {isSelected && <Check className="w-3 h-3 text-white stroke-[3]" />}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
                   {/* Role Portal Shortcut */}
                   {portalShortcut && (
                     <button

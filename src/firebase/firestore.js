@@ -1,6 +1,7 @@
 import {
   collection, doc, getDoc, getDocs, addDoc, setDoc,
-  updateDoc, deleteDoc, writeBatch, query, where, orderBy, onSnapshot, serverTimestamp
+  updateDoc, deleteDoc, writeBatch, query, where, orderBy, onSnapshot, serverTimestamp, runTransaction,
+  deleteField
 } from 'firebase/firestore';
 import { db, isMockFirebase } from './config';
 import {
@@ -30,6 +31,11 @@ const LS_KEYS = {
   SCORING_WORKFLOWS: 'silapa_scoring_workflows',
   CHANGE_REQUESTS: 'silapa_change_requests',
   COMPETITION_SCHEDULES: 'silapa_competition_schedules',
+  NETWORK_CERT_TEMPLATES: 'silapa_network_cert_templates',
+  CERT_TEMPLATES: 'silapa_cert_templates_v2',
+  ISSUED_CERTIFICATES: 'silapa_issued_certificates_v2',
+  CERT_STAFF_ROSTER: 'silapa_cert_staff_roster',
+  PUBLISHED_RESULTS: 'silapa_published_results',
 };
 
 export const computeAwardLevel = (score, attendanceStatus = 'competed') => {
@@ -37,11 +43,11 @@ export const computeAwardLevel = (score, attendanceStatus = 'competed') => {
   if (attendanceStatus === 'disqualified') return 'ถูกตัดสิทธิ์';
   if (score === null || score === undefined || score === '') return '';
   const num = Number(score);
-  if (isNaN(num)) return 'เข้าร่วม';
+  if (isNaN(num)) return 'เข้าร่วมการแข่งขัน';
   if (num >= 80) return 'เหรียญทอง';
   if (num >= 70) return 'เหรียญเงิน';
   if (num >= 60) return 'เหรียญทองแดง';
-  return 'เข้าร่วม';
+  return 'เข้าร่วมการแข่งขัน';
 };
 
 const COMPETITIONS_DATA_VERSION = 'sppy_74_kan3_209_v4';
@@ -127,18 +133,48 @@ export const getSettings = async () => {
   }
 };
 
-export const saveSettings = async (data) => {
+// Writes ONLY the changed keys (`data`) to Firestore so role-scoped security rules can verify
+// exactly what changed (e.g. Network Admin may only touch networkSchedules[their network]).
+// `base` = current in-memory settings used to rebuild the full local copy.
+export const saveSettings = async (data, base = null) => {
+  const patch = data || {};
   const current = getLS(LS_KEYS.SETTINGS, DEFAULT_SETTINGS);
-  const merged = { ...DEFAULT_SETTINGS, ...current, ...data };
-  setLS(LS_KEYS.SETTINGS, merged);
+  const merged = { ...DEFAULT_SETTINGS, ...current, ...(base || {}), ...patch };
   if (!isMockFirebase && db) {
     try {
-      await setDoc(doc(db, 'settings', 'config'), { ...merged, updatedAt: serverTimestamp() }, { merge: true });
+      await setDoc(doc(db, 'settings', 'config'), { ...patch, updatedAt: serverTimestamp() }, { merge: true });
     } catch (e) {
       console.warn("Firestore error saving settings:", e);
+      throw e;
     }
   }
+  setLS(LS_KEYS.SETTINGS, merged);
   return merged;
+};
+
+// Atomic per-network schedule/service toggle (entry = null removes that network's override)
+export const saveNetworkScheduleEntry = async (networkName, entry, base = null) => {
+  if (!networkName) return null;
+  const current = getLS(LS_KEYS.SETTINGS, DEFAULT_SETTINGS);
+  const merged = { ...DEFAULT_SETTINGS, ...current, ...(base || {}) };
+  const nextSchedules = { ...(merged.networkSchedules || {}) };
+  if (entry) nextSchedules[networkName] = entry;
+  else delete nextSchedules[networkName];
+  const nextSettings = { ...merged, networkSchedules: nextSchedules };
+  if (!isMockFirebase && db) {
+    try {
+      await setDoc(
+        doc(db, 'settings', 'config'),
+        { networkSchedules: { [networkName]: entry ? entry : deleteField() }, updatedAt: serverTimestamp() },
+        { merge: true }
+      );
+    } catch (e) {
+      console.warn('Firestore error saving network schedule:', e);
+      throw e;
+    }
+  }
+  setLS(LS_KEYS.SETTINGS, nextSettings);
+  return nextSettings;
 };
 
 // ─── COMPETITIONS ───────────────────────────────────────────────────
@@ -257,15 +293,12 @@ export const getParticipants = async () => {
 };
 
 export const addParticipant = async (data) => {
-  const current = getLS(LS_KEYS.PARTICIPANTS, INITIAL_PARTICIPANTS);
   const newItem = {
     id: data.id || `part-${Date.now()}`,
     status: 'approved',
     registeredAt: new Date().toISOString(),
     ...data
   };
-  const updated = [newItem, ...current.filter(p => p.id !== newItem.id)];
-  setLS(LS_KEYS.PARTICIPANTS, updated);
 
   if (!isMockFirebase && db) {
     try {
@@ -274,21 +307,37 @@ export const addParticipant = async (data) => {
         { ...newItem, registeredAt: newItem.registeredAt || serverTimestamp() },
         { merge: true }
       );
-    } catch (e) { console.error(e); }
+    } catch (e) {
+      console.error('Firestore error adding participant:', e);
+      if (e?.code === 'permission-denied') {
+        throw new Error('ไม่สามารถบันทึกข้อมูลลงฐานข้อมูลได้ (สิทธิ์ไม่เพียงพอหรือเซสชันหมดอายุ กรุณาออกจากระบบแล้วเข้าสู่ระบบใหม่)');
+      }
+      throw e;
+    }
   }
+
+  const current = getLS(LS_KEYS.PARTICIPANTS, INITIAL_PARTICIPANTS);
+  const updated = [newItem, ...current.filter(p => p.id !== newItem.id)];
+  setLS(LS_KEYS.PARTICIPANTS, updated);
   return newItem;
 };
 
 export const updateParticipant = async (id, data) => {
-  const current = getLS(LS_KEYS.PARTICIPANTS, INITIAL_PARTICIPANTS);
-  const updated = current.map(p => p.id === id ? { ...p, ...data } : p);
-  setLS(LS_KEYS.PARTICIPANTS, updated);
-
   if (!isMockFirebase && db) {
     try {
       await setDoc(doc(db, 'participants', String(id)), data, { merge: true });
-    } catch (e) { console.error(e); }
+    } catch (e) {
+      console.error('Firestore error updating participant:', e);
+      if (e?.code === 'permission-denied') {
+        throw new Error('ไม่สามารถอัปเดตข้อมูลลงฐานข้อมูลได้ (สิทธิ์ไม่เพียงพอหรือเซสชันหมดอายุ กรุณาออกจากระบบแล้วเข้าสู่ระบบใหม่)');
+      }
+      throw e;
+    }
   }
+
+  const current = getLS(LS_KEYS.PARTICIPANTS, INITIAL_PARTICIPANTS);
+  const updated = current.map(p => p.id === id ? { ...p, ...data } : p);
+  setLS(LS_KEYS.PARTICIPANTS, updated);
   return true;
 };
 
@@ -733,7 +782,6 @@ export const getNetworkRegistrations = async () => {
 };
 
 export const addNetworkRegistration = async (data) => {
-  const current = getLS(LS_KEYS.NETWORK_REGISTRATIONS, INITIAL_NETWORK_REGISTRATIONS);
   const newItem = {
     id: data.id || `netreg-${Date.now()}`,
     status: 'pending',
@@ -741,27 +789,49 @@ export const addNetworkRegistration = async (data) => {
     approvedAt: null,
     ...data,
   };
-  const updated = [newItem, ...current.filter(r => r.id !== newItem.id)];
-  setLS(LS_KEYS.NETWORK_REGISTRATIONS, updated);
 
   if (!isMockFirebase && db) {
     try {
-      await setDoc(doc(db, 'networkRegistrations', String(newItem.id)), { ...newItem, updatedAt: serverTimestamp() }, { merge: true });
-    } catch (e) { console.error(e); }
+      await setDoc(
+        doc(db, 'networkRegistrations', String(newItem.id)),
+        { ...newItem, updatedAt: serverTimestamp() },
+        { merge: true }
+      );
+    } catch (e) {
+      console.error('Firestore error adding networkRegistration:', e);
+      if (e?.code === 'permission-denied') {
+        throw new Error('ไม่สามารถบันทึกใบสมัครลงฐานข้อมูลได้ (เซสชันหมดอายุหรือสิทธิ์ไม่ตรงสังกัด กรุณาออกจากระบบแล้วเข้าสู่ระบบใหม่)');
+      }
+      throw e;
+    }
   }
+
+  const current = getLS(LS_KEYS.NETWORK_REGISTRATIONS, INITIAL_NETWORK_REGISTRATIONS);
+  const updated = [newItem, ...current.filter(r => r.id !== newItem.id)];
+  setLS(LS_KEYS.NETWORK_REGISTRATIONS, updated);
   return newItem;
 };
 
 export const updateNetworkRegistration = async (id, data) => {
+  if (!isMockFirebase && db) {
+    try {
+      await setDoc(
+        doc(db, 'networkRegistrations', String(id)),
+        { ...data, updatedAt: serverTimestamp() },
+        { merge: true }
+      );
+    } catch (e) {
+      console.error('Firestore error updating networkRegistration:', e);
+      if (e?.code === 'permission-denied') {
+        throw new Error('ไม่สามารถอัปเดตใบสมัครลงฐานข้อมูลได้ (เซสชันหมดอายุหรือสิทธิ์ไม่ตรงสังกัด กรุณาออกจากระบบแล้วเข้าสู่ระบบใหม่)');
+      }
+      throw e;
+    }
+  }
+
   const current = getLS(LS_KEYS.NETWORK_REGISTRATIONS, INITIAL_NETWORK_REGISTRATIONS);
   const updated = current.map(r => r.id === id ? { ...r, ...data } : r);
   setLS(LS_KEYS.NETWORK_REGISTRATIONS, updated);
-
-  if (!isMockFirebase && db) {
-    try {
-      await setDoc(doc(db, 'networkRegistrations', String(id)), { ...data, updatedAt: serverTimestamp() }, { merge: true });
-    } catch (e) { console.error(e); }
-  }
   return true;
 };
 
@@ -874,43 +944,47 @@ export const getUsers = async () => {
 
 export const saveUser = async (userObj) => {
   if (!userObj?.uid) return userObj;
+  // Never persist plaintext passwords to Firestore or localStorage (Upgrade Item 2)
+  const { password: _strippedPassword, ...safeUserObj } = userObj;
   const current = getLS(LS_KEYS.USERS, []);
-  const exists = current.some(u => u.uid === userObj.uid);
+  const exists = current.some(u => u.uid === safeUserObj.uid);
   const updated = exists
-    ? current.map(u => u.uid === userObj.uid ? { ...u, ...userObj } : u)
-    : [...current, userObj];
+    ? current.map(u => u.uid === safeUserObj.uid ? { ...u, ...safeUserObj } : u)
+    : [...current, safeUserObj];
   setLS(LS_KEYS.USERS, updated);
 
   if (!isMockFirebase && db) {
     try {
       await setDoc(
-        doc(db, 'users', String(userObj.uid)),
-        { ...userObj, updatedAt: serverTimestamp() },
+        doc(db, 'users', String(safeUserObj.uid)),
+        { ...safeUserObj, updatedAt: serverTimestamp() },
         { merge: true }
       );
     } catch (e) {
       console.error('Firestore error saving user:', e);
     }
   }
-  return userObj;
+  return safeUserObj;
 };
 
-export const updateUserDoc = async (uid, data) => {
-  const current = getLS(LS_KEYS.USERS, []);
-  const updated = current.map(u => u.uid === uid ? { ...u, ...data } : u);
-  setLS(LS_KEYS.USERS, updated);
-
+export const updateUserDoc = async (uid, data, { throwOnError = false } = {}) => {
+  // Never persist plaintext passwords to Firestore or localStorage (Upgrade Item 2)
+  const { password: _strippedPassword, ...safeData } = data || {};
   if (!isMockFirebase && db) {
     try {
       await setDoc(
         doc(db, 'users', String(uid)),
-        { ...data, updatedAt: serverTimestamp() },
+        { ...safeData, updatedAt: serverTimestamp() },
         { merge: true }
       );
     } catch (e) {
       console.error('Firestore error updating user:', e);
+      if (throwOnError) throw e;
     }
   }
+  const current = getLS(LS_KEYS.USERS, []);
+  const updated = current.map(u => u.uid === uid ? { ...u, ...safeData } : u);
+  setLS(LS_KEYS.USERS, updated);
   return true;
 };
 
@@ -962,30 +1036,46 @@ export const saveScoringWorkflows = async (map) => {
 };
 
 // ─── CHANGE REQUESTS / PETITIONS (คำร้องขอแก้ไขคำสะกด / เปลี่ยนตัว / เพิ่มสมาชิก) ───
+const sortChangeRequests = (list) =>
+  [...list].sort((a, b) => String(b.requestedAt || '').localeCompare(String(a.requestedAt || '')));
+
+// Reads per-document `changeRequests` collection (owner-scoped rules) + legacy settings/change_requests array
 export const getChangeRequests = async () => {
   if (isMockFirebase || !db) {
     return getLS(LS_KEYS.CHANGE_REQUESTS, []);
   }
   try {
-    const snap = await getDoc(doc(db, 'settings', 'change_requests'));
-    const items = snap.exists() ? (snap.data()?.items || []) : [];
+    const byId = new Map();
+    try {
+      const legacy = await getDoc(doc(db, 'settings', 'change_requests'));
+      const legacyItems = legacy.exists() ? (legacy.data()?.items || []) : [];
+      (Array.isArray(legacyItems) ? legacyItems : []).forEach((r) => r?.id && byId.set(r.id, r));
+    } catch {}
+    const snap = await getDocs(collection(db, 'changeRequests'));
+    snap.docs.forEach((d) => {
+      const data = d.data() || {};
+      const { updatedAt: _ts, ...rest } = data;
+      byId.set(d.id, { ...rest, id: d.id });
+    });
+    const items = sortChangeRequests(Array.from(byId.values()));
     setLS(LS_KEYS.CHANGE_REQUESTS, items);
-    return Array.isArray(items) ? items : [];
+    return items;
   } catch (e) {
     return getLS(LS_KEYS.CHANGE_REQUESTS, []);
   }
 };
 
+// Legacy bulk save kept for backward compatibility (writes each item as its own document)
 export const saveChangeRequests = async (list) => {
   const payload = Array.isArray(list) ? list : [];
   setLS(LS_KEYS.CHANGE_REQUESTS, payload);
   if (!isMockFirebase && db) {
     try {
-      await setDoc(
-        doc(db, 'settings', 'change_requests'),
-        { items: payload, updatedAt: serverTimestamp() },
-        { merge: true }
-      );
+      const batch = writeBatch(db);
+      payload.forEach((r) => {
+        if (r?.id) batch.set(doc(db, 'changeRequests', String(r.id)), { ...r, updatedAt: serverTimestamp() }, { merge: true });
+      });
+      await batch.commit();
     } catch (e) {
       console.error('Firestore error saving change requests:', e);
     }
@@ -1023,5 +1113,570 @@ export const saveCompetitionSchedules = async (map) => {
     }
   }
   return payload;
+};
+
+// Atomic per-key merge for scoring workflows (Upgrade Item 4)
+export const saveSingleScoringWorkflow = async (wfKey, wfData) => {
+  if (!wfKey) return wfData;
+  const current = getLS(LS_KEYS.SCORING_WORKFLOWS, {});
+  const updated = { ...current, [wfKey]: wfData };
+  setLS(LS_KEYS.SCORING_WORKFLOWS, updated);
+  if (!isMockFirebase && db) {
+    try {
+      await setDoc(
+        doc(db, 'settings', 'scoring_workflows'),
+        { items: { [wfKey]: wfData }, updatedAt: serverTimestamp() },
+        { merge: true }
+      );
+    } catch (e) {
+      console.error('Firestore error saving single scoring workflow:', e);
+      throw e;
+    }
+  }
+  return wfData;
+};
+
+// Real-time subscription to scoring_workflows (Upgrade Item 7)
+export const subscribeScoringWorkflows = (onUpdate) => {
+  if (isMockFirebase || !db || typeof onUpdate !== 'function') return () => {};
+  try {
+    return onSnapshot(
+      doc(db, 'settings', 'scoring_workflows'),
+      (snap) => {
+        const items = snap.exists() ? (snap.data()?.items || {}) : {};
+        setLS(LS_KEYS.SCORING_WORKFLOWS, items);
+        onUpdate(items);
+      },
+      (err) => console.warn('Firestore onSnapshot scoring_workflows error:', err)
+    );
+  } catch (e) {
+    return () => {};
+  }
+};
+
+// Scoped real-time subscription to a single competition's results (Upgrade Item 7)
+export const subscribeCompetitionResults = (stage = 'district', competitionId = '', network = '', onUpdate) => {
+  if (isMockFirebase || !db || !competitionId || typeof onUpdate !== 'function') return () => {};
+  try {
+    const colName = stage === 'network' ? 'networkResults' : 'results';
+    const constraints = [where('competitionId', '==', String(competitionId))];
+    if (stage === 'network' && network) {
+      constraints.push(where('network', '==', String(network)));
+    }
+    const qRef = query(collection(db, colName), ...constraints);
+    return onSnapshot(
+      qRef,
+      (snap) => {
+        const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }));
+        onUpdate(list);
+      },
+      (err) => console.warn(`Firestore onSnapshot ${colName} error:`, err)
+    );
+  } catch (e) {
+    return () => {};
+  }
+};
+
+// Per-document upsert/remove for change requests (owner-scoped Firestore rules)
+export const upsertChangeRequest = async (reqItem) => {
+  if (!reqItem?.id) return getLS(LS_KEYS.CHANGE_REQUESTS, []);
+  const localCurrent = getLS(LS_KEYS.CHANGE_REQUESTS, []);
+  const localExists = localCurrent.some((r) => r.id === reqItem.id);
+  const localNext = localExists
+    ? localCurrent.map((r) => (r.id === reqItem.id ? { ...r, ...reqItem } : r))
+    : [reqItem, ...localCurrent];
+
+  if (isMockFirebase || !db) {
+    setLS(LS_KEYS.CHANGE_REQUESTS, localNext);
+    return localNext;
+  }
+  try {
+    await setDoc(
+      doc(db, 'changeRequests', String(reqItem.id)),
+      { ...reqItem, id: String(reqItem.id), updatedAt: serverTimestamp() },
+      { merge: true }
+    );
+    setLS(LS_KEYS.CHANGE_REQUESTS, localNext);
+    return localNext;
+  } catch (e) {
+    console.error('Firestore error upserting change request:', e);
+    throw e;
+  }
+};
+
+export const removeChangeRequest = async (reqId) => {
+  const localCurrent = getLS(LS_KEYS.CHANGE_REQUESTS, []);
+  const localNext = localCurrent.filter((r) => r.id !== reqId);
+
+  if (isMockFirebase || !db) {
+    setLS(LS_KEYS.CHANGE_REQUESTS, localNext);
+    return localNext;
+  }
+  let docErr = null;
+  try {
+    await deleteDoc(doc(db, 'changeRequests', String(reqId)));
+  } catch (e) {
+    docErr = e; // e.g. item only exists in the legacy array
+  }
+  // Cleanup of the legacy settings/change_requests array (staff only)
+  let removedLegacy = false;
+  try {
+    const legacyRef = doc(db, 'settings', 'change_requests');
+    removedLegacy = await runTransaction(db, async (tx) => {
+      const snap = await tx.get(legacyRef);
+      const list = snap.exists() && Array.isArray(snap.data()?.items) ? snap.data().items : [];
+      if (!list.some((r) => r.id === reqId)) return false;
+      tx.set(legacyRef, { items: list.filter((r) => r.id !== reqId), updatedAt: serverTimestamp() }, { merge: true });
+      return true;
+    });
+  } catch {}
+  if (docErr && !removedLegacy) {
+    console.error('Firestore error removing change request:', docErr);
+    throw docErr;
+  }
+  setLS(LS_KEYS.CHANGE_REQUESTS, localNext);
+  return localNext;
+};
+
+// Atomic partial merge for competition_schedules (Upgrade Item 4)
+export const mergeCompetitionSchedules = async (partialMap = {}) => {
+  const current = getLS(LS_KEYS.COMPETITION_SCHEDULES, {});
+  const updated = { ...current, ...partialMap };
+  setLS(LS_KEYS.COMPETITION_SCHEDULES, updated);
+  if (!isMockFirebase && db) {
+    try {
+      await setDoc(
+        doc(db, 'settings', 'competition_schedules'),
+        { items: partialMap, updatedAt: serverTimestamp() },
+        { merge: true }
+      );
+    } catch (e) {
+      console.error('Firestore error merging competition schedules:', e);
+      throw e;
+    }
+  }
+  return updated;
+};
+
+// ─── NETWORK CERT TEMPLATES (legacy per-network cert template settings) ───
+export const getNetworkCertTemplates = async (scope = {}) => {
+  const cached = getLS(LS_KEYS.NETWORK_CERT_TEMPLATES, {});
+  if (isMockFirebase || !db) {
+    return scope?.network && cached[scope.network]
+      ? { [scope.network]: cached[scope.network] }
+      : cached;
+  }
+  try {
+    const snap = await getDoc(doc(db, 'settings', 'network_cert_templates'));
+    const items = snap.exists() ? (snap.data()?.items || {}) : {};
+    setLS(LS_KEYS.NETWORK_CERT_TEMPLATES, items);
+    return scope?.network && items[scope.network]
+      ? { [scope.network]: items[scope.network] }
+      : items;
+  } catch (e) {
+    return cached;
+  }
+};
+
+export const saveNetworkCertTemplate = async (networkName, templateData) => {
+  if (!networkName) return templateData;
+  const cached = getLS(LS_KEYS.NETWORK_CERT_TEMPLATES, {});
+  const saved = { ...templateData, updatedAtIso: new Date().toISOString() };
+  setLS(LS_KEYS.NETWORK_CERT_TEMPLATES, { ...cached, [networkName]: saved });
+  if (!isMockFirebase && db) {
+    try {
+      await setDoc(
+        doc(db, 'settings', 'network_cert_templates'),
+        { items: { [networkName]: saved }, updatedAt: serverTimestamp() },
+        { merge: true }
+      );
+    } catch (e) {
+      console.error('Firestore error saving network cert template:', e);
+      throw e;
+    }
+  }
+  return saved;
+};
+
+export const resetNetworkCertTemplate = async (networkName) => {
+  if (!networkName) return true;
+  const cached = getLS(LS_KEYS.NETWORK_CERT_TEMPLATES, {});
+  const next = { ...cached };
+  delete next[networkName];
+  setLS(LS_KEYS.NETWORK_CERT_TEMPLATES, next);
+  if (!isMockFirebase && db) {
+    try {
+      await setDoc(
+        doc(db, 'settings', 'network_cert_templates'),
+        { items: next, updatedAt: serverTimestamp() },
+        { merge: false }
+      );
+    } catch (e) {
+      console.error('Firestore error resetting network cert template:', e);
+      throw e;
+    }
+  }
+  return true;
+};
+
+// ─── CERTIFICATE TEMPLATES V2 (certTemplates collection) ───
+export const getCertTemplates = async () => {
+  const cached = getLS(LS_KEYS.CERT_TEMPLATES, {});
+  if (isMockFirebase || !db) return cached;
+  try {
+    const snap = await getDocs(collection(db, 'certTemplates'));
+    const map = {};
+    snap.docs.forEach((d) => {
+      map[d.id] = { id: d.id, ...(d.data() || {}) };
+    });
+    setLS(LS_KEYS.CERT_TEMPLATES, map);
+    return map;
+  } catch (e) {
+    return cached;
+  }
+};
+
+export const saveCertTemplate = async (templateKey, data) => {
+  if (!templateKey) return data;
+  const cached = getLS(LS_KEYS.CERT_TEMPLATES, {});
+  const saved = { ...data, id: templateKey, updatedAtIso: new Date().toISOString() };
+  setLS(LS_KEYS.CERT_TEMPLATES, { ...cached, [templateKey]: saved });
+  if (!isMockFirebase && db) {
+    try {
+      await setDoc(
+        doc(db, 'certTemplates', String(templateKey)),
+        { ...saved, updatedAt: serverTimestamp() },
+        { merge: true }
+      );
+    } catch (e) {
+      console.error('Firestore error saving certTemplate:', e);
+      throw e;
+    }
+  }
+  return saved;
+};
+
+// ─── ISSUED CERTIFICATES (issuedCertificates collection) ───
+export const getIssuedCertificates = async (scope = {}) => {
+  const cached = getLS(LS_KEYS.ISSUED_CERTIFICATES, []);
+  if (isMockFirebase || !db) {
+    return scope?.network ? cached.filter((c) => c.network === scope.network) : cached;
+  }
+  try {
+    const qRef = scope?.network
+      ? query(collection(db, 'issuedCertificates'), where('network', '==', scope.network))
+      : collection(db, 'issuedCertificates');
+    const snap = await getDocs(qRef);
+    const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }));
+    if (!scope?.network) setLS(LS_KEYS.ISSUED_CERTIFICATES, list);
+    return list;
+  } catch (e) {
+    return scope?.network ? cached.filter((c) => c.network === scope.network) : cached;
+  }
+};
+
+export const getIssuedCertificateByCode = async (code = '') => {
+  const target = String(code || '').trim();
+  if (!target) return null;
+  const cached = getLS(LS_KEYS.ISSUED_CERTIFICATES, []);
+  const findLocal = () =>
+    cached.find(
+      (c) =>
+        String(c.verifyCode || '').trim() === target ||
+        String(c.certNumber || '').trim() === target ||
+        String(c.id || '').trim() === target
+    ) || null;
+
+  if (isMockFirebase || !db) return findLocal();
+  try {
+    const byVerify = await getDocs(
+      query(collection(db, 'issuedCertificates'), where('verifyCode', '==', target))
+    );
+    if (!byVerify.empty) {
+      return { id: byVerify.docs[0].id, ...(byVerify.docs[0].data() || {}) };
+    }
+    const byNum = await getDocs(
+      query(collection(db, 'issuedCertificates'), where('certNumber', '==', target))
+    );
+    if (!byNum.empty) {
+      return { id: byNum.docs[0].id, ...(byNum.docs[0].data() || {}) };
+    }
+    const direct = await getDoc(doc(db, 'issuedCertificates', target));
+    if (direct.exists()) {
+      return { id: direct.id, ...(direct.data() || {}) };
+    }
+    return findLocal();
+  } catch (e) {
+    return findLocal();
+  }
+};
+
+export const issueCertificateRecord = async (data) => {
+  const cached = getLS(LS_KEYS.ISSUED_CERTIFICATES, []);
+  const id = data.id || `cert-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  const record = {
+    issuedAt: new Date().toISOString(),
+    downloaded: false,
+    ...data,
+    id,
+  };
+  const updated = [record, ...cached.filter((c) => c.id !== id)];
+  setLS(LS_KEYS.ISSUED_CERTIFICATES, updated);
+  if (!isMockFirebase && db) {
+    try {
+      await setDoc(
+        doc(db, 'issuedCertificates', String(id)),
+        { ...record, createdAt: serverTimestamp() },
+        { merge: true }
+      );
+    } catch (e) {
+      console.error('Firestore error issuing certificate:', e);
+      throw e;
+    }
+  }
+  return record;
+};
+
+export const deleteIssuedCertificate = async (certId) => {
+  const cached = getLS(LS_KEYS.ISSUED_CERTIFICATES, []);
+  setLS(LS_KEYS.ISSUED_CERTIFICATES, cached.filter((c) => c.id !== certId));
+  if (!isMockFirebase && db) {
+    try {
+      await deleteDoc(doc(db, 'issuedCertificates', String(certId)));
+    } catch (e) {
+      console.error('Firestore error deleting issued certificate:', e);
+      throw e;
+    }
+  }
+  return true;
+};
+
+export const markIssuedCertificateDownloaded = async (certId) => {
+  const nowIso = new Date().toISOString();
+  const cached = getLS(LS_KEYS.ISSUED_CERTIFICATES, []);
+  setLS(
+    LS_KEYS.ISSUED_CERTIFICATES,
+    cached.map((c) => (c.id === certId ? { ...c, downloaded: true, downloadedAt: nowIso } : c))
+  );
+  if (!isMockFirebase && db) {
+    try {
+      await setDoc(
+        doc(db, 'issuedCertificates', String(certId)),
+        { downloaded: true, downloadedAt: nowIso },
+        { merge: true }
+      );
+    } catch (e) {
+      console.error('Firestore error updating download status:', e);
+    }
+  }
+  return true;
+};
+
+// ─── CERT STAFF ROSTER (certStaffRoster collection) ───
+export const getCertStaffRoster = async (scope = {}) => {
+  const cached = getLS(LS_KEYS.CERT_STAFF_ROSTER, []);
+  if (isMockFirebase || !db) {
+    return scope?.network ? cached.filter((s) => s.network === scope.network) : cached;
+  }
+  try {
+    const qRef = scope?.network
+      ? query(collection(db, 'certStaffRoster'), where('network', '==', scope.network))
+      : collection(db, 'certStaffRoster');
+    const snap = await getDocs(qRef);
+    const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }));
+    if (!scope?.network) setLS(LS_KEYS.CERT_STAFF_ROSTER, list);
+    return list;
+  } catch (e) {
+    return scope?.network ? cached.filter((s) => s.network === scope.network) : cached;
+  }
+};
+
+export const addCertStaffMember = async (data) => {
+  const cached = getLS(LS_KEYS.CERT_STAFF_ROSTER, []);
+  const id = data.id || `cstaff-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  const newItem = {
+    createdAtIso: new Date().toISOString(),
+    ...data,
+    id,
+  };
+  const updated = [newItem, ...cached.filter((s) => s.id !== id)];
+  setLS(LS_KEYS.CERT_STAFF_ROSTER, updated);
+  if (!isMockFirebase && db) {
+    try {
+      await setDoc(
+        doc(db, 'certStaffRoster', String(id)),
+        { ...newItem, createdAt: serverTimestamp() },
+        { merge: true }
+      );
+    } catch (e) {
+      console.error('Firestore error adding certStaffMember:', e);
+      throw e;
+    }
+  }
+  return newItem;
+};
+
+export const deleteCertStaffMember = async (id) => {
+  const cached = getLS(LS_KEYS.CERT_STAFF_ROSTER, []);
+  const updated = cached.filter((s) => s.id !== id);
+  setLS(LS_KEYS.CERT_STAFF_ROSTER, updated);
+  if (!isMockFirebase && db) {
+    try {
+      await deleteDoc(doc(db, 'certStaffRoster', String(id)));
+    } catch (e) {
+      console.error('Firestore error deleting certStaffMember:', e);
+      throw e;
+    }
+  }
+  return true;
+};
+
+// ==========================================
+// PUBLISHED RESULTS (Public-safe projection — Upgrade Item 5)
+// Only officially published competitions exist here so draft scores never leak to browsers.
+// ==========================================
+
+export const buildPublishedResultDocId = (stage = 'district', resultId = '') =>
+  `${stage === 'network' ? 'network' : 'district'}__${String(resultId || '')}`;
+
+export const getPublishedResults = async (scope = {}) => {
+  const filterByScope = (list) => {
+    if (!Array.isArray(list)) return [];
+    if (scope?.stage && scope?.network) {
+      return list.filter((r) => r.publishedStage === scope.stage && r.network === scope.network);
+    }
+    if (scope?.stage) {
+      return list.filter((r) => r.publishedStage === scope.stage);
+    }
+    return list;
+  };
+
+  if (isMockFirebase || !db) {
+    return filterByScope(getLS(LS_KEYS.PUBLISHED_RESULTS, []));
+  }
+  try {
+    const snap = await getDocs(collection(db, 'publishedResults'));
+    const list = snap.docs.map((d) => {
+      const data = d.data() || {};
+      return {
+        ...data,
+        id: data.sourceResultId || d.id,
+        publishedDocId: d.id,
+        publishedStage: data.publishedStage || (d.id.startsWith('network__') ? 'network' : 'district'),
+      };
+    });
+    setLS(LS_KEYS.PUBLISHED_RESULTS, list);
+    return filterByScope(list);
+  } catch (e) {
+    console.warn('Firestore error reading publishedResults:', e);
+    return filterByScope(getLS(LS_KEYS.PUBLISHED_RESULTS, []));
+  }
+};
+
+export const syncPublishedResultsForCompetition = async (
+  stage = 'district',
+  competitionId = '',
+  network = '',
+  resultsList = []
+) => {
+  const normStage = stage === 'network' ? 'network' : 'district';
+  const netScope = normStage === 'network' ? String(network || '') : '';
+  const matching = (resultsList || []).filter((r) => {
+    if (!r || String(r.competitionId || '') !== String(competitionId || '')) return false;
+    if (normStage === 'network') {
+      return String(r.network || '') === netScope;
+    }
+    return true;
+  });
+
+  const cached = getLS(LS_KEYS.PUBLISHED_RESULTS, []);
+  const kept = cached.filter((item) => {
+    const sameStage = (item.publishedStage || 'district') === normStage;
+    const sameComp = String(item.competitionId || '') === String(competitionId || '');
+    const sameNet = normStage !== 'network' || String(item.network || '') === netScope;
+    return !(sameStage && sameComp && sameNet);
+  });
+  const nextDocs = matching.map((r) => ({
+    ...r,
+    sourceResultId: r.id,
+    publishedDocId: buildPublishedResultDocId(normStage, r.id),
+    publishedStage: normStage,
+    publishedAtIso: new Date().toISOString(),
+  }));
+  setLS(LS_KEYS.PUBLISHED_RESULTS, [...kept, ...nextDocs]);
+
+  if (isMockFirebase || !db) return nextDocs.length;
+
+  try {
+    const constraints = [
+      where('publishedStage', '==', normStage),
+      where('competitionId', '==', String(competitionId || '')),
+    ];
+    if (normStage === 'network') {
+      constraints.push(where('network', '==', netScope));
+    }
+    const existingSnap = await getDocs(query(collection(db, 'publishedResults'), ...constraints));
+    const nextIds = new Set(nextDocs.map((d) => d.publishedDocId));
+
+    const batch = writeBatch(db);
+    existingSnap.docs.forEach((d) => {
+      if (!nextIds.has(d.id)) {
+        batch.delete(d.ref);
+      }
+    });
+    nextDocs.forEach((item) => {
+      const { publishedDocId, ...payload } = item;
+      batch.set(
+        doc(db, 'publishedResults', publishedDocId),
+        { ...payload, publishedAt: serverTimestamp() },
+        { merge: true }
+      );
+    });
+    await batch.commit();
+    return nextDocs.length;
+  } catch (e) {
+    console.error('Firestore error syncing publishedResults:', e);
+    throw e;
+  }
+};
+
+export const unpublishResultsForCompetition = async (
+  stage = 'district',
+  competitionId = '',
+  network = ''
+) => {
+  const normStage = stage === 'network' ? 'network' : 'district';
+  const netScope = normStage === 'network' ? String(network || '') : '';
+
+  const cached = getLS(LS_KEYS.PUBLISHED_RESULTS, []);
+  const kept = cached.filter((item) => {
+    const sameStage = (item.publishedStage || 'district') === normStage;
+    const sameComp = String(item.competitionId || '') === String(competitionId || '');
+    const sameNet = normStage !== 'network' || String(item.network || '') === netScope;
+    return !(sameStage && sameComp && sameNet);
+  });
+  setLS(LS_KEYS.PUBLISHED_RESULTS, kept);
+
+  if (isMockFirebase || !db) return true;
+
+  try {
+    const constraints = [
+      where('publishedStage', '==', normStage),
+      where('competitionId', '==', String(competitionId || '')),
+    ];
+    if (normStage === 'network') {
+      constraints.push(where('network', '==', netScope));
+    }
+    const existingSnap = await getDocs(query(collection(db, 'publishedResults'), ...constraints));
+    if (!existingSnap.empty) {
+      const batch = writeBatch(db);
+      existingSnap.docs.forEach((d) => batch.delete(d.ref));
+      await batch.commit();
+    }
+    return true;
+  } catch (e) {
+    console.error('Firestore error unpublishing publishedResults:', e);
+    throw e;
+  }
 };
 

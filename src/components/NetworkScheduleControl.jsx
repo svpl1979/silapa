@@ -23,7 +23,7 @@ const NetworkScheduleControl = ({ networkName, canEdit = false, user }) => {
     resetNetworkSchedule,
     toggleSystemLock,
   } = useCompetition();
-  const { addToast } = useToast();
+  const { addToast, confirmDialog } = useToast();
 
   const existingCustom = networkName ? networkSchedules?.[networkName] : null;
   const isCustom = !!existingCustom;
@@ -130,9 +130,13 @@ const NetworkScheduleControl = ({ networkName, canEdit = false, user }) => {
 
   const handleResetToDistrict = async () => {
     if (!canEdit || !networkName) return;
-    if (!window.confirm(`ต้องการล้างการตั้งค่าเฉพาะของ "${networkName}" และกลับไปใช้กรอบเวลาเริ่มต้นจากระดับเขตพื้นที่หรือไม่?`)) {
-      return;
-    }
+    const ok = await confirmDialog({
+      title: 'รีเซ็ตกรอบเวลากลุ่มเครือข่าย',
+      message: `ต้องการล้างการตั้งค่าเฉพาะของ "${networkName}" และกลับไปใช้กรอบเวลาเริ่มต้นจากระดับเขตพื้นที่หรือไม่?`,
+      confirmText: 'ล้างและใช้ค่าระดับเขต',
+      variant: 'warning',
+    });
+    if (!ok) return;
     setIsSaving(true);
     try {
       await resetNetworkSchedule(networkName);

@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 
 const SchoolDashboard = ({ setCurrentPath }) => {
-  const { user, effectiveRoles } = useAuth();
+  const { user, effectiveRoles, roleMeta, canRegisterSchool, canScoreTasks } = useAuth();
   const {
     schools,
     networkRegistrations,
@@ -20,6 +20,7 @@ const SchoolDashboard = ({ setCurrentPath }) => {
     networkSchedules,
     systemLocks,
     settings,
+    isCompetitionPublished,
   } = useCompetition();
 
   // Resolve school profile & guaranteed network affiliation
@@ -57,7 +58,13 @@ const SchoolDashboard = ({ setCurrentPath }) => {
   );
 
   const myDistrictEntries = useMemo(
-    () => (participants || []).filter(matchesMySchool),
+    () => (participants || []).filter((p) => matchesMySchool(p) && p.status === 'approved'),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [participants, schoolProfile.schoolId, schoolProfile.schoolName]
+  );
+
+  const myPendingDistrictCount = useMemo(
+    () => (participants || []).filter((p) => matchesMySchool(p) && p.status === 'pending').length,
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [participants, schoolProfile.schoolId, schoolProfile.schoolName]
   );
@@ -99,12 +106,22 @@ const SchoolDashboard = ({ setCurrentPath }) => {
     const missingPhotoCount = Math.max(0, totalPeople - withPhotoCount);
     const photoPercent = totalPeople > 0 ? Math.round((withPhotoCount / totalPeople) * 100) : 0;
 
-    // Count network awards & district awards for this school
+    // Count network awards & district awards for this school (only from published competitions)
+    const isMedalAward = (r) =>
+      ['gold', 'silver', 'bronze'].includes(r.medal) ||
+      ['เหรียญทอง', 'เหรียญเงิน', 'เหรียญทองแดง'].includes(r.awardLevel);
+
     const myNetMedals = (networkResults || []).filter(
-      (r) => matchesMySchool(r) && ['gold', 'silver', 'bronze'].includes(r.medal)
+      (r) =>
+        matchesMySchool(r) &&
+        isCompetitionPublished('network', r.competitionId, r.network || schoolProfile.networkName || '') &&
+        isMedalAward(r)
     ).length;
     const myDistMedals = (results || []).filter(
-      (r) => matchesMySchool(r) && ['gold', 'silver', 'bronze'].includes(r.medal)
+      (r) =>
+        matchesMySchool(r) &&
+        isCompetitionPublished('district', r.competitionId, '') &&
+        isMedalAward(r)
     ).length;
 
     return {
@@ -118,47 +135,123 @@ const SchoolDashboard = ({ setCurrentPath }) => {
       myDistMedals,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [myNetworkRegs, myDistrictEntries, networkResults, results, schoolProfile.schoolId, schoolProfile.schoolName]);
+  }, [myNetworkRegs, myDistrictEntries, networkResults, results, schoolProfile.schoolId, schoolProfile.schoolName, isCompetitionPublished]);
 
   const activeRows = tableStage === 'network' ? myNetworkRegs : myDistrictEntries;
   const isScorerToo = effectiveRoles?.includes(ROLES.SCORER);
 
-  // Build lookup of network results by competitionName for status display
+  // Build lookup of published network results by competitionName for status display
   const networkResultMap = useMemo(() => {
     const map = {};
     (networkResults || []).forEach((r) => {
-      if (matchesMySchool(r) && r.competitionName) {
+      if (
+        matchesMySchool(r) &&
+        r.competitionName &&
+        isCompetitionPublished('network', r.competitionId, r.network || schoolProfile.networkName || '')
+      ) {
         map[r.competitionName] = r;
       }
     });
     return map;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [networkResults, schoolProfile.schoolId, schoolProfile.schoolName]);
+  }, [networkResults, schoolProfile.schoolId, schoolProfile.schoolName, isCompetitionPublished]);
 
   const districtResultMap = useMemo(() => {
     const map = {};
-    (results || []).filter((r) => r.status === 'published' || r.status === 'confirmed' || !r.status).forEach((r) => {
-      if (matchesMySchool(r) && r.competitionName) {
-        map[r.competitionName] = r;
-      }
-    });
+    (results || [])
+      .filter((r) => isCompetitionPublished('district', r.competitionId, ''))
+      .forEach((r) => {
+        if (matchesMySchool(r) && r.competitionName) {
+          map[r.competitionName] = r;
+        }
+      });
     return map;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [results, schoolProfile.schoolId, schoolProfile.schoolName]);
+  }, [results, schoolProfile.schoolId, schoolProfile.schoolName, isCompetitionPublished]);
 
   const stageStepIndex = netStatus.stageMeta?.stepIndex ?? 1;
   const compDateLabel = netStatus.competitionDateText || settings?.networkDate || 'รอเครือข่ายประกาศกำหนดการ';
   const venueLabel = netStatus.venueName || 'รอเครือข่ายประกาศสนามแข่ง';
 
+  // P14: Restrict /school-dashboard from pure Scorers, Guests, and Admins without a school affiliation
+  const userTier = roleMeta?.tier ?? 0;
+  const hasSchoolContext = Boolean(user?.schoolName || user?.schoolId);
+  if (!user || (!canRegisterSchool && userTier < 2)) {
+    return (
+      <div className="max-w-lg mx-auto py-16 px-4 text-center space-y-4">
+        <div className="w-16 h-16 rounded-2xl bg-purple-50 border border-purple-200 text-purple-600 flex items-center justify-center mx-auto">
+          <Lock className="w-8 h-8" />
+        </div>
+        <h2 className="text-xl font-extrabold font-prompt text-slate-900">
+          สงวนสิทธิ์เฉพาะแอดมินโรงเรียน
+        </h2>
+        <p className="text-sm text-slate-600 font-sarabun">
+          หน้าแดชบอร์ดโรงเรียนใช้สำหรับโรงเรียนที่ส่งนักเรียนเข้าแข่งขันเท่านั้น
+        </p>
+        <div className="flex items-center justify-center gap-2 pt-2">
+          {canScoreTasks && (
+            <button
+              type="button"
+              onClick={() => setCurrentPath('/my-tasks')}
+              className="px-5 py-2.5 rounded-full bg-purple-600 hover:bg-purple-700 text-white text-xs sm:text-sm font-bold font-prompt cursor-pointer"
+            >
+              ไปหน้างานของฉัน (กรอกคะแนน)
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setCurrentPath('/')}
+            className="px-5 py-2.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs sm:text-sm font-bold font-prompt cursor-pointer"
+          >
+            กลับหน้าหลัก
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (userTier >= 2 && !hasSchoolContext) {
+    return (
+      <div className="max-w-lg mx-auto py-16 px-4 text-center space-y-4">
+        <div className="w-16 h-16 rounded-2xl bg-blue-50 border border-blue-200 text-blue-600 flex items-center justify-center mx-auto">
+          <Building2 className="w-8 h-8" />
+        </div>
+        <h2 className="text-xl font-extrabold font-prompt text-slate-900">
+          บัญชีผู้ดูแลระบบไม่ได้สังกัดโรงเรียนเดี่ยว
+        </h2>
+        <p className="text-sm text-slate-600 font-sarabun">
+          กรุณาใช้งานผ่านศูนย์จัดการตามบทบาทของท่าน
+        </p>
+        <div className="flex items-center justify-center gap-2 pt-2">
+          <button
+            type="button"
+            onClick={() => setCurrentPath(userTier === 2 ? '/network' : '/district')}
+            className="px-5 py-2.5 rounded-full bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-bold font-prompt cursor-pointer"
+          >
+            {userTier === 2 ? 'ไปศูนย์จัดการกลุ่มเครือข่าย' : 'ไปศูนย์ปฏิบัติการระดับเขต'}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   const workflowSteps = [
     {
       num: '๑',
-      title: 'ลงทะเบียนเข้าเครือข่าย',
+      title: 'ลงทะเบียนแข่งขัน',
       detail: myNetworkRegs.length > 0 ? `ส่งแล้ว ${myNetworkRegs.length} รายการ` : 'ยังไม่ส่งรายชื่อ',
       done: myNetworkRegs.length > 0,
       active: stageStepIndex <= 1,
       actionLabel: 'ลงทะเบียนเพิ่ม',
       path: '/register',
+      palette: {
+        card: 'bg-gradient-to-br from-emerald-50 via-teal-50/50 to-white border-emerald-200/90 hover:border-emerald-300 shadow-[0_8px_22px_-12px_rgba(16,185,129,0.35)]',
+        bar: 'from-emerald-500 via-teal-500 to-cyan-400',
+        badge: 'bg-emerald-500 text-white shadow-xs shadow-emerald-500/25',
+        title: 'text-emerald-950',
+        icon: 'text-emerald-600',
+        btn: 'bg-emerald-600 hover:bg-emerald-700 text-white',
+      },
     },
     {
       num: '๒',
@@ -173,6 +266,14 @@ const SchoolDashboard = ({ setCurrentPath }) => {
       active: stageStepIndex === 1 || stageStepIndex === 2,
       actionLabel: 'จัดการรูปภาพ',
       path: '/school-photos',
+      palette: {
+        card: 'bg-gradient-to-br from-sky-50 via-blue-50/55 to-white border-sky-200/90 hover:border-sky-300 shadow-[0_8px_22px_-12px_rgba(14,165,233,0.35)]',
+        bar: 'from-sky-500 via-blue-500 to-indigo-500',
+        badge: 'bg-sky-500 text-white shadow-xs shadow-sky-500/25',
+        title: 'text-sky-950',
+        icon: 'text-sky-600',
+        btn: 'bg-sky-600 hover:bg-sky-700 text-white',
+      },
     },
     {
       num: '๓',
@@ -182,6 +283,14 @@ const SchoolDashboard = ({ setCurrentPath }) => {
       active: stageStepIndex === 2 || stageStepIndex === 3,
       actionLabel: 'ตาราง & สนามแข่ง',
       path: '/schedule',
+      palette: {
+        card: 'bg-gradient-to-br from-amber-50 via-orange-50/55 to-white border-amber-200/90 hover:border-amber-300 shadow-[0_8px_22px_-12px_rgba(245,158,11,0.35)]',
+        bar: 'from-amber-400 via-orange-500 to-rose-400',
+        badge: 'bg-amber-500 text-white shadow-xs shadow-amber-500/25',
+        title: 'text-amber-950',
+        icon: 'text-amber-600',
+        btn: 'bg-amber-500 hover:bg-amber-600 text-white',
+      },
     },
     {
       num: '๔',
@@ -194,6 +303,14 @@ const SchoolDashboard = ({ setCurrentPath }) => {
       active: stageStepIndex >= 4,
       actionLabel: 'ดูผล / เกียรติบัตร',
       path: '/results',
+      palette: {
+        card: 'bg-gradient-to-br from-violet-50 via-fuchsia-50/55 to-white border-violet-200/90 hover:border-violet-300 shadow-[0_8px_22px_-12px_rgba(139,92,246,0.35)]',
+        bar: 'from-violet-500 via-purple-500 to-fuchsia-500',
+        badge: 'bg-violet-500 text-white shadow-xs shadow-violet-500/25',
+        title: 'text-violet-950',
+        icon: 'text-violet-600',
+        btn: 'bg-violet-600 hover:bg-violet-700 text-white',
+      },
     },
   ];
 
@@ -386,38 +503,35 @@ const SchoolDashboard = ({ setCurrentPath }) => {
           {workflowSteps.map((step) => (
             <div
               key={step.num}
-              className={`rounded-2xl p-3.5 border flex flex-col justify-between gap-2 transition-all ${
-                step.done
-                  ? 'bg-emerald-50/70 border-emerald-200'
-                  : step.active
-                  ? 'bg-sky-50/70 border-sky-200'
-                  : 'bg-slate-50/80 border-slate-200'
-              }`}
+              className={`relative overflow-hidden rounded-2xl p-4 border flex flex-col justify-between gap-3 transition-all hover:-translate-y-0.5 ${step.palette.card}`}
             >
-              <div className="flex items-start justify-between gap-2">
-                <div className="space-y-0.5">
-                  <span className="text-[11px] font-bold font-prompt text-slate-500">
+              {/* Vibrant top gradient accent strip */}
+              <div className={`absolute inset-x-0 top-0 h-1.5 bg-gradient-to-r ${step.palette.bar}`} />
+
+              <div className="flex items-start justify-between gap-2 pt-0.5">
+                <div className="space-y-1">
+                  <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10.5px] font-extrabold font-prompt ${step.palette.badge}`}>
                     ขั้นตอนที่ {step.num}
                   </span>
-                  <h3 className="text-sm font-extrabold font-prompt text-slate-900">
+                  <h3 className={`text-sm font-extrabold font-prompt leading-snug ${step.palette.title}`}>
                     {step.title}
                   </h3>
                 </div>
                 {step.done ? (
-                  <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+                  <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
                 ) : (
-                  <Clock className="w-4 h-4 text-sky-500 shrink-0 mt-0.5" />
+                  <Clock className={`w-4.5 h-4.5 shrink-0 mt-0.5 ${step.palette.icon}`} />
                 )}
               </div>
 
-              <div className="flex items-center justify-between gap-2 pt-1">
-                <span className="text-xs font-sarabun text-slate-600 truncate">
+              <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-white/80">
+                <span className="text-xs font-sarabun font-semibold text-slate-700 truncate">
                   {step.detail}
                 </span>
                 <button
                   type="button"
                   onClick={() => setCurrentPath(step.path)}
-                  className="text-[11px] font-bold font-prompt text-blue-600 hover:underline shrink-0 cursor-pointer"
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-bold font-prompt shrink-0 cursor-pointer shadow-2xs transition-colors ${step.palette.btn}`}
                 >
                   {step.actionLabel} →
                 </button>
@@ -580,6 +694,15 @@ const SchoolDashboard = ({ setCurrentPath }) => {
             </button>
           </div>
         </div>
+
+        {tableStage === 'district' && myPendingDistrictCount > 0 && (
+          <div className="mx-5 mt-3 p-3 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-sarabun flex items-center gap-2">
+            <Clock className="w-4 h-4 text-amber-600 shrink-0" />
+            <span>
+              มีตัวแทนของโรงเรียนจำนวน <strong>{myPendingDistrictCount}</strong> รายการ รอแอดมินเขตพื้นที่ตรวจสอบและกดอนุมัติ จึงจะเข้าถึงข้อมูลระดับเขตได้
+            </span>
+          </div>
+        )}
 
         {activeRows.length === 0 ? (
           <div className="p-8 text-center space-y-3">

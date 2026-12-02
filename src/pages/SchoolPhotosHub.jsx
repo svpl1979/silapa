@@ -3,11 +3,11 @@ import { useAuth, ROLES } from '../context/AuthContext';
 import { useCompetition } from '../context/CompetitionContext';
 import { useToast } from '../context/ToastContext';
 import {
-  compressIdPhoto,
   normalizeEntryMembers,
   flattenMembersForLegacyFields,
   estimatePayloadKB,
 } from '../utils/memberUtils';
+import { uploadMemberPhoto } from '../firebase/storageService';
 import {
   Camera,
   CheckCircle2,
@@ -63,11 +63,14 @@ const SchoolPhotosHub = ({ setCurrentPath }) => {
     const net = (networkRegistrations || [])
       .filter((r) => r.status !== 'rejected' && r.schoolName === selectedSchoolName)
       .map((r) => ({ ...r, _stage: 'network' }));
+    if (isNetworkAdmin && !isPrivilegedAdmin) {
+      return net;
+    }
     const dist = (participants || [])
-      .filter((p) => p.status !== 'rejected' && p.schoolName === selectedSchoolName)
+      .filter((p) => (isPrivilegedAdmin ? p.status !== 'rejected' : p.status === 'approved') && p.schoolName === selectedSchoolName)
       .map((p) => ({ ...p, _stage: 'district' }));
     return [...net, ...dist];
-  }, [networkRegistrations, participants, selectedSchoolName]);
+  }, [networkRegistrations, participants, selectedSchoolName, isNetworkAdmin, isPrivilegedAdmin]);
 
   const completenessRows = useMemo(() => {
     return schoolEntries.map((entry) => {
@@ -134,14 +137,21 @@ const SchoolPhotosHub = ({ setCurrentPath }) => {
     if (!file || !target) return;
     setUploadingKey(target.key);
     try {
-      const dataUrl = await compressIdPhoto(file);
+      const { url, storagePath } = await uploadMemberPhoto(file, {
+        stage: target.entry._stage || 'network',
+        network: target.entry.network || '',
+        schoolId: target.entry.schoolId || '',
+        memberType: target.type === 'teachers' ? 'teacher' : 'student',
+      });
       const nextStudents = target.norm.students.map((s) => ({ ...s }));
       const nextTeachers = target.norm.teachers.map((t) => ({ ...t }));
 
       if (target.type === 'students' && nextStudents[target.memberIndex]) {
-        nextStudents[target.memberIndex].photo = dataUrl;
+        nextStudents[target.memberIndex].photo = url;
+        if (storagePath) nextStudents[target.memberIndex].photoPath = storagePath;
       } else if (target.type === 'teachers' && nextTeachers[target.memberIndex]) {
-        nextTeachers[target.memberIndex].photo = dataUrl;
+        nextTeachers[target.memberIndex].photo = url;
+        if (storagePath) nextTeachers[target.memberIndex].photoPath = storagePath;
       }
 
       const flattened = flattenMembersForLegacyFields(nextStudents, nextTeachers);
