@@ -448,14 +448,22 @@ export const AuthProvider = ({ children }) => {
         if (!active || isRegisteringRef.current) return;
 
         const fbEmail = (fbUser.email || '').trim().toLowerCase();
-        let authoritative =
-          ownDocs.find((d) => d.uid === userRef.current?.uid) ||
-          ownDocs.find((d) => d.status === 'active') ||
-          ownDocs[0] ||
-          null;
+        const isBootstrapGoogle = Boolean(fbUser.emailVerified && fbEmail === 'sivapol7898@gmail.com');
 
-        if (!authoritative && fbUser.emailVerified && fbEmail === 'sivapol7898@gmail.com') {
-          authoritative = { ...DEMO_USERS[0], status: 'active' };
+        let authoritative = null;
+        if (isBootstrapGoogle) {
+          authoritative =
+            ownDocs.find((d) => getUserRoles(d).includes(ROLES.SUPER_ADMIN) && d.status !== 'suspended' && d.status !== 'rejected') ||
+            { ...DEMO_USERS[0], status: 'active' };
+        } else {
+          authoritative =
+            ownDocs.find((d) => d.uid === userRef.current?.uid) ||
+            ownDocs.find((d) => d.status === 'active') ||
+            ownDocs[0] ||
+            null;
+          if (!authoritative && fbEmail === 'admin@silapa.local') {
+            authoritative = { ...DEMO_USERS[0], status: 'active' };
+          }
         }
 
         if (!authoritative) {
@@ -481,6 +489,15 @@ export const AuthProvider = ({ children }) => {
         setUser(safeUser);
         safeWriteLS('silapa_auth_user', safeUser);
         await syncAuthProfile(fbUser, safeUser);
+        if (isBootstrapGoogle && !ownDocs.some((d) => d.uid === 'super-001')) {
+          firestoreService.saveUser({
+            ...DEMO_USERS[0],
+            authEmail: 'admin@silapa.local',
+            googleUid: fbUser.uid,
+            ...(fbUser.photoURL ? { googlePhotoURL: fbUser.photoURL } : {}),
+            status: 'active',
+          }).catch(() => {});
+        }
         await loadScopedUsers(safeUser, fbUser);
       } catch (e) {
         console.warn('Failed to reconcile Firebase session:', e);
@@ -807,7 +824,7 @@ export const AuthProvider = ({ children }) => {
   const effectiveTier = ROLE_META[effectiveRole]?.tier ?? 0;
 
   // Super Admin, District Admin, or Network Admin (Tier >= 2): Create account with single or multiple roles
-  const createUser = useCallback((data) => {
+  const createUser = useCallback(async (data) => {
     const trimmedName = (data.displayName || '').trim();
     const trimmedEmail = (data.email || '').trim();
     const trimmedLoginId = (data.loginId || trimmedEmail).trim();
@@ -860,6 +877,16 @@ export const AuthProvider = ({ children }) => {
       return { success: false, message: conflictMessage };
     }
 
+    if (!isMockFirebase) {
+      const sessionReady = await ensureActiveFirebaseSession(user);
+      if (!auth?.currentUser || !sessionReady) {
+        return {
+          success: false,
+          message: 'เซสชันยืนยันตัวตนกับฐานข้อมูลยังไม่พร้อม กรุณาออกจากระบบแล้วเข้าสู่ระบบใหม่ (แนะนำเข้าด้วย Google หรือบัญชีแอดมินที่มีสิทธิ์) ก่อนลองอีกครั้ง',
+        };
+      }
+    }
+
     const hasSchool = roles.includes(ROLES.SCHOOL_ADMIN);
     const hasNetworkScoped =
       hasSchool || roles.includes(ROLES.NETWORK_ADMIN) || roles.includes(ROLES.SCORER);
@@ -869,12 +896,23 @@ export const AuthProvider = ({ children }) => {
     const isActorSuperAdmin = actorRoles.includes(ROLES.SUPER_ADMIN);
     const hasDistrictOnly = roles.includes(ROLES.DISTRICT_ADMIN) && !roles.includes(ROLES.SUPER_ADMIN);
     const authEmail = toCanonicalAuthEmail(trimmedLoginId || trimmedEmail);
-    const newUser = {
+
+    const prov = await provisionRotatedFirebaseAuthUser(authEmail, trimmedPassword);
+    if (!isMockFirebase && !prov?.ok) {
+      return {
+        success: false,
+        message: `ไม่สามารถสร้างบัญชีล็อกอินได้ (${prov?.errorCode || 'กรุณาตรวจสอบชื่อผู้ใช้และรหัสผ่าน'})`,
+      };
+    }
+
+    const finalAuthEmail = prov?.authEmail || authEmail;
+    const enriched = {
       uid: data.uid || `usr-${Date.now()}`,
       displayName: trimmedName,
       phone: (data.phone || '').trim(),
       email: trimmedEmail || autoLinkedGmail || `${trimmedLoginId}@silapa.go.th`,
-      authEmail,
+      authEmail: finalAuthEmail,
+      ...(prov?.authUid ? { authUid: prov.authUid } : {}),
       ...(autoLinkedGmail ? { linkedGmail: autoLinkedGmail } : {}),
       loginId: trimmedLoginId,
       role: primaryRole,
@@ -898,25 +936,22 @@ export const AuthProvider = ({ children }) => {
       createdAt: new Date().toISOString(),
     };
 
-    setAllUsers(prev => [...prev, newUser]);
-    // Provision in Firebase Auth (secondary app -> never signs out admin; rotates authEmail if taken)
-    (async () => {
-      const prov = await provisionRotatedFirebaseAuthUser(authEmail, trimmedPassword);
-      const finalAuthEmail = prov?.authEmail || authEmail;
-      const enriched = {
-        ...newUser,
-        authEmail: finalAuthEmail,
-        ...(prov?.authUid ? { authUid: prov.authUid } : {}),
-      };
-      setAllUsers(prev => prev.map(u => (u.uid === newUser.uid ? { ...u, ...enriched } : u)));
-      await firestoreService.saveUser(enriched);
+    try {
+      await firestoreService.saveUser(enriched, { throwOnError: true });
       await firestoreService.saveLoginLookup(trimmedLoginId, finalAuthEmail);
-    })();
-    return { success: true, user: newUser };
+    } catch (err) {
+      return {
+        success: false,
+        message: `ไม่สามารถบันทึกบัญชีลงฐานข้อมูล Firestore ได้ (${err?.code || 'permission-denied'}) กรุณาออกจากระบบแล้วเข้าสู่ระบบใหม่ก่อนลองอีกครั้ง`,
+      };
+    }
+
+    setAllUsers(prev => [...prev, enriched]);
+    return { success: true, user: enriched };
   }, [allUsers, user]);
 
   // Full user/roles/assignment/profile/password/gmail/status update
-  const updateUser = useCallback((uid, updates) => {
+  const updateUser = useCallback(async (uid, updates) => {
     const target = allUsers.find(u => u.uid === uid);
     if (!target) {
       return { success: false, message: 'ไม่พบข้อมูลผู้ใช้งานที่ต้องการแก้ไข' };
@@ -990,6 +1025,16 @@ export const AuthProvider = ({ children }) => {
       return { success: false, message: conflictMessage };
     }
 
+    if (!isMockFirebase) {
+      const sessionReady = await ensureActiveFirebaseSession(user);
+      if (!auth?.currentUser || !sessionReady) {
+        return {
+          success: false,
+          message: 'เซสชันยืนยันตัวตนกับฐานข้อมูลยังไม่พร้อม กรุณาออกจากระบบแล้วเข้าสู่ระบบใหม่ก่อนลองอีกครั้ง',
+        };
+      }
+    }
+
     const sanitized = { ...updates };
     delete sanitized.password;
     delete sanitized.passwordHash;
@@ -1025,42 +1070,51 @@ export const AuthProvider = ({ children }) => {
           : [];
     }
 
-    const mergedUser = { ...target, ...sanitized };
-    delete mergedUser.password;
-    delete mergedUser.passwordHash;
-    setAllUsers(prev => prev.map(u => u.uid === uid ? mergedUser : u));
+    let finalRecord = { ...target, ...sanitized };
+    delete finalRecord.password;
+    delete finalRecord.passwordHash;
+
     if (newRawPassword) {
-      (async () => {
-        const baseAuthEmail = mergedUser.authEmail || toCanonicalAuthEmail(nextLoginId || nextEmail);
-        const prov = await provisionRotatedFirebaseAuthUser(baseAuthEmail, newRawPassword);
-        const finalAuthEmail = prov?.authEmail || baseAuthEmail;
-        const nextRecord = {
-          ...mergedUser,
-          authEmail: finalAuthEmail,
-          ...(prov?.authUid ? { authUid: prov.authUid } : {}),
+      const baseAuthEmail = finalRecord.authEmail || toCanonicalAuthEmail(nextLoginId || nextEmail);
+      const prov = await provisionRotatedFirebaseAuthUser(baseAuthEmail, newRawPassword);
+      if (!isMockFirebase && !prov?.ok) {
+        return {
+          success: false,
+          message: `ไม่สามารถรีเซ็ตรหัสผ่านใน Firebase Auth ได้ (${prov?.errorCode || 'กรุณาลองใหม่'})`,
         };
-        setAllUsers(prev => prev.map(u => (u.uid === uid ? { ...u, ...nextRecord } : u)));
-        await firestoreService.updateUserDoc(uid, nextRecord);
-        await firestoreService.saveLoginLookup(nextLoginId || mergedUser.schoolId, finalAuthEmail);
-      })();
-    } else {
-      firestoreService.updateUserDoc(uid, mergedUser);
-      if (mergedUser.authEmail && (nextLoginId || mergedUser.schoolId)) {
-        firestoreService.saveLoginLookup(nextLoginId || mergedUser.schoolId, mergedUser.authEmail);
       }
+      const finalAuthEmail = prov?.authEmail || baseAuthEmail;
+      finalRecord = {
+        ...finalRecord,
+        authEmail: finalAuthEmail,
+        ...(prov?.authUid ? { authUid: prov.authUid } : {}),
+      };
     }
 
+    try {
+      await firestoreService.updateUserDoc(uid, finalRecord, { throwOnError: true });
+      if (finalRecord.authEmail && (nextLoginId || finalRecord.schoolId)) {
+        await firestoreService.saveLoginLookup(nextLoginId || finalRecord.schoolId, finalRecord.authEmail);
+      }
+    } catch (err) {
+      return {
+        success: false,
+        message: `ไม่สามารถบันทึกการแก้ไขลงฐานข้อมูลได้ (${err?.code || 'permission-denied'}) กรุณาออกจากระบบแล้วเข้าสู่ระบบใหม่`,
+      };
+    }
+
+    setAllUsers(prev => prev.map(u => u.uid === uid ? finalRecord : u));
     if (user && user.uid === uid) {
-      const { password: _pw, passwordHash: _ph, ...safeUser } = mergedUser;
+      const { password: _pw, passwordHash: _ph, ...safeUser } = finalRecord;
       setUser(safeUser);
       safeWriteLS('silapa_auth_user', safeUser);
     }
 
-    return { success: true, user: mergedUser };
+    return { success: true, user: finalRecord };
   }, [allUsers, user]);
 
   // Delete user account (Super Admin, District Admin [non-super], or Network Admin [school_admin/scorer in own network])
-  const deleteUser = useCallback((uid) => {
+  const deleteUser = useCallback(async (uid) => {
     if (user && uid === user.uid) {
       return { success: false, message: 'ไม่สามารถลบบัญชีที่กำลังใช้งานอยู่ได้' };
     }
@@ -1081,13 +1135,23 @@ export const AuthProvider = ({ children }) => {
         return { success: false, message: 'แอดมินระดับเขตพื้นที่ไม่สามารถลบบัญชีแอดมินสูงสุดได้' };
       }
     }
+    try {
+      if (!isMockFirebase) {
+        await ensureActiveFirebaseSession(user);
+      }
+      await firestoreService.deleteUserDoc(uid, { throwOnError: true });
+    } catch (err) {
+      return {
+        success: false,
+        message: `ไม่สามารถลบบัญชีจากฐานข้อมูลได้ (${err?.code || 'permission-denied'})`,
+      };
+    }
     setAllUsers(prev => prev.filter(u => u.uid !== uid));
-    firestoreService.deleteUserDoc(uid);
     return { success: true };
   }, [user, allUsers]);
 
   // District Admin or Super Admin appoints a Network Admin
-  const appointNetworkAdmin = useCallback((data) => {
+  const appointNetworkAdmin = useCallback(async (data) => {
     const trimmedEmail = (data.email || '').trim();
     const trimmedLoginId = (data.loginId || trimmedEmail).trim();
     const trimmedPw = (data.password || '').trim();
@@ -1108,11 +1172,31 @@ export const AuthProvider = ({ children }) => {
       return { success: false, message: conflictMessage };
     }
 
+    if (!isMockFirebase) {
+      const sessionReady = await ensureActiveFirebaseSession(user);
+      if (!auth?.currentUser || !sessionReady) {
+        return {
+          success: false,
+          message: 'เซสชันยืนยันตัวตนกับฐานข้อมูลยังไม่พร้อม กรุณาออกจากระบบแล้วเข้าสู่ระบบใหม่ก่อนลองอีกครั้ง',
+        };
+      }
+    }
+
     const authEmail = toCanonicalAuthEmail(trimmedLoginId || trimmedEmail);
-    const newAdmin = {
+    const prov = await provisionRotatedFirebaseAuthUser(authEmail, trimmedPw);
+    if (!isMockFirebase && !prov?.ok) {
+      return {
+        success: false,
+        message: `ไม่สามารถสร้างบัญชีล็อกอินได้ (${prov?.errorCode || 'กรุณาลองใหม่'})`,
+      };
+    }
+
+    const finalAuthEmail = prov?.authEmail || authEmail;
+    const enriched = {
       uid: `net-${Date.now()}`,
       email: trimmedEmail || autoLinkedGmail || `${trimmedLoginId}@silapa.go.th`,
-      authEmail,
+      authEmail: finalAuthEmail,
+      ...(prov?.authUid ? { authUid: prov.authUid } : {}),
       ...(autoLinkedGmail ? { linkedGmail: autoLinkedGmail } : {}),
       loginId: trimmedLoginId,
       displayName: (data.displayName || '').trim(),
@@ -1124,32 +1208,38 @@ export const AuthProvider = ({ children }) => {
       createdAt: new Date().toISOString(),
     };
 
-    setAllUsers(prev => [...prev, newAdmin]);
-    (async () => {
-      const prov = await provisionRotatedFirebaseAuthUser(authEmail, trimmedPw);
-      const finalAuthEmail = prov?.authEmail || authEmail;
-      const enriched = {
-        ...newAdmin,
-        authEmail: finalAuthEmail,
-        ...(prov?.authUid ? { authUid: prov.authUid } : {}),
-      };
-      setAllUsers(prev => prev.map(u => (u.uid === newAdmin.uid ? { ...u, ...enriched } : u)));
-      await firestoreService.saveUser(enriched);
+    try {
+      await firestoreService.saveUser(enriched, { throwOnError: true });
       await firestoreService.saveLoginLookup(trimmedLoginId, finalAuthEmail);
-    })();
-    return { success: true, user: newAdmin };
+    } catch (err) {
+      return {
+        success: false,
+        message: `ไม่สามารถบันทึกแอดมินเครือข่ายลงฐานข้อมูลได้ (${err?.code || 'permission-denied'}) กรุณาออกจากระบบแล้วเข้าสู่ระบบใหม่`,
+      };
+    }
+
+    setAllUsers(prev => [...prev, enriched]);
+    return { success: true, user: enriched };
   }, [allUsers, user]);
 
-  const updateAppointedUser = useCallback((uid, data) => {
-    setAllUsers(prev => prev.map(u => u.uid === uid ? { ...u, ...data } : u));
-    firestoreService.updateUserDoc(uid, data);
-    return { success: true };
+  const updateAppointedUser = useCallback(async (uid, data) => {
+    try {
+      await firestoreService.updateUserDoc(uid, data, { throwOnError: true });
+      setAllUsers(prev => prev.map(u => u.uid === uid ? { ...u, ...data } : u));
+      return { success: true };
+    } catch (err) {
+      return { success: false, message: `ไม่สามารถบันทึกข้อมูลได้ (${err?.code || 'permission-denied'})` };
+    }
   }, []);
 
-  const deleteAppointedUser = useCallback((uid) => {
-    setAllUsers(prev => prev.filter(u => u.uid !== uid));
-    firestoreService.deleteUserDoc(uid);
-    return { success: true };
+  const deleteAppointedUser = useCallback(async (uid) => {
+    try {
+      await firestoreService.deleteUserDoc(uid, { throwOnError: true });
+      setAllUsers(prev => prev.filter(u => u.uid !== uid));
+      return { success: true };
+    } catch (err) {
+      return { success: false, message: `ไม่สามารถลบบัญชีได้ (${err?.code || 'permission-denied'})` };
+    }
   }, []);
 
   const logout = useCallback(() => {
@@ -1198,11 +1288,14 @@ export const AuthProvider = ({ children }) => {
       // Scoped lookup: query ONLY this Google user's own account record(s)
       const ownDocs = await firestoreService.getMyUserDocs(cred.user);
       const pool = [...ownDocs];
-      if (googleEmail === 'sivapol7898@gmail.com' && !pool.some((u) => u.uid === 'super-001')) {
-        pool.push({ ...DEMO_USERS[0], status: 'active' });
+      if (googleEmail === 'sivapol7898@gmail.com' && !pool.some((u) => getUserRoles(u).includes(ROLES.SUPER_ADMIN))) {
+        pool.unshift({ ...DEMO_USERS[0], status: 'active' });
       }
 
       const found =
+        (googleEmail === 'sivapol7898@gmail.com'
+          ? pool.find((u) => getUserRoles(u).includes(ROLES.SUPER_ADMIN) && u.status !== 'suspended' && u.status !== 'rejected')
+          : null) ||
         pool.find((u) => u.linkedGmail && u.linkedGmail.trim().toLowerCase() === googleEmail && u.status === 'active') ||
         pool.find((u) => u.linkedGmail && u.linkedGmail.trim().toLowerCase() === googleEmail) ||
         pool.find((u) => u.email && u.email.trim().toLowerCase() === googleEmail) ||

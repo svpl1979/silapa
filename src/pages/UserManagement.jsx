@@ -224,8 +224,11 @@ const UserManagement = ({ setCurrentPath }) => {
     }));
   };
 
-  const handleSubmitModal = (e) => {
+  const [isSavingUser, setIsSavingUser] = useState(false);
+
+  const handleSubmitModal = async (e) => {
     e.preventDefault();
+    if (isSavingUser) return;
     const hasSchool = formData.roles.includes(ROLES.SCHOOL_ADMIN);
     const hasNetwork = formData.roles.includes(ROLES.NETWORK_ADMIN);
     const hasScorer = formData.roles.includes(ROLES.SCORER);
@@ -263,13 +266,18 @@ const UserManagement = ({ setCurrentPath }) => {
       if (formData.password.trim()) {
         payload.password = formData.password.trim();
       }
-      const res = updateUser(editingUser.uid, payload);
-      if (!res.success) {
-        addToast(res.message || 'ไม่สามารถบันทึกการแก้ไขได้', 'error');
-        return;
+      setIsSavingUser(true);
+      try {
+        const res = await updateUser(editingUser.uid, payload);
+        if (!res.success) {
+          addToast(res.message || 'ไม่สามารถบันทึกการแก้ไขได้', 'error');
+          return;
+        }
+        addToast(`บันทึกข้อมูลบัญชี "${formData.displayName}" เรียบร้อยแล้ว`, 'success');
+        setIsModalOpen(false);
+      } finally {
+        setIsSavingUser(false);
       }
-      addToast(`บันทึกข้อมูลบัญชี "${formData.displayName}" เรียบร้อยแล้ว`, 'success');
-      setIsModalOpen(false);
     } else {
       if (!formData.password.trim()) {
         addToast('กรุณากำหนดรหัสผ่านสำหรับบัญชีใหม่', 'error');
@@ -279,23 +287,28 @@ const UserManagement = ({ setCurrentPath }) => {
         addToast('กรุณาเลือกกลุ่มเครือข่าย', 'error');
         return;
       }
-      const res = createUser({
-        ...formData,
-        password: formData.password.trim(),
-      });
-      if (!res.success) {
-        addToast(res.message || 'ไม่สามารถสร้างบัญชีผู้ใช้ได้', 'error');
-        return;
+      setIsSavingUser(true);
+      try {
+        const res = await createUser({
+          ...formData,
+          password: formData.password.trim(),
+        });
+        if (!res.success) {
+          addToast(res.message || 'ไม่สามารถสร้างบัญชีผู้ใช้ได้', 'error');
+          return;
+        }
+        addToast(`เพิ่มบัญชี "${formData.displayName}" สำเร็จ (บันทึก Firestore แล้ว)`, 'success');
+        setIsModalOpen(false);
+      } finally {
+        setIsSavingUser(false);
       }
-      addToast(`เพิ่มบัญชี "${formData.displayName}" สำเร็จ`, 'success');
-      setIsModalOpen(false);
     }
   };
 
-  const handleToggleSuspend = (target) => {
+  const handleToggleSuspend = async (target) => {
     if (target.uid === user?.uid) return;
     const nextStatus = target.status === 'active' ? 'suspended' : 'active';
-    const res = updateUser(target.uid, { status: nextStatus });
+    const res = await updateUser(target.uid, { status: nextStatus });
     if (!res.success) {
       addToast(res.message || 'ไม่สามารถเปลี่ยนสถานะได้', 'error');
       return;
@@ -319,7 +332,7 @@ const UserManagement = ({ setCurrentPath }) => {
     if (!ok) {
       return;
     }
-    const res = deleteUser(target.uid);
+    const res = await deleteUser(target.uid);
     if (!res.success) {
       addToast(res.message || 'ไม่สามารถลบบัญชีได้', 'error');
       return;
@@ -1143,10 +1156,11 @@ const UserManagement = ({ setCurrentPath }) => {
                 </button>
                 <button
                   type="submit"
-                  className="px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm shadow-md flex items-center gap-1.5 cursor-pointer transition-colors"
+                  disabled={isSavingUser}
+                  className="px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm shadow-md flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
                 >
                   <Save className="w-4 h-4" />
-                  <span>{editingUser ? 'บันทึกการแก้ไข' : 'สร้างบัญชีผู้ใช้'}</span>
+                  <span>{isSavingUser ? 'กำลังบันทึก...' : editingUser ? 'บันทึกการแก้ไข' : 'สร้างบัญชีผู้ใช้'}</span>
                 </button>
               </div>
             </form>

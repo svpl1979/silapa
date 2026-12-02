@@ -238,9 +238,11 @@ const NetworkUsersAndScorers = ({ networkName, stageScope = 'network', canManage
     });
   };
 
-  const handleSave = (e) => {
+  const [isSavingUser, setIsSavingUser] = useState(false);
+
+  const handleSave = async (e) => {
     e.preventDefault();
-    if (!canManage) return;
+    if (!canManage || isSavingUser) return;
     if (form.roles.includes(ROLES.SCHOOL_ADMIN) && !form.schoolName.trim()) {
       addToast('กรุณาเลือกโรงเรียนสำหรับบทบาทแอดมินโรงเรียน', 'warning');
       return;
@@ -264,25 +266,35 @@ const NetworkUsersAndScorers = ({ networkName, stageScope = 'network', canManage
 
     if (editingTarget) {
       if (form.password.trim()) payload.password = form.password.trim();
-      const res = updateUser(editingTarget.uid, payload);
-      if (!res.success) {
-        addToast(res.message || 'ไม่สามารถบันทึกการแก้ไขได้', 'error');
-        return;
+      setIsSavingUser(true);
+      try {
+        const res = await updateUser(editingTarget.uid, payload);
+        if (!res.success) {
+          addToast(res.message || 'ไม่สามารถบันทึกการแก้ไขได้', 'error');
+          return;
+        }
+        addToast(`อัปเดตบัญชีและสิทธิ์ของ "${form.displayName}" เรียบร้อยแล้ว`, 'success');
+        setIsModalOpen(false);
+      } finally {
+        setIsSavingUser(false);
       }
-      addToast(`อัปเดตบัญชีและสิทธิ์ของ "${form.displayName}" เรียบร้อยแล้ว`, 'success');
-      setIsModalOpen(false);
     } else {
       if (!form.password.trim()) {
         addToast('กรุณากำหนดรหัสผ่านสำหรับบัญชีใหม่', 'warning');
         return;
       }
-      const res = createUser({ ...payload, password: form.password.trim() });
-      if (!res.success) {
-        addToast(res.message || 'ไม่สามารถสร้างบัญชีผู้ใช้ได้', 'error');
-        return;
+      setIsSavingUser(true);
+      try {
+        const res = await createUser({ ...payload, password: form.password.trim() });
+        if (!res.success) {
+          addToast(res.message || 'ไม่สามารถสร้างบัญชีผู้ใช้ได้', 'error');
+          return;
+        }
+        addToast(`สร้างบัญชี "${form.displayName}" เรียบร้อยแล้ว (บันทึก Firestore แล้ว)`, 'success');
+        setIsModalOpen(false);
+      } finally {
+        setIsSavingUser(false);
       }
-      addToast(`สร้างบัญชี "${form.displayName}" เรียบร้อยแล้ว`, 'success');
-      setIsModalOpen(false);
     }
   };
 
@@ -588,9 +600,9 @@ const NetworkUsersAndScorers = ({ networkName, stageScope = 'network', canManage
                       {u.status !== 'pending' && u.uid !== user?.uid && (
                         <button
                           type="button"
-                          onClick={() => {
+                          onClick={async () => {
                             const nextStatus = u.status === 'active' ? 'suspended' : 'active';
-                            const res = updateUser(u.uid, { status: nextStatus });
+                            const res = await updateUser(u.uid, { status: nextStatus });
                             if (!res.success) {
                               addToast(res.message, 'error');
                             } else {
@@ -629,7 +641,7 @@ const NetworkUsersAndScorers = ({ networkName, stageScope = 'network', canManage
                               variant: 'danger',
                             });
                             if (!ok) return;
-                            const res = deleteUser(u.uid);
+                            const res = await deleteUser(u.uid);
                             if (!res.success) addToast(res.message, 'error');
                             else addToast(`ลบบัญชี "${u.displayName}" เรียบร้อยแล้ว`, 'info');
                           }}
@@ -967,10 +979,11 @@ const NetworkUsersAndScorers = ({ networkName, stageScope = 'network', canManage
                 </button>
                 <button
                   type="submit"
-                  className="px-6 py-2.5 rounded-full bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white font-bold text-xs sm:text-sm shadow-md flex items-center gap-1.5 cursor-pointer"
+                  disabled={isSavingUser}
+                  className="px-6 py-2.5 rounded-full bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white font-bold text-xs sm:text-sm shadow-md flex items-center gap-1.5 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
                 >
                   <Save className="w-4 h-4" />
-                  <span>{editingTarget ? 'บันทึกการตั้งค่า' : 'สร้างบัญชีผู้ใช้'}</span>
+                  <span>{isSavingUser ? 'กำลังบันทึก...' : editingTarget ? 'บันทึกการตั้งค่า' : 'สร้างบัญชีผู้ใช้'}</span>
                 </button>
               </div>
             </form>

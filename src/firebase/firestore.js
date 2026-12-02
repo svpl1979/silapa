@@ -976,6 +976,10 @@ export const getMyUserDocs = async (firebaseUser) => {
       queries.push(query(collection(db, 'users'), where('authEmail', '==', email)));
     } else if (email.endsWith('@silapa.local')) {
       queries.push(query(collection(db, 'users'), where('authEmail', '==', email)));
+      const localPart = email.split('@')[0];
+      if (localPart) {
+        queries.push(query(collection(db, 'users'), where('loginId', '==', localPart)));
+      }
     }
   }
   await Promise.all(
@@ -1071,18 +1075,18 @@ export const updateUserDoc = async (uid, data, { throwOnError = false } = {}) =>
   return true;
 };
 
-export const deleteUserDoc = async (uid) => {
-  const current = getLS(LS_KEYS.USERS, []);
-  const updated = current.filter(u => u.uid !== uid);
-  setLS(LS_KEYS.USERS, updated);
-
+export const deleteUserDoc = async (uid, { throwOnError = false } = {}) => {
   if (!isMockFirebase && db) {
     try {
       await deleteDoc(doc(db, 'users', String(uid)));
     } catch (e) {
       console.error('Firestore error deleting user:', e);
+      if (throwOnError) throw e;
     }
   }
+  const current = getLS(LS_KEYS.USERS, []);
+  const updated = current.filter(u => u.uid !== uid);
+  setLS(LS_KEYS.USERS, updated);
   return true;
 };
 

@@ -37,16 +37,25 @@ service cloud.firestore {
         : 1;
     }
 
-    // Is this Firebase Auth session the owner of users/{doc}? (UID bound, or provider-verified email)
+    // Is this Firebase Auth session the owner of users/{doc}?
+    // Matches: bound authUid, provider-verified email (Google), canonical authEmail, or legacy loginId (before authUid bound)
     function ownsUserDoc(ud) {
+      let hasBoundUid = ud.get('authUid', '') is string && ud.get('authUid', '') != '';
+      let localLogin = authEmail().matches('.*@silapa[.]local$') ? authEmail().split('@')[0] : '';
       return isSignedIn() && (
-        (ud.get('authUid', '') is string && ud.get('authUid', '') != '' && ud.get('authUid', '') == request.auth.uid) ||
+        (hasBoundUid && ud.get('authUid', '') == request.auth.uid) ||
         (verifiedEmail() != '' && ud.get('linkedGmail', '') is string && ud.get('linkedGmail', '').lower() == verifiedEmail()) ||
         (verifiedEmail() != '' && ud.get('email', '') is string && ud.get('email', '').lower() == verifiedEmail()) ||
         (
           ud.get('authEmail', '') is string && ud.get('authEmail', '') != '' &&
           ud.get('authEmail', '').lower() == authEmail() &&
           (isEmailVerified() || authEmail().matches('.*@silapa[.]local$'))
+        ) ||
+        (
+          !hasBoundUid &&
+          localLogin != '' &&
+          ud.get('loginId', '') is string &&
+          ud.get('loginId', '').lower() == localLogin
         )
       );
     }
@@ -476,6 +485,11 @@ service cloud.firestore {
           isSignedIn() &&
           resource.data.authEmail == authEmail() &&
           (isEmailVerified() || authEmail().matches('.*@silapa[.]local$'))
+        ) ||
+        (
+          isSignedIn() &&
+          authEmail().matches('.*@silapa[.]local$') &&
+          resource.data.loginId == authEmail().split('@')[0]
         );
       allow create: if isSuperAdmin() ||
         canDistrictAdminCreateUserDoc() ||
@@ -486,7 +500,7 @@ service cloud.firestore {
             .concat([request.resource.data.get('role', '')]))
             .hasOnly(['school_admin', 'scorer', '']) &&
           request.resource.data.get('allowNetworkOverride', false) == false &&
-          request.resource.data.get('overrideNetworks', []).size() == 0 &&
+          (!(request.resource.data.get('overrideNetworks', null) is list) || request.resource.data.get('overrideNetworks', []).size() == 0) &&
           request.resource.data.get('tier', 1) == 1
         ) ||
         canSelfRegisterPendingSchoolAdmin();
@@ -535,7 +549,7 @@ service cloud.firestore {
         !('super_admin' in newRoles) &&
         nd.get('tier', 1) < 4 &&
         nd.get('allowNetworkOverride', false) == false &&
-        nd.get('overrideNetworks', []).size() == 0;
+        (!(nd.get('overrideNetworks', null) is list) || nd.get('overrideNetworks', []).size() == 0);
     }
 
     function canDistrictAdminUpdateUserDoc() {

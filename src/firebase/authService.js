@@ -20,7 +20,10 @@ export const toCanonicalAuthEmail = (loginIdOrEmail = '') => {
   const cleaned = String(loginIdOrEmail || '').trim().toLowerCase();
   if (!cleaned) return '';
   if (cleaned.includes('@')) return cleaned;
-  const safeLocal = cleaned.replace(/[^a-z0-9._-]/g, '_');
+  const safeLocal = cleaned
+    .replace(/[^a-z0-9._-]/g, '_')
+    .replace(/\.{2,}/g, '_')
+    .replace(/^\.+|\.+$/g, '') || 'user';
   return `${safeLocal}@silapa.local`;
 };
 
@@ -115,14 +118,16 @@ export const provisionRotatedFirebaseAuthUser = async (loginIdOrEmail, password)
   if (first.ok && !first.alreadyExists) {
     return first;
   }
-  if (!first.ok && first.errorCode !== 'auth/email-already-in-use') {
+  if (!first.ok && first.errorCode !== 'auth/email-already-in-use' && first.errorCode !== 'auth/invalid-email') {
     return first;
   }
   const safeBase = String(loginIdOrEmail || 'user')
     .trim()
     .toLowerCase()
     .replace(/@.*$/, '')
-    .replace(/[^a-z0-9._-]/g, '_')
+    .replace(/[^a-z0-9_-]/g, '_')
+    .replace(/_+/g, '_')
+    .replace(/^_+|_+$/g, '')
     .slice(0, 32) || 'user';
   const rotatedEmail = `r.${safeBase}.${Date.now().toString(36)}@silapa.local`;
   const second = await provisionFirebaseAuthUser(rotatedEmail, password);

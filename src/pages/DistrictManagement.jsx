@@ -229,7 +229,7 @@ const DistrictManagement = ({ setCurrentPath, currentPath }) => {
       return;
     }
 
-    const res = appointNetworkAdmin({
+    const res = await appointNetworkAdmin({
       ...appointForm,
       loginId: appointForm.loginId || appointForm.email.split('@')[0],
     });
@@ -251,7 +251,11 @@ const DistrictManagement = ({ setCurrentPath, currentPath }) => {
       variant: 'danger',
     });
     if (!ok) return;
-    deleteAppointedUser(uid);
+    const res = await deleteAppointedUser(uid);
+    if (!res?.success) {
+      addToast(res?.message || 'ไม่สามารถยกเลิกสิทธิ์ได้', 'error');
+      return;
+    }
     addToast('ยกเลิกสิทธิ์เรียบร้อยแล้ว', 'info');
   };
 
