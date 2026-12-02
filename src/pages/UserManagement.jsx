@@ -81,6 +81,7 @@ const UserManagement = ({ setCurrentPath }) => {
   // Add / Edit Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState(null);
+  const [isDistrictScorerModal, setIsDistrictScorerModal] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [schoolSearch, setSchoolSearch] = useState('');
   const isActorSuperAdmin = useMemo(
@@ -155,6 +156,7 @@ const UserManagement = ({ setCurrentPath }) => {
   const openCreateModal = (defaultRole = ROLES.NETWORK_ADMIN, defaultStage = 'network') => {
     const isDistrictScorer = defaultRole === ROLES.SCORER && defaultStage === 'district';
     setEditingUser(null);
+    setIsDistrictScorerModal(isDistrictScorer);
     setShowPassword(false);
     setSchoolSearch('');
     setFormData({
@@ -180,6 +182,7 @@ const UserManagement = ({ setCurrentPath }) => {
 
   const openEditModal = (target) => {
     setEditingUser(target);
+    setIsDistrictScorerModal(false);
     setShowPassword(false);
     setSchoolSearch('');
     const targetRoles = getUserRoles(target);
@@ -799,15 +802,33 @@ const UserManagement = ({ setCurrentPath }) => {
           <div className="bg-white p-6 sm:p-7 rounded-3xl border border-slate-200 max-w-lg w-full space-y-5 shadow-2xl my-auto max-h-[90dvh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2.5">
-                <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center">
-                  {editingUser ? <Edit3 className="w-5 h-5" /> : <Plus className="w-5 h-5" />}
+                <div className={`w-10 h-10 rounded-xl border flex items-center justify-center ${
+                  isDistrictScorerModal && !editingUser
+                    ? 'bg-purple-50 border-purple-200 text-purple-600'
+                    : 'bg-amber-50 border-amber-200 text-amber-600'
+                }`}>
+                  {editingUser ? (
+                    <Edit3 className="w-5 h-5" />
+                  ) : isDistrictScorerModal ? (
+                    <ClipboardCheck className="w-5 h-5" />
+                  ) : (
+                    <Plus className="w-5 h-5" />
+                  )}
                 </div>
                 <div>
                   <h3 className="text-lg font-bold text-slate-900 font-prompt">
-                    {editingUser ? 'แก้ไขข้อมูล & สิทธิ์ผู้ใช้งาน' : 'เพิ่มผู้ใช้งาน / แอดมินใหม่'}
+                    {editingUser
+                      ? 'แก้ไขข้อมูล & สิทธิ์ผู้ใช้งาน'
+                      : isDistrictScorerModal
+                      ? 'แต่งตั้งเจ้าหน้าที่บันทึกคะแนนระดับเขตพื้นที่'
+                      : 'เพิ่มผู้ใช้งาน / แอดมินใหม่'}
                   </h3>
                   <p className="text-xs text-slate-500 font-sarabun">
-                    {editingUser ? `แก้ไขบัญชี ${editingUser.displayName}` : 'สร้างบัญชีแอดมินทุกระดับ (บันทึกลง Firestore)'}
+                    {editingUser
+                      ? `แก้ไขบัญชี ${editingUser.displayName}`
+                      : isDistrictScorerModal
+                      ? `แต่งตั้งโดยแอดมินเขต / แอดมินสูงสุด • โควตา ${activeDistrictScorers}/${SCORER_QUOTA.district} คน`
+                      : 'สร้างบัญชีแอดมินทุกระดับ (บันทึกลง Firestore)'}
                   </p>
                 </div>
               </div>
@@ -821,58 +842,70 @@ const UserManagement = ({ setCurrentPath }) => {
             </div>
 
             <form onSubmit={handleSubmitModal} autoComplete="off" className="space-y-4 text-sm font-sarabun max-h-[75vh] overflow-y-auto pr-1">
-              {/* Multi-Role Selector & Status */}
-              <div className="space-y-3">
-                <div>
-                  <label className="text-slate-800 block mb-1.5 font-bold text-xs sm:text-sm">
-                    บทบาทที่ถือในระบบ (เลือกได้หลายบทบาทพร้อมกัน) *
-                  </label>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {ROLE_ORDER.filter((r) => isActorSuperAdmin || r !== ROLES.SUPER_ADMIN).map(r => {
-                      const meta = ROLE_META[r];
-                      const checked = formData.roles.includes(r);
-                      const disabledSelf = isEditingSelf && r === ROLES.SUPER_ADMIN;
-                      return (
-                        <label
-                          key={r}
-                          className={`p-2.5 rounded-xl border flex items-center gap-2 cursor-pointer transition-all ${
-                            checked
-                              ? `${meta.colorBg} ${meta.colorBorder} ring-2 ring-blue-100`
-                              : 'bg-slate-50/70 border-slate-200 hover:bg-slate-50'
-                          } ${disabledSelf ? 'opacity-60 cursor-not-allowed' : ''}`}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            disabled={disabledSelf}
-                            onChange={() => toggleFormRole(r)}
-                            className="w-4 h-4 rounded text-blue-600"
-                          />
-                          <span className="inline-flex items-center gap-1.5 text-xs font-bold font-prompt text-slate-800">
-                            <RoleIcon role={r} className={`w-3.5 h-3.5 shrink-0 ${meta.colorText}`} />
-                            <span>{meta.label}</span>
-                          </span>
-                        </label>
-                      );
-                    })}
+              {/* Role Banner for Dedicated District Scorer Modal OR Multi-Role Selector for General User Modal */}
+              {isDistrictScorerModal && !editingUser ? (
+                <div className="p-3 rounded-2xl bg-purple-50/75 border border-purple-200 flex items-center justify-between gap-2 flex-wrap text-purple-900">
+                  <div className="flex items-center gap-2 text-xs sm:text-sm font-bold font-prompt">
+                    <RoleIcon role={ROLES.SCORER} className="w-4 h-4 shrink-0 text-purple-600" />
+                    <span>บทบาท: เจ้าหน้าที่บันทึกคะแนนระดับเขตพื้นที่</span>
+                  </div>
+                  <span className="text-[11px] font-semibold text-purple-700">
+                    ไม่สังกัดเครือข่าย • สูงสุด {SCORER_QUOTA.district} คน
+                  </span>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <div>
+                    <label className="text-slate-800 block mb-1.5 font-bold text-xs sm:text-sm">
+                      บทบาทที่ถือในระบบ (เลือกได้หลายบทบาทพร้อมกัน) *
+                    </label>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {ROLE_ORDER.filter((r) => isActorSuperAdmin || r !== ROLES.SUPER_ADMIN).map(r => {
+                        const meta = ROLE_META[r];
+                        const checked = formData.roles.includes(r);
+                        const disabledSelf = isEditingSelf && r === ROLES.SUPER_ADMIN;
+                        return (
+                          <label
+                            key={r}
+                            className={`p-2.5 rounded-xl border flex items-center gap-2 cursor-pointer transition-all ${
+                              checked
+                                ? `${meta.colorBg} ${meta.colorBorder} ring-2 ring-blue-100`
+                                : 'bg-slate-50/70 border-slate-200 hover:bg-slate-50'
+                            } ${disabledSelf ? 'opacity-60 cursor-not-allowed' : ''}`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              disabled={disabledSelf}
+                              onChange={() => toggleFormRole(r)}
+                              className="w-4 h-4 rounded text-blue-600"
+                            />
+                            <span className="inline-flex items-center gap-1.5 text-xs font-bold font-prompt text-slate-800">
+                              <RoleIcon role={r} className={`w-3.5 h-3.5 shrink-0 ${meta.colorText}`} />
+                              <span>{meta.label}</span>
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="text-slate-800 block mb-1.5 font-bold text-xs sm:text-sm">สถานะบัญชี *</label>
+                    <select
+                      value={formData.status}
+                      disabled={isEditingSelf}
+                      onChange={e => setFormData(prev => ({ ...prev, status: e.target.value }))}
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-800 text-sm focus:outline-none focus:border-blue-500 disabled:opacity-60 cursor-pointer"
+                    >
+                      <option value="active">✅ ใช้งานปกติ (Active)</option>
+                      <option value="pending">⏳ รออนุมัติ (Pending)</option>
+                      <option value="suspended">⛔ ระงับชั่วคราว (Suspended)</option>
+                      <option value="rejected">❌ ปฏิเสธ (Rejected)</option>
+                    </select>
                   </div>
                 </div>
-
-                <div>
-                  <label className="text-slate-800 block mb-1.5 font-bold text-xs sm:text-sm">สถานะบัญชี *</label>
-                  <select
-                    value={formData.status}
-                    disabled={isEditingSelf}
-                    onChange={e => setFormData(prev => ({ ...prev, status: e.target.value }))}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-800 text-sm focus:outline-none focus:border-blue-500 disabled:opacity-60 cursor-pointer"
-                  >
-                    <option value="active">✅ ใช้งานปกติ (Active)</option>
-                    <option value="pending">⏳ รออนุมัติ (Pending)</option>
-                    <option value="suspended">⛔ ระงับชั่วคราว (Suspended)</option>
-                    <option value="rejected">❌ ปฏิเสธ (Rejected)</option>
-                  </select>
-                </div>
-              </div>
+              )}
 
               {isEditingSelf && (
                 <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
@@ -1029,29 +1062,35 @@ const UserManagement = ({ setCurrentPath }) => {
                     <div className="flex items-center justify-between gap-2 flex-wrap">
                       <label className="text-purple-900 font-bold text-xs sm:text-sm flex items-center gap-1.5">
                         <ClipboardCheck className="w-4 h-4 text-purple-600" />
-                        <span>ระดับและหมวดกิจกรรมเจ้าหน้าที่บันทึกคะแนน</span>
+                        <span>
+                          {isDistrictScorerModal && !editingUser
+                            ? 'หมวดกิจกรรมที่รับผิดชอบ (ระดับเขตพื้นที่)'
+                            : 'ระดับและหมวดกิจกรรมเจ้าหน้าที่บันทึกคะแนน'}
+                        </span>
                       </label>
-                      <select
-                        value={formData.assignedStage}
-                        onChange={(e) => {
-                          const nextStage = e.target.value;
-                          setFormData((prev) => ({
-                            ...prev,
-                            assignedStage: nextStage,
-                            network:
-                              nextStage === 'district' &&
-                              !prev.roles.includes(ROLES.NETWORK_ADMIN) &&
-                              !prev.roles.includes(ROLES.SCHOOL_ADMIN)
-                                ? ''
-                                : prev.network || networks[0] || '',
-                          }));
-                        }}
-                        className="px-2.5 py-1 rounded-lg bg-white border border-purple-200 text-xs font-bold text-purple-800 cursor-pointer"
-                      >
-                        <option value="district">ระดับเขตพื้นที่ (สูงสุด {SCORER_QUOTA.district} คน)</option>
-                        <option value="network">ระดับเครือข่าย (สูงสุด {SCORER_QUOTA.network} คน/เครือข่าย)</option>
-                        <option value="both">ทั้งสองระดับ</option>
-                      </select>
+                      {!(isDistrictScorerModal && !editingUser) && (
+                        <select
+                          value={formData.assignedStage}
+                          onChange={(e) => {
+                            const nextStage = e.target.value;
+                            setFormData((prev) => ({
+                              ...prev,
+                              assignedStage: nextStage,
+                              network:
+                                nextStage === 'district' &&
+                                !prev.roles.includes(ROLES.NETWORK_ADMIN) &&
+                                !prev.roles.includes(ROLES.SCHOOL_ADMIN)
+                                  ? ''
+                                  : prev.network || networks[0] || '',
+                            }));
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-white border border-purple-200 text-xs font-bold text-purple-800 cursor-pointer"
+                        >
+                          <option value="district">ระดับเขตพื้นที่ (สูงสุด {SCORER_QUOTA.district} คน)</option>
+                          <option value="network">ระดับเครือข่าย (สูงสุด {SCORER_QUOTA.network} คน/เครือข่าย)</option>
+                          <option value="both">ทั้งสองระดับ</option>
+                        </select>
+                      )}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
@@ -1289,10 +1328,22 @@ const UserManagement = ({ setCurrentPath }) => {
                 <button
                   type="submit"
                   disabled={isSavingUser}
-                  className="px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm shadow-md flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+                  className={`px-6 py-2.5 rounded-xl text-white font-bold text-sm shadow-md flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-60 disabled:cursor-not-allowed ${
+                    isDistrictScorerModal && !editingUser
+                      ? 'bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700'
+                      : 'bg-blue-600 hover:bg-blue-700'
+                  }`}
                 >
                   <Save className="w-4 h-4" />
-                  <span>{isSavingUser ? 'กำลังบันทึก...' : editingUser ? 'บันทึกการแก้ไข' : 'สร้างบัญชีผู้ใช้'}</span>
+                  <span>
+                    {isSavingUser
+                      ? 'กำลังบันทึก...'
+                      : editingUser
+                      ? 'บันทึกการแก้ไข'
+                      : isDistrictScorerModal
+                      ? 'แต่งตั้งเจ้าหน้าที่คะแนนเขต'
+                      : 'สร้างบัญชีผู้ใช้'}
+                  </span>
                 </button>
               </div>
             </form>

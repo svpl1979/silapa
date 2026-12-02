@@ -698,7 +698,26 @@ const NetworkUsersAndScorers = ({ networkName, stageScope = 'network', canManage
       )}
 
       {/* Create / Edit & Assign Scorer Modal */}
-      {isModalOpen && (
+      {isModalOpen && (() => {
+        const isPureScorerModal = form.roles.length === 1 && form.roles[0] === ROLES.SCORER;
+        const isPureSchoolModal = form.roles.length === 1 && form.roles[0] === ROLES.SCHOOL_ADMIN;
+        const isLegacyMultiRole = Boolean(editingTarget && form.roles.length > 1);
+
+        const modalTitle = editingTarget
+          ? isPureScorerModal
+            ? `แก้ไข & มอบหมายงานเจ้าหน้าที่คะแนน: ${editingTarget.displayName}`
+            : isPureSchoolModal
+            ? `แก้ไขบัญชีแอดมินโรงเรียน: ${editingTarget.displayName}`
+            : `ตั้งค่าผู้ใช้ & มอบหมายงาน: ${editingTarget.displayName}`
+          : isPureScorerModal
+          ? 'แต่งตั้งเจ้าหน้าที่บันทึกคะแนน (ระดับเครือข่าย)'
+          : 'เพิ่มบัญชีแอดมินโรงเรียน';
+
+        const modalSubtitle = isPureScorerModal
+          ? `เครือข่าย: ${networkName} • โควตา ${activeNetworkScorers}/${SCORER_QUOTA.network} คน (แต่งตั้งโดยแอดมินเครือข่าย)`
+          : `เครือข่าย: ${networkName}`;
+
+        return (
         <div
           className="fixed inset-0 z-[120] bg-slate-900/45 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto"
           onClick={() => setIsModalOpen(false)}
@@ -709,15 +728,19 @@ const NetworkUsersAndScorers = ({ networkName, stageScope = 'network', canManage
           >
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2.5">
-                <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-purple-600 to-indigo-600 text-white flex items-center justify-center">
-                  <UserCog className="w-5 h-5" />
+                <div className={`w-10 h-10 rounded-2xl text-white flex items-center justify-center ${
+                  isPureSchoolModal
+                    ? 'bg-gradient-to-br from-blue-600 to-cyan-600'
+                    : 'bg-gradient-to-br from-purple-600 to-indigo-600'
+                }`}>
+                  {isPureSchoolModal ? <School className="w-5 h-5" /> : <ClipboardCheck className="w-5 h-5" />}
                 </div>
                 <div>
                   <h3 className="text-lg font-extrabold text-slate-900 font-prompt">
-                    {editingTarget ? `ตั้งค่าผู้ใช้ & มอบหมายงาน: ${editingTarget.displayName}` : 'สร้างบัญชีผู้ใช้ / เจ้าหน้าที่กรอกคะแนน'}
+                    {modalTitle}
                   </h3>
                   <p className="text-xs text-slate-500 font-sarabun">
-                    เครือข่าย: {networkName} • สามารถเลือกถือหลายบทบาทในบัญชีเดียวได้
+                    {modalSubtitle}
                   </p>
                 </div>
               </div>
@@ -731,42 +754,63 @@ const NetworkUsersAndScorers = ({ networkName, stageScope = 'network', canManage
             </div>
 
             <form onSubmit={handleSave} autoComplete="off" className="space-y-4 text-sm font-sarabun max-h-[75vh] overflow-y-auto pr-1">
-              {/* Multi-Role Checkboxes */}
-              <div className="space-y-1.5">
-                <label className="block text-xs font-bold font-prompt text-slate-700">
-                  บทบาทที่ถือในระบบ (เลือกได้มากกว่า 1 บทบาท) *
-                </label>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {[ROLES.SCORER, ROLES.SCHOOL_ADMIN].map((r) => {
-                    const meta = ROLE_META[r];
-                    const checked = form.roles.includes(r);
-                    return (
-                      <label
-                        key={r}
-                        className={`p-3 rounded-2xl border flex items-start gap-2.5 cursor-pointer transition-all ${
-                          checked
-                            ? `${meta.colorBg} ${meta.colorBorder} ring-2 ring-blue-100`
-                            : 'bg-slate-50/70 border-slate-200 hover:bg-slate-50'
-                        }`}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => toggleRoleInForm(r)}
-                          className="mt-0.5 w-4 h-4 rounded text-purple-600 focus:ring-purple-500"
-                        />
-                        <div>
-                          <p className="flex items-center gap-1.5 text-xs sm:text-sm font-bold font-prompt text-slate-900">
-                            <RoleIcon role={r} className={`w-4 h-4 shrink-0 ${meta.colorText}`} />
-                            <span>{meta.label}</span>
-                          </p>
-                          <p className="text-[11px] text-slate-500">{meta.description}</p>
-                        </div>
-                      </label>
-                    );
-                  })}
+              {/* Role Display: Clean locked banner for dedicated Scorer / School Admin forms; checkboxes only for legacy multi-role accounts */}
+              {isLegacyMultiRole ? (
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-bold font-prompt text-slate-700">
+                    บทบาทที่ถือในระบบ (บัญชีเดิมที่ถือหลายบทบาท) *
+                  </label>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {[ROLES.SCORER, ROLES.SCHOOL_ADMIN].map((r) => {
+                      const meta = ROLE_META[r];
+                      const checked = form.roles.includes(r);
+                      return (
+                        <label
+                          key={r}
+                          className={`p-3 rounded-2xl border flex items-start gap-2.5 cursor-pointer transition-all ${
+                            checked
+                              ? `${meta.colorBg} ${meta.colorBorder} ring-2 ring-blue-100`
+                              : 'bg-slate-50/70 border-slate-200 hover:bg-slate-50'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleRoleInForm(r)}
+                            className="mt-0.5 w-4 h-4 rounded text-purple-600 focus:ring-purple-500"
+                          />
+                          <div>
+                            <p className="flex items-center gap-1.5 text-xs sm:text-sm font-bold font-prompt text-slate-900">
+                              <RoleIcon role={r} className={`w-4 h-4 shrink-0 ${meta.colorText}`} />
+                              <span>{meta.label}</span>
+                            </p>
+                            <p className="text-[11px] text-slate-500">{meta.description}</p>
+                          </div>
+                        </label>
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <div className={`p-3 rounded-2xl border flex items-center justify-between gap-2 flex-wrap ${
+                  isPureSchoolModal
+                    ? 'bg-blue-50/70 border-blue-200 text-blue-900'
+                    : 'bg-purple-50/70 border-purple-200 text-purple-900'
+                }`}>
+                  <div className="flex items-center gap-2 text-xs sm:text-sm font-bold font-prompt">
+                    <RoleIcon
+                      role={isPureSchoolModal ? ROLES.SCHOOL_ADMIN : ROLES.SCORER}
+                      className={`w-4 h-4 shrink-0 ${isPureSchoolModal ? 'text-blue-600' : 'text-purple-600'}`}
+                    />
+                    <span>
+                      บทบาท: {isPureSchoolModal ? 'แอดมินโรงเรียน' : 'เจ้าหน้าที่บันทึกคะแนน (ระดับเครือข่าย)'}
+                    </span>
+                  </div>
+                  <span className="text-[11px] font-semibold opacity-80">
+                    {isPureSchoolModal ? 'จัดการข้อมูลการสมัครและเกียรติบัตรโรงเรียน' : `จำกัดไม่เกิน ${SCORER_QUOTA.network} คนต่อเครือข่าย`}
+                  </span>
+                </div>
+              )}
 
               {/* School Picker if school_admin checked */}
               {form.roles.includes(ROLES.SCHOOL_ADMIN) && (
@@ -1029,16 +1073,29 @@ const NetworkUsersAndScorers = ({ networkName, stageScope = 'network', canManage
                 <button
                   type="submit"
                   disabled={isSavingUser}
-                  className="px-6 py-2.5 rounded-full bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white font-bold text-xs sm:text-sm shadow-md flex items-center gap-1.5 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+                  className={`px-6 py-2.5 rounded-full text-white font-bold text-xs sm:text-sm shadow-md flex items-center gap-1.5 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
+                    isPureSchoolModal
+                      ? 'bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-700 hover:to-cyan-700'
+                      : 'bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700'
+                  }`}
                 >
                   <Save className="w-4 h-4" />
-                  <span>{isSavingUser ? 'กำลังบันทึก...' : editingTarget ? 'บันทึกการตั้งค่า' : 'สร้างบัญชีผู้ใช้'}</span>
+                  <span>
+                    {isSavingUser
+                      ? 'กำลังบันทึก...'
+                      : editingTarget
+                      ? 'บันทึกการตั้งค่า'
+                      : isPureScorerModal
+                      ? 'แต่งตั้งเจ้าหน้าที่คะแนน'
+                      : 'สร้างบัญชีแอดมินโรงเรียน'}
+                  </span>
                 </button>
               </div>
             </form>
           </div>
         </div>
-      )}
+        );
+      })()}
     </div>
   );
 };
