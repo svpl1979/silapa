@@ -5,7 +5,7 @@ import { useToast } from '../context/ToastContext';
 import {
   LogOut, ShieldCheck, Menu,
   UserCircle, ChevronDown, Building2, Building,
-  School, ChevronRight, ClipboardCheck, Mail, GraduationCap, Palette, Check
+  School, ChevronRight, ClipboardCheck, Mail, GraduationCap, Palette, Check, Info
 } from 'lucide-react';
 import emblemImg from '../assets/emblem.png';
 import AccountGmailModal from './AccountGmailModal';
@@ -154,8 +154,22 @@ const Navbar = ({ currentPath, setCurrentPath, toggleSidebar }) => {
               )}
             </div>
 
-            {/* Right Side: Account Controls Only */}
+            {/* Right Side: Account Controls & About Link */}
             <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setCurrentPath('/about')}
+                className={`flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-full text-xs sm:text-sm border transition-all whitespace-nowrap shrink-0 cursor-pointer font-prompt ${
+                  currentPathBase === '/about'
+                    ? 'bg-white text-blue-700 border-white shadow-sm font-extrabold'
+                    : 'bg-white/10 hover:bg-white/20 text-white border-white/50 backdrop-blur-xs font-semibold'
+                }`}
+                title="เกี่ยวกับระบบและทีมพัฒนา"
+              >
+                <Info className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                <span className="whitespace-nowrap">เกี่ยวกับ</span>
+              </button>
+
               {user ? (
                 <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
                   {/* Admin Theme Color Switcher (Blue / Green / Pink / Purple) */}

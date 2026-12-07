@@ -31,6 +31,7 @@ const ReportsHub = lazyWithRetry(() => import('./pages/ReportsHub'));
 const SchoolDashboard = lazyWithRetry(() => import('./pages/SchoolDashboard'));
 const MatchDayDocs = lazyWithRetry(() => import('./pages/MatchDayDocs'));
 const RegistrationSummary = lazyWithRetry(() => import('./pages/RegistrationSummary'));
+const About = lazyWithRetry(() => import('./pages/About'));
 
 const PageLoader = () => (
   <div className="flex flex-col items-center justify-center py-24 gap-3 text-slate-500">
@@ -144,6 +145,8 @@ const AppContent = () => {
         return <Admin setCurrentPath={setCurrentPath} />;
       case '/login':
         return <Login setCurrentPath={setCurrentPath} currentPath={currentPath} />;
+      case '/about':
+        return <About setCurrentPath={setCurrentPath} />;
       default:
         return hasEnteredPortal ? (
           <Landing

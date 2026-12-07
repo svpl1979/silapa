@@ -5,7 +5,7 @@ import {
   Trophy, UserPlus, Users, Award,
   Download, CheckCircle, X, LogIn, LogOut, Settings, Palette,
   BarChart3, ChevronRight, ChevronLeft, Building2, Building, Layers,
-  Home, UserCog, Menu, School, UserCheck, Send, Megaphone, Pin, ExternalLink, ArrowRight, Lock, ClipboardCheck, FileEdit, FileText, Calendar, Camera, Mail
+  Home, UserCog, Menu, School, UserCheck, Send, Megaphone, Pin, ExternalLink, ArrowRight, Lock, ClipboardCheck, FileEdit, FileText, Calendar, Camera, Mail, Info
 } from 'lucide-react';
 import { ModernTopicIcon } from '../utils/topicIcons';
 import { NEWS_CATEGORIES, getEffectiveAnnouncements } from '../utils/announcements';
@@ -195,10 +195,12 @@ const Sidebar = ({ currentPath, setCurrentPath, isOpen, onClose }) => {
         { label: 'ดาวน์โหลดเกียรติบัตร', path: '/download', icon: Download },
         { label: 'ตรวจสอบเกียรติบัตร (QR)', path: '/verify', icon: CheckCircle },
         { label: 'กรรมการตัดสิน / รับสมัคร', path: '/committees', icon: UserCheck },
+        { label: 'เกี่ยวกับระบบ & ทีมพัฒนา', path: '/about', icon: Info },
         { label: 'ข่าวประชาสัมพันธ์', action: () => setIsNewsModalOpen(true), icon: Megaphone, badge: 'ใหม่' },
       ]
     : [
         { label: 'กรรมการตัดสิน / รับสมัคร', path: '/committees', icon: UserCheck },
+        { label: 'เกี่ยวกับระบบ & ทีมพัฒนา', path: '/about', icon: Info },
         { label: 'ข่าวประชาสัมพันธ์', action: () => setIsNewsModalOpen(true), icon: Megaphone, badge: 'ใหม่' },
       ];
 

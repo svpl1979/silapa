@@ -38,6 +38,13 @@ import {
   getNetworkScheduleStatus,
 } from '../utils/scheduleUtils';
 import { isChunkLoadError, reloadOnceForChunkError } from '../utils/lazyWithRetry';
+import {
+  ABOUT_TEAM_GROUPS,
+  DEFAULT_ABOUT_TEAM,
+  getEffectiveAboutTeam,
+  getThaiInitials,
+  findMatchingUserPhoto,
+} from '../data/aboutTeamData';
 
 describe('computeAwardLevel (เกณฑ์เหรียญรางวัลระดับ สพฐ.)', () => {
   it('assigns Gold / Silver / Bronze / Participation accurately at boundary scores', () => {
@@ -596,5 +603,70 @@ describe('Firebase Auth Helpers & Published Results Projection (Batch 2)', () =>
     const rankedDistinct = sortAndRankResults(distinctTop, true);
     expect(rankedDistinct.find((r) => r.id === 'r1')?.rank).toBe(1);
     expect(rankedDistinct.find((r) => r.id === 'r1')?.isSelectedForDistrict).toBe(true);
+  });
+
+  it('orders About team groups (developer -> district_admin -> advisor) and pulls Gmail/name photos', () => {
+    expect(ABOUT_TEAM_GROUPS.map((g) => g.id)).toEqual([
+      'developer',
+      'district_admin',
+      'advisor',
+    ]);
+
+    expect(DEFAULT_ABOUT_TEAM).toHaveLength(10);
+    const devs = DEFAULT_ABOUT_TEAM.filter((m) => m.group === 'developer');
+    const admins = DEFAULT_ABOUT_TEAM.filter((m) => m.group === 'district_admin');
+    const advisors = DEFAULT_ABOUT_TEAM.filter((m) => m.group === 'advisor');
+
+    expect(devs).toHaveLength(3);
+    expect(devs[0].name).toBe('นายศิวพล ลันละนา');
+    expect(devs[0].isLead).toBe(true);
+    expect(admins).toHaveLength(4);
+    expect(advisors).toHaveLength(3);
+
+    // Falls back to defaults when settings.aboutTeam is empty, overrides when provided
+    expect(getEffectiveAboutTeam({})).toHaveLength(10);
+    expect(
+      getEffectiveAboutTeam({
+        aboutTeam: [{ id: 'custom-1', group: 'developer', name: 'ทดสอบ ระบบ' }],
+      })
+    ).toEqual([{ id: 'custom-1', group: 'developer', name: 'ทดสอบ ระบบ' }]);
+
+    expect(getThaiInitials('จ่าอากาศโทหญิงจันทิมา วงษ์กัณหา')).toBe('จว');
+
+    const mockUsers = [
+      {
+        uid: 'u-1',
+        displayName: 'ศิวพล ลันละนา',
+        linkedGmail: 'Sivapol.Dev@gmail.com',
+        googlePhotoURL: 'https://lh3.googleusercontent.com/sivapol.jpg',
+      },
+      {
+        uid: 'u-2',
+        displayName: 'นางสาวกรณิกา โอบอ้อม',
+        email: 'kornika@school.ac.th',
+        googlePhotoURL: 'https://lh3.googleusercontent.com/kornika.jpg',
+      },
+    ];
+
+    // Match by linkedEmail case-insensitively
+    const byEmailMatch = findMatchingUserPhoto(
+      { name: 'Someone Else', linkedEmail: 'sivapol.dev@gmail.com' },
+      mockUsers
+    );
+    expect(byEmailMatch?.photoUrl).toBe('https://lh3.googleusercontent.com/sivapol.jpg');
+
+    // Fallback to Thai name matching ignoring honorifics
+    const byNameMatch = findMatchingUserPhoto(
+      { name: 'นายศิวพล ลันละนา', linkedEmail: '' },
+      mockUsers
+    );
+    expect(byNameMatch?.photoUrl).toBe('https://lh3.googleusercontent.com/sivapol.jpg');
+    expect(byNameMatch?.matchedEmail).toBe('Sivapol.Dev@gmail.com');
+
+    const byNameMatch2 = findMatchingUserPhoto(
+      { name: 'นางสาวกรณิกา โอบอ้อม', linkedEmail: '' },
+      mockUsers
+    );
+    expect(byNameMatch2?.photoUrl).toBe('https://lh3.googleusercontent.com/kornika.jpg');
   });
 });
