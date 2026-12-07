@@ -33,6 +33,7 @@ export const DEFAULT_ABOUT_TEAM = [
     position: 'ครู รร.บ้านน้ำคำน้อย',
     duty: 'พัฒนาระบบ',
     isLead: true,
+    leadLabel: 'หัวหน้าทีมพัฒนา',
     linkedEmail: '',
     photoUrl: '',
   },
@@ -43,6 +44,7 @@ export const DEFAULT_ABOUT_TEAM = [
     position: 'ครู รร.บ้านทุ่งนางโอกฯ',
     duty: 'พัฒนาระบบ',
     isLead: false,
+    leadLabel: '',
     linkedEmail: '',
     photoUrl: '',
   },
@@ -53,6 +55,7 @@ export const DEFAULT_ABOUT_TEAM = [
     position: 'ครู รร.ชุมชนกู่จาน',
     duty: 'พัฒนาระบบ',
     isLead: false,
+    leadLabel: '',
     linkedEmail: '',
     photoUrl: '',
   },
@@ -65,6 +68,7 @@ export const DEFAULT_ABOUT_TEAM = [
     position: 'ครู รร.เมืองยโสธร',
     duty: 'แอดมินเขตพื้นที่',
     isLead: false,
+    leadLabel: '',
     linkedEmail: '',
     photoUrl: '',
   },
@@ -75,6 +79,7 @@ export const DEFAULT_ABOUT_TEAM = [
     position: 'ครู รร.ชุมชนหนองคูฯ',
     duty: 'แอดมินเขตพื้นที่',
     isLead: false,
+    leadLabel: '',
     linkedEmail: '',
     photoUrl: '',
   },
@@ -85,6 +90,7 @@ export const DEFAULT_ABOUT_TEAM = [
     position: 'ครู รร.บ้านดู่ทุ่งคำบอน',
     duty: 'แอดมินเขตพื้นที่',
     isLead: false,
+    leadLabel: '',
     linkedEmail: '',
     photoUrl: '',
   },
@@ -95,6 +101,7 @@ export const DEFAULT_ABOUT_TEAM = [
     position: 'ครู รร.บ้านเขื่องคำฯ',
     duty: 'แอดมินเขตพื้นที่',
     isLead: false,
+    leadLabel: '',
     linkedEmail: '',
     photoUrl: '',
   },
@@ -107,6 +114,7 @@ export const DEFAULT_ABOUT_TEAM = [
     position: 'ผอ.รร.บ้านยางน้อย',
     duty: 'ที่ปรึกษาระบบ',
     isLead: false,
+    leadLabel: '',
     linkedEmail: '',
     photoUrl: '',
   },
@@ -117,6 +125,7 @@ export const DEFAULT_ABOUT_TEAM = [
     position: 'ผอ.รร.บ้านกุดระหวี่',
     duty: 'ที่ปรึกษาระบบ',
     isLead: false,
+    leadLabel: '',
     linkedEmail: '',
     photoUrl: '',
   },
@@ -127,6 +136,7 @@ export const DEFAULT_ABOUT_TEAM = [
     position: 'ผอ.รร.ชุมชนบ้านสำโรง',
     duty: 'ที่ปรึกษาระบบ',
     isLead: false,
+    leadLabel: '',
     linkedEmail: '',
     photoUrl: '',
   },
@@ -140,6 +150,13 @@ export const getEffectiveAboutTeam = (settings) => {
     return settings.aboutTeam.map((m) => ({ ...m }));
   }
   return cloneDefaultAboutTeam();
+};
+
+export const getMemberBadgeText = (member) => {
+  if (typeof member?.leadLabel === 'string') {
+    return member.leadLabel.trim();
+  }
+  return member?.isLead ? 'หัวหน้าทีมพัฒนา' : '';
 };
 
 const THAI_HONORIFIC_REGEX =

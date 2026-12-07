@@ -9,6 +9,7 @@ import {
   ABOUT_TEAM_GROUPS,
   cloneDefaultAboutTeam,
   getEffectiveAboutTeam,
+  getMemberBadgeText,
   getThaiInitials,
   findMatchingUserPhoto,
 } from '../data/aboutTeamData';
@@ -72,7 +73,11 @@ const MemberCard = ({ member, theme, isSuperAdmin, onEdit, onDelete }) => {
 
   const hasValidPhoto = Boolean(member.photoUrl) && !imgError;
   const initials = getThaiInitials(member.name);
-  const displayDuty = String(member.duty || '').replace(/\s*\(หัวหน้า\)\s*/g, '').trim();
+  const badgeText = getMemberBadgeText(member);
+  const displayDuty =
+    typeof member?.leadLabel === 'string'
+      ? String(member.duty || '').trim()
+      : String(member.duty || '').replace(/\s*\(หัวหน้า\)\s*/g, '').trim();
 
   return (
     <div
@@ -138,11 +143,11 @@ const MemberCard = ({ member, theme, isSuperAdmin, onEdit, onDelete }) => {
         )}
       </div>
 
-      {/* Lead Developer Crown Badge */}
-      {member.isLead && (
+      {/* Highlight / Role Crown Badge */}
+      {badgeText && (
         <span className="inline-flex items-center gap-1 px-2.5 py-0.5 mb-2 rounded-full text-[11px] font-bold font-prompt bg-gradient-to-r from-amber-100 to-yellow-100 text-amber-800 border border-amber-300/80 shadow-2xs">
           <Crown className="w-3 h-3 text-amber-600" />
-          <span>หัวหน้าทีมพัฒนา</span>
+          <span>{badgeText}</span>
         </span>
       )}
 
@@ -197,6 +202,7 @@ const About = ({ setCurrentPath }) => {
     position: '',
     duty: '',
     isLead: false,
+    leadLabel: '',
     linkedEmail: '',
     photoUrl: '',
   });
@@ -251,12 +257,18 @@ const About = ({ setCurrentPath }) => {
       position: '',
       duty: 'พัฒนาระบบ',
       isLead: false,
+      leadLabel: '',
       linkedEmail: '',
       photoUrl: '',
     });
   };
 
   const openEditModal = (member) => {
+    const cleanDuty =
+      typeof member?.leadLabel === 'string'
+        ? member.duty || ''
+        : String(member.duty || '').replace(/\s*\(หัวหน้า\)\s*/g, '').trim();
+    const initialBadge = getMemberBadgeText(member);
     setIsNewMember(false);
     setEditingMember(member);
     setFormState({
@@ -264,8 +276,9 @@ const About = ({ setCurrentPath }) => {
       group: member.group || 'developer',
       name: member.name || '',
       position: member.position || '',
-      duty: member.duty || '',
-      isLead: Boolean(member.isLead),
+      duty: cleanDuty,
+      isLead: Boolean(initialBadge),
+      leadLabel: initialBadge,
       linkedEmail: member.linkedEmail || '',
       photoUrl: member.photoUrl || '',
     });
@@ -340,13 +353,15 @@ const About = ({ setCurrentPath }) => {
       return;
     }
 
+    const cleanBadge = (formState.leadLabel || '').trim();
     const nextEntry = {
       id: formState.id || `member-${Date.now()}`,
       group: formState.group || 'developer',
       name: cleanName,
       position: formState.position.trim(),
       duty: formState.duty.trim(),
-      isLead: Boolean(formState.isLead),
+      isLead: Boolean(cleanBadge),
+      leadLabel: cleanBadge,
       linkedEmail: formState.linkedEmail.trim(),
       photoUrl: (formState.photoUrl || '').trim(),
     };
@@ -810,20 +825,63 @@ const About = ({ setCurrentPath }) => {
                     />
                   </div>
 
-                  <div className="sm:col-span-2">
-                    <label className="inline-flex items-center gap-2.5 cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        checked={formState.isLead}
-                        onChange={(e) =>
-                          setFormState((prev) => ({ ...prev, isLead: e.target.checked }))
-                        }
-                        className="w-4 h-4 rounded border-slate-300 text-amber-500 focus:ring-amber-400"
-                      />
-                      <span className="text-xs sm:text-sm font-bold font-prompt text-slate-700">
-                        แสดงป้ายกำกับ "หัวหน้าทีมพัฒนา"
-                      </span>
+                  <div className="sm:col-span-2 space-y-2">
+                    <label className="block text-xs font-bold font-prompt text-slate-700">
+                      ป้ายกำกับพิเศษเหนือชื่อ (กำหนดเองได้ • เว้นว่างหากไม่แสดง)
                     </label>
+                    <div className="relative">
+                      <Crown className="w-4 h-4 text-amber-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="text"
+                        value={formState.leadLabel}
+                        onChange={(e) =>
+                          setFormState((prev) => ({
+                            ...prev,
+                            leadLabel: e.target.value,
+                            isLead: Boolean(e.target.value.trim()),
+                          }))
+                        }
+                        placeholder="เช่น หัวหน้าทีมพัฒนา, ผู้ประสานงานหลัก, ที่ปรึกษากิตติมศักดิ์"
+                        className="w-full pl-9 pr-3.5 py-2 rounded-xl border border-slate-300 text-sm text-slate-800 font-prompt focus:outline-none focus:ring-2 focus:ring-amber-400"
+                      />
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {['หัวหน้าทีมพัฒนา', 'ผู้ประสานงานหลัก', 'ที่ปรึกษากิตติมศักดิ์'].map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() =>
+                            setFormState((prev) => ({
+                              ...prev,
+                              leadLabel: preset,
+                              isLead: true,
+                            }))
+                          }
+                          className={`px-2.5 py-1 rounded-full text-[11px] font-bold font-prompt border transition-colors cursor-pointer ${
+                            formState.leadLabel.trim() === preset
+                              ? 'bg-amber-100 text-amber-900 border-amber-300'
+                              : 'bg-slate-50 hover:bg-amber-50 text-slate-600 border-slate-200'
+                          }`}
+                        >
+                          {preset}
+                        </button>
+                      ))}
+                      {formState.leadLabel && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setFormState((prev) => ({
+                              ...prev,
+                              leadLabel: '',
+                              isLead: false,
+                            }))
+                          }
+                          className="px-2.5 py-1 rounded-full text-[11px] font-bold font-prompt bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 transition-colors cursor-pointer"
+                        >
+                          ไม่แสดงป้าย
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
 

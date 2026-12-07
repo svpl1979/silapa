@@ -42,6 +42,7 @@ import {
   ABOUT_TEAM_GROUPS,
   DEFAULT_ABOUT_TEAM,
   getEffectiveAboutTeam,
+  getMemberBadgeText,
   getThaiInitials,
   findMatchingUserPhoto,
 } from '../data/aboutTeamData';
@@ -668,5 +669,12 @@ describe('Firebase Auth Helpers & Published Results Projection (Batch 2)', () =>
       mockUsers
     );
     expect(byNameMatch2?.photoUrl).toBe('https://lh3.googleusercontent.com/kornika.jpg');
+
+    // Resolves custom badge text, explicit empty override, and legacy isLead fallback
+    expect(getMemberBadgeText({ leadLabel: 'ผู้ประสานงานหลัก', isLead: true })).toBe('ผู้ประสานงานหลัก');
+    expect(getMemberBadgeText({ leadLabel: '  ที่ปรึกษากิตติมศักดิ์  ', isLead: false })).toBe('ที่ปรึกษากิตติมศักดิ์');
+    expect(getMemberBadgeText({ leadLabel: '', isLead: true })).toBe('');
+    expect(getMemberBadgeText({ isLead: true })).toBe('หัวหน้าทีมพัฒนา');
+    expect(getMemberBadgeText({ isLead: false })).toBe('');
   });
 });
