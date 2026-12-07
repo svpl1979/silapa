@@ -20,82 +20,48 @@ import {
   Code2,
   Crown,
   GraduationCap,
-  Layers,
   Mail,
   Pencil,
   Plus,
-  QrCode,
   RefreshCw,
   RotateCcw,
   Save,
   ShieldCheck,
   Sparkles,
   Trash2,
-  Trophy,
   Upload,
-  UserCheck,
   X,
 } from 'lucide-react';
 
 const GROUP_THEME = {
   developer: {
     Icon: Code2,
-    topBar: 'from-blue-600 via-indigo-500 to-sky-500',
-    sectionBadge: 'bg-blue-50 text-blue-700 border-blue-200',
+    sectionBadge: 'bg-blue-50/90 text-blue-700 border-blue-200/80',
     iconWrap: 'bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-blue-500/25',
     avatarRing: 'from-blue-500 via-indigo-500 to-sky-400',
     avatarBg: 'from-blue-600 to-indigo-700',
-    dutyBadge: 'bg-blue-50 text-blue-700 border-blue-200/80',
-    cardGlow: 'hover:border-blue-300/80 hover:shadow-blue-900/10',
+    dutyBadge: 'bg-blue-50/85 text-blue-700 border-blue-200/80',
+    cardGlow: 'hover:border-blue-200/90 hover:shadow-blue-900/15',
   },
   district_admin: {
     Icon: ShieldCheck,
-    topBar: 'from-emerald-500 via-teal-500 to-cyan-500',
-    sectionBadge: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    sectionBadge: 'bg-emerald-50/90 text-emerald-700 border-emerald-200/80',
     iconWrap: 'bg-gradient-to-br from-emerald-500 to-teal-600 text-white shadow-emerald-500/25',
     avatarRing: 'from-emerald-500 via-teal-500 to-cyan-400',
     avatarBg: 'from-emerald-600 to-teal-700',
-    dutyBadge: 'bg-emerald-50 text-emerald-700 border-emerald-200/80',
-    cardGlow: 'hover:border-emerald-300/80 hover:shadow-emerald-900/10',
+    dutyBadge: 'bg-emerald-50/85 text-emerald-700 border-emerald-200/80',
+    cardGlow: 'hover:border-emerald-200/90 hover:shadow-emerald-900/15',
   },
   advisor: {
     Icon: GraduationCap,
-    topBar: 'from-amber-500 via-orange-500 to-yellow-500',
-    sectionBadge: 'bg-amber-50 text-amber-800 border-amber-200',
+    sectionBadge: 'bg-amber-50/90 text-amber-800 border-amber-200/80',
     iconWrap: 'bg-gradient-to-br from-amber-500 to-orange-500 text-white shadow-amber-500/25',
     avatarRing: 'from-amber-400 via-orange-500 to-yellow-500',
     avatarBg: 'from-amber-500 to-orange-600',
-    dutyBadge: 'bg-amber-50 text-amber-800 border-amber-200/80',
-    cardGlow: 'hover:border-amber-300/80 hover:shadow-amber-900/10',
+    dutyBadge: 'bg-amber-50/85 text-amber-800 border-amber-200/80',
+    cardGlow: 'hover:border-amber-200/90 hover:shadow-amber-900/15',
   },
 };
-
-const SYSTEM_HIGHLIGHTS = [
-  {
-    icon: Layers,
-    title: 'รับสมัครออนไลน์ 2 ระดับ',
-    desc: 'เชื่อมโยงข้อมูลตั้งแต่ระดับกลุ่มเครือข่ายสู่ระดับเขตพื้นที่อย่างไร้รอยต่อ',
-    color: 'text-blue-600 bg-blue-50 border-blue-100',
-  },
-  {
-    icon: Trophy,
-    title: 'บันทึกคะแนนและประกาศผล',
-    desc: 'คำนวณเหรียญรางวัล อันดับ และโอนตัวแทนอัตโนมัติแบบเรียลไทม์',
-    color: 'text-emerald-600 bg-emerald-50 border-emerald-100',
-  },
-  {
-    icon: QrCode,
-    title: 'เกียรติบัตรพร้อม QR Code',
-    desc: 'ออกแบบ พิมพ์ และตรวจสอบความถูกต้องของเกียรติบัตรออนไลน์ได้ทันที',
-    color: 'text-amber-600 bg-amber-50 border-amber-100',
-  },
-  {
-    icon: UserCheck,
-    title: 'ระบบสิทธิ์และผูกบัญชี Gmail',
-    desc: 'แบ่งสิทธิ์ปลอดภัยตามบทบาท พร้อมรองรับการเข้าสู่ระบบด้วยบัญชี Google',
-    color: 'text-purple-600 bg-purple-50 border-purple-100',
-  },
-];
 
 const MemberCard = ({ member, theme, isSuperAdmin, onEdit, onDelete }) => {
   const [imgError, setImgError] = useState(false);
@@ -109,10 +75,8 @@ const MemberCard = ({ member, theme, isSuperAdmin, onEdit, onDelete }) => {
 
   return (
     <div
-      className={`group relative bg-white/95 backdrop-blur-md rounded-[24px] border border-slate-200/80 shadow-sm hover:shadow-xl transition-all duration-300 overflow-hidden flex flex-col items-center text-center px-5 pt-7 pb-6 ${theme.cardGlow}`}
+      className={`group relative bg-white/60 hover:bg-white/78 backdrop-blur-xl rounded-4xl border border-white/80 ring-1 ring-inset ring-white/60 shadow-[0_12px_36px_-12px_rgba(15,44,103,0.14)] hover:shadow-[0_20px_48px_-12px_rgba(15,44,103,0.22)] hover:-translate-y-1 transition-all duration-300 overflow-hidden flex flex-col items-center text-center px-5 pt-7 pb-6 ${theme.cardGlow}`}
     >
-      {/* Top accent strip */}
-      <div className={`absolute top-0 inset-x-0 h-1.5 bg-gradient-to-r ${theme.topBar}`} />
 
       {/* Super Admin Quick Action Controls */}
       {isSuperAdmin && (
@@ -195,7 +159,7 @@ const MemberCard = ({ member, theme, isSuperAdmin, onEdit, onDelete }) => {
 
       {/* Duty pill */}
       {member.duty && (
-        <div className="mt-3 pt-2.5 border-t border-slate-100 w-full flex flex-col items-center gap-1.5">
+        <div className="mt-3 pt-2.5 border-t border-white/60 w-full flex flex-col items-center gap-1.5">
           <span
             className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold font-prompt border ${theme.dutyBadge}`}
           >
@@ -483,7 +447,7 @@ const About = ({ setCurrentPath }) => {
       {/* ========================================================= */}
       {/* HERO: SYSTEM OVERVIEW HEADER                              */}
       {/* ========================================================= */}
-      <section className="relative overflow-hidden rounded-[28px] bg-gradient-to-br from-[#0F2C67] via-[#1D4ED8] to-[#0284C7] text-white shadow-xl shadow-blue-900/20 border border-white/20 px-6 py-7 sm:px-9 sm:py-9">
+      <section className="relative overflow-hidden rounded-4xl bg-gradient-to-br from-[#0F2C67]/80 via-[#1D4ED8]/75 to-[#0284C7]/75 backdrop-blur-2xl text-white border border-white/35 ring-1 ring-inset ring-white/25 shadow-[0_20px_50px_-15px_rgba(15,44,103,0.28)] px-6 py-7 sm:px-9 sm:py-9">
         {/* Decorative ambient glow */}
         <div className="pointer-events-none absolute -top-20 -right-20 w-72 h-72 rounded-full bg-sky-300/20 blur-3xl" />
         <div className="pointer-events-none absolute -bottom-24 -left-16 w-72 h-72 rounded-full bg-indigo-400/20 blur-3xl" />
@@ -522,38 +486,13 @@ const About = ({ setCurrentPath }) => {
             </button>
           </div>
         </div>
-
-        {/* 4 System Capability Highlights */}
-        <div className="relative mt-6 pt-6 border-t border-white/20 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          {SYSTEM_HIGHLIGHTS.map((item) => {
-            const Icon = item.icon;
-            return (
-              <div
-                key={item.title}
-                className="rounded-2xl bg-white/12 backdrop-blur-md border border-white/20 p-3.5 flex items-start gap-3"
-              >
-                <div className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${item.color}`}>
-                  <Icon className="w-4 h-4" />
-                </div>
-                <div className="min-w-0">
-                  <h2 className="text-xs sm:text-sm font-bold font-prompt text-white leading-snug">
-                    {item.title}
-                  </h2>
-                  <p className="mt-0.5 text-[11.5px] text-blue-100/90 leading-relaxed">
-                    {item.desc}
-                  </p>
-                </div>
-              </div>
-            );
-          })}
-        </div>
       </section>
 
       {/* ========================================================= */}
       {/* SUPER ADMIN MANAGEMENT BAR                                */}
       {/* ========================================================= */}
       {isSuperAdmin && (
-        <section className="rounded-2xl bg-gradient-to-r from-amber-50 via-white to-orange-50 border border-amber-200/90 shadow-sm px-4 py-3.5 sm:px-6 flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <section className="rounded-4xl bg-amber-50/70 backdrop-blur-xl border border-white/80 ring-1 ring-inset ring-amber-200/60 shadow-[0_10px_30px_-12px_rgba(180,83,9,0.15)] px-4 py-3.5 sm:px-6 flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-amber-500 text-white flex items-center justify-center shadow-xs shrink-0">
               <ShieldCheck className="w-5 h-5" />
@@ -639,7 +578,7 @@ const About = ({ setCurrentPath }) => {
               </div>
 
               {membersInGroup.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-slate-300 bg-white/70 py-8 px-4 text-center text-sm text-slate-500 font-prompt">
+                <div className="rounded-4xl border border-dashed border-white/80 bg-white/60 backdrop-blur-xl ring-1 ring-inset ring-white/60 py-8 px-4 text-center text-sm text-slate-500 font-prompt">
                   ยังไม่มีรายชื่อในหมวด "{groupMeta.label}"
                 </div>
               ) : (
@@ -674,7 +613,7 @@ const About = ({ setCurrentPath }) => {
               if (e.target === e.currentTarget && !isSaving) setEditingMember(null);
             }}
           >
-            <div className="relative w-full max-w-lg rounded-[26px] bg-white shadow-2xl border border-slate-200 overflow-hidden max-h-[92vh] flex flex-col font-trirong">
+            <div className="relative w-full max-w-lg rounded-4xl bg-white/88 backdrop-blur-2xl shadow-2xl border border-white/80 ring-1 ring-inset ring-white/60 overflow-hidden max-h-[92vh] flex flex-col font-trirong">
               {/* Modal Header */}
               <div className="px-6 py-4 bg-gradient-to-r from-[#0F2C67] to-[#1D4ED8] text-white flex items-center justify-between shrink-0">
                 <div className="flex items-center gap-2.5">
