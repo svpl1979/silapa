@@ -31,7 +31,7 @@ export const DEFAULT_ABOUT_TEAM = [
     group: 'developer',
     name: 'นายศิวพล ลันละนา',
     position: 'ครู รร.บ้านน้ำคำน้อย',
-    duty: 'พัฒนาระบบ (หัวหน้า)',
+    duty: 'พัฒนาระบบ',
     isLead: true,
     linkedEmail: '',
     photoUrl: '',

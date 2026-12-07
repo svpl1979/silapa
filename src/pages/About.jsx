@@ -72,6 +72,7 @@ const MemberCard = ({ member, theme, isSuperAdmin, onEdit, onDelete }) => {
 
   const hasValidPhoto = Boolean(member.photoUrl) && !imgError;
   const initials = getThaiInitials(member.name);
+  const displayDuty = String(member.duty || '').replace(/\s*\(หัวหน้า\)\s*/g, '').trim();
 
   return (
     <div
@@ -158,13 +159,13 @@ const MemberCard = ({ member, theme, isSuperAdmin, onEdit, onDelete }) => {
       )}
 
       {/* Duty pill */}
-      {member.duty && (
+      {displayDuty && (
         <div className="mt-3 pt-2.5 border-t border-white/60 w-full flex flex-col items-center gap-1.5">
           <span
             className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold font-prompt border ${theme.dutyBadge}`}
           >
             <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-            <span>{member.duty}</span>
+            <span>{displayDuty}</span>
           </span>
 
           {/* Subtle email indicator visible to Super Admin */}
