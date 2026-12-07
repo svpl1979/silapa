@@ -41,6 +41,7 @@ import { isChunkLoadError, reloadOnceForChunkError } from '../utils/lazyWithRetr
 import {
   ABOUT_TEAM_GROUPS,
   DEFAULT_ABOUT_TEAM,
+  buildMemberContacts,
   getEffectiveAboutTeam,
   getMemberBadgeText,
   getThaiInitials,
@@ -676,5 +677,25 @@ describe('Firebase Auth Helpers & Published Results Projection (Batch 2)', () =>
     expect(getMemberBadgeText({ leadLabel: '', isLead: true })).toBe('');
     expect(getMemberBadgeText({ isLead: true })).toBe('หัวหน้าทีมพัฒนา');
     expect(getMemberBadgeText({ isLead: false })).toBe('');
+
+    // Builds optional public contact links (phone, Line ID / OA / URL, email)
+    expect(buildMemberContacts({})).toEqual([]);
+    expect(
+      buildMemberContacts({
+        phone: '081-234-5678',
+        lineId: 'sivapol_dev',
+        contactEmail: 'sivapol@example.com',
+      })
+    ).toEqual([
+      { type: 'phone', label: '081-234-5678', href: 'tel:0812345678' },
+      { type: 'line', label: 'sivapol_dev', href: 'https://line.me/ti/p/~sivapol_dev' },
+      { type: 'email', label: 'sivapol@example.com', href: 'mailto:sivapol@example.com' },
+    ]);
+    expect(buildMemberContacts({ lineId: '@yasothon1' })).toEqual([
+      { type: 'line', label: '@yasothon1', href: 'https://line.me/R/ti/p/%40yasothon1' },
+    ]);
+    expect(buildMemberContacts({ lineId: 'https://line.me/ti/p/abc123' })).toEqual([
+      { type: 'line', label: 'https://line.me/ti/p/abc123', href: 'https://line.me/ti/p/abc123' },
+    ]);
   });
 });

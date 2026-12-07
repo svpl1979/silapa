@@ -7,6 +7,7 @@ import { compressIdPhoto } from '../utils/memberUtils';
 import emblemImg from '../assets/emblem.png';
 import {
   ABOUT_TEAM_GROUPS,
+  buildMemberContacts,
   cloneDefaultAboutTeam,
   getEffectiveAboutTeam,
   getMemberBadgeText,
@@ -22,7 +23,9 @@ import {
   Crown,
   GraduationCap,
   Mail,
+  MessageCircle,
   Pencil,
+  Phone,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -74,6 +77,7 @@ const MemberCard = ({ member, theme, isSuperAdmin, onEdit, onDelete }) => {
   const hasValidPhoto = Boolean(member.photoUrl) && !imgError;
   const initials = getThaiInitials(member.name);
   const badgeText = getMemberBadgeText(member);
+  const contacts = buildMemberContacts(member);
   const displayDuty =
     typeof member?.leadLabel === 'string'
       ? String(member.duty || '').trim()
@@ -163,23 +167,76 @@ const MemberCard = ({ member, theme, isSuperAdmin, onEdit, onDelete }) => {
         </p>
       )}
 
-      {/* Duty pill */}
-      {displayDuty && (
-        <div className="mt-3 pt-2.5 border-t border-white/60 w-full flex flex-col items-center gap-1.5">
-          <span
-            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold font-prompt border ${theme.dutyBadge}`}
-          >
-            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-            <span>{displayDuty}</span>
-          </span>
-
-          {/* Subtle email indicator visible to Super Admin */}
-          {isSuperAdmin && member.linkedEmail && (
-            <span className="inline-flex items-center gap-1 text-[11px] text-slate-400 font-prompt max-w-full truncate">
-              <Mail className="w-3 h-3 shrink-0" />
-              <span className="truncate">{member.linkedEmail}</span>
+      {/* Duty pill & optional public contact links */}
+      {(displayDuty || contacts.length > 0 || (isSuperAdmin && member.linkedEmail)) && (
+        <div className="mt-3 pt-2.5 border-t border-white/60 w-full flex flex-col items-center gap-2">
+          {displayDuty && (
+            <span
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold font-prompt border ${theme.dutyBadge}`}
+            >
+              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+              <span>{displayDuty}</span>
             </span>
           )}
+
+          {contacts.length > 0 && (
+            <div className="flex flex-wrap items-center justify-center gap-1.5 w-full">
+              {contacts.map((item) => {
+                if (item.type === 'phone') {
+                  return (
+                    <a
+                      key={`phone-${item.label}`}
+                      href={item.href || undefined}
+                      title={`โทร ${item.label}`}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold font-prompt bg-sky-50/85 hover:bg-sky-100 text-sky-700 border border-sky-200/80 transition-colors max-w-full"
+                    >
+                      <Phone className="w-3 h-3 shrink-0" />
+                      <span className="truncate">{item.label}</span>
+                    </a>
+                  );
+                }
+                if (item.type === 'line') {
+                  const lineDisplay = /^https?:\/\//i.test(item.label)
+                    ? 'ติดต่อทาง Line'
+                    : `Line: ${item.label}`;
+                  return (
+                    <a
+                      key={`line-${item.label}`}
+                      href={item.href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title={`Line: ${item.label}`}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold font-prompt bg-emerald-50/85 hover:bg-emerald-100 text-emerald-700 border border-emerald-200/80 transition-colors max-w-full"
+                    >
+                      <MessageCircle className="w-3 h-3 shrink-0" />
+                      <span className="truncate">{lineDisplay}</span>
+                    </a>
+                  );
+                }
+                return (
+                  <a
+                    key={`email-${item.label}`}
+                    href={item.href}
+                    title={`อีเมล ${item.label}`}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold font-prompt bg-indigo-50/85 hover:bg-indigo-100 text-indigo-700 border border-indigo-200/80 transition-colors max-w-full"
+                  >
+                    <Mail className="w-3 h-3 shrink-0" />
+                    <span className="truncate">{item.label}</span>
+                  </a>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Subtle linked Gmail indicator visible only to Super Admin when not duplicated in contactEmail */}
+          {isSuperAdmin &&
+            member.linkedEmail &&
+            member.linkedEmail.toLowerCase() !== String(member.contactEmail || '').trim().toLowerCase() && (
+              <span className="inline-flex items-center gap-1 text-[11px] text-slate-400 font-prompt max-w-full truncate">
+                <Mail className="w-3 h-3 shrink-0" />
+                <span className="truncate">ผูกภาพ: {member.linkedEmail}</span>
+              </span>
+            )}
         </div>
       )}
     </div>
@@ -204,6 +261,9 @@ const About = ({ setCurrentPath }) => {
     isLead: false,
     leadLabel: '',
     linkedEmail: '',
+    contactEmail: '',
+    lineId: '',
+    phone: '',
     photoUrl: '',
   });
   const [previewImgError, setPreviewImgError] = useState(false);
@@ -259,6 +319,9 @@ const About = ({ setCurrentPath }) => {
       isLead: false,
       leadLabel: '',
       linkedEmail: '',
+      contactEmail: '',
+      lineId: '',
+      phone: '',
       photoUrl: '',
     });
   };
@@ -280,6 +343,9 @@ const About = ({ setCurrentPath }) => {
       isLead: Boolean(initialBadge),
       leadLabel: initialBadge,
       linkedEmail: member.linkedEmail || '',
+      contactEmail: member.contactEmail || '',
+      lineId: member.lineId || '',
+      phone: member.phone || '',
       photoUrl: member.photoUrl || '',
     });
   };
@@ -363,6 +429,9 @@ const About = ({ setCurrentPath }) => {
       isLead: Boolean(cleanBadge),
       leadLabel: cleanBadge,
       linkedEmail: formState.linkedEmail.trim(),
+      contactEmail: (formState.contactEmail || '').trim(),
+      lineId: (formState.lineId || '').trim(),
+      phone: (formState.phone || '').trim(),
       photoUrl: (formState.photoUrl || '').trim(),
     };
 
@@ -881,6 +950,92 @@ const About = ({ setCurrentPath }) => {
                           ไม่แสดงป้าย
                         </button>
                       )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Optional Contact Channels Section */}
+                <div className="p-4 rounded-2xl bg-sky-50/70 border border-sky-200/80 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs font-extrabold font-prompt text-sky-900">
+                      <Phone className="w-4 h-4 text-sky-600" />
+                      <span>ช่องทางติดต่อบนการ์ด (ไม่บังคับ)</span>
+                    </div>
+                    <span className="text-[11px] text-sky-700/80 font-prompt">
+                      เว้นว่างหากไม่ต้องการแสดง
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-bold font-prompt text-slate-600 mb-1">
+                        เบอร์โทรศัพท์
+                      </label>
+                      <div className="relative">
+                        <Phone className="w-3.5 h-3.5 text-sky-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          type="tel"
+                          value={formState.phone}
+                          onChange={(e) =>
+                            setFormState((prev) => ({ ...prev, phone: e.target.value }))
+                          }
+                          placeholder="เช่น 081-234-5678"
+                          className="w-full pl-8 pr-3 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm text-slate-800 font-prompt focus:outline-none focus:ring-2 focus:ring-sky-400"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold font-prompt text-slate-600 mb-1">
+                        Line ID / ลิงก์ Line
+                      </label>
+                      <div className="relative">
+                        <MessageCircle className="w-3.5 h-3.5 text-emerald-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          type="text"
+                          value={formState.lineId}
+                          onChange={(e) =>
+                            setFormState((prev) => ({ ...prev, lineId: e.target.value }))
+                          }
+                          placeholder="เช่น mylineid หรือ @official"
+                          className="w-full pl-8 pr-3 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm text-slate-800 font-prompt focus:outline-none focus:ring-2 focus:ring-emerald-400"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="sm:col-span-2">
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <label className="block text-[11px] font-bold font-prompt text-slate-600">
+                          อีเมลสำหรับติดต่อสาธารณะ
+                        </label>
+                        {formState.linkedEmail &&
+                          formState.linkedEmail.trim() !== formState.contactEmail.trim() && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setFormState((prev) => ({
+                                  ...prev,
+                                  contactEmail: prev.linkedEmail.trim(),
+                                }))
+                              }
+                              className="text-[11px] font-bold font-prompt text-sky-700 hover:text-sky-900 underline cursor-pointer"
+                            >
+                              ใช้เมลที่ผูกไว้
+                            </button>
+                          )}
+                      </div>
+                      <div className="relative">
+                        <Mail className="w-3.5 h-3.5 text-indigo-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          type="email"
+                          value={formState.contactEmail}
+                          onChange={(e) =>
+                            setFormState((prev) => ({ ...prev, contactEmail: e.target.value }))
+                          }
+                          placeholder="เช่น contact@example.com"
+                          className="w-full pl-8 pr-3 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm text-slate-800 font-prompt focus:outline-none focus:ring-2 focus:ring-indigo-400"
+                        />
+                      </div>
                     </div>
                   </div>
                 </div>

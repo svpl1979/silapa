@@ -35,6 +35,9 @@ export const DEFAULT_ABOUT_TEAM = [
     isLead: true,
     leadLabel: 'หัวหน้าทีมพัฒนา',
     linkedEmail: '',
+    contactEmail: '',
+    lineId: '',
+    phone: '',
     photoUrl: '',
   },
   {
@@ -46,6 +49,9 @@ export const DEFAULT_ABOUT_TEAM = [
     isLead: false,
     leadLabel: '',
     linkedEmail: '',
+    contactEmail: '',
+    lineId: '',
+    phone: '',
     photoUrl: '',
   },
   {
@@ -57,6 +63,9 @@ export const DEFAULT_ABOUT_TEAM = [
     isLead: false,
     leadLabel: '',
     linkedEmail: '',
+    contactEmail: '',
+    lineId: '',
+    phone: '',
     photoUrl: '',
   },
 
@@ -70,6 +79,9 @@ export const DEFAULT_ABOUT_TEAM = [
     isLead: false,
     leadLabel: '',
     linkedEmail: '',
+    contactEmail: '',
+    lineId: '',
+    phone: '',
     photoUrl: '',
   },
   {
@@ -81,6 +93,9 @@ export const DEFAULT_ABOUT_TEAM = [
     isLead: false,
     leadLabel: '',
     linkedEmail: '',
+    contactEmail: '',
+    lineId: '',
+    phone: '',
     photoUrl: '',
   },
   {
@@ -92,6 +107,9 @@ export const DEFAULT_ABOUT_TEAM = [
     isLead: false,
     leadLabel: '',
     linkedEmail: '',
+    contactEmail: '',
+    lineId: '',
+    phone: '',
     photoUrl: '',
   },
   {
@@ -103,6 +121,9 @@ export const DEFAULT_ABOUT_TEAM = [
     isLead: false,
     leadLabel: '',
     linkedEmail: '',
+    contactEmail: '',
+    lineId: '',
+    phone: '',
     photoUrl: '',
   },
 
@@ -116,6 +137,9 @@ export const DEFAULT_ABOUT_TEAM = [
     isLead: false,
     leadLabel: '',
     linkedEmail: '',
+    contactEmail: '',
+    lineId: '',
+    phone: '',
     photoUrl: '',
   },
   {
@@ -127,6 +151,9 @@ export const DEFAULT_ABOUT_TEAM = [
     isLead: false,
     leadLabel: '',
     linkedEmail: '',
+    contactEmail: '',
+    lineId: '',
+    phone: '',
     photoUrl: '',
   },
   {
@@ -138,6 +165,9 @@ export const DEFAULT_ABOUT_TEAM = [
     isLead: false,
     leadLabel: '',
     linkedEmail: '',
+    contactEmail: '',
+    lineId: '',
+    phone: '',
     photoUrl: '',
   },
 ];
@@ -157,6 +187,49 @@ export const getMemberBadgeText = (member) => {
     return member.leadLabel.trim();
   }
   return member?.isLead ? 'หัวหน้าทีมพัฒนา' : '';
+};
+
+export const buildMemberContacts = (member) => {
+  if (!member) return [];
+  const items = [];
+
+  const cleanPhone = String(member.phone || '').trim();
+  if (cleanPhone) {
+    const cleanDigits = cleanPhone.replace(/[^+\d]/g, '');
+    items.push({
+      type: 'phone',
+      label: cleanPhone,
+      href: cleanDigits ? `tel:${cleanDigits}` : '',
+    });
+  }
+
+  const cleanLine = String(member.lineId || '').trim();
+  if (cleanLine) {
+    let lineHref = '';
+    if (/^https?:\/\//i.test(cleanLine)) {
+      lineHref = cleanLine;
+    } else if (cleanLine.startsWith('@')) {
+      lineHref = `https://line.me/R/ti/p/${encodeURIComponent(cleanLine)}`;
+    } else {
+      lineHref = `https://line.me/ti/p/~${encodeURIComponent(cleanLine)}`;
+    }
+    items.push({
+      type: 'line',
+      label: cleanLine,
+      href: lineHref,
+    });
+  }
+
+  const cleanEmail = String(member.contactEmail || '').trim();
+  if (cleanEmail) {
+    items.push({
+      type: 'email',
+      label: cleanEmail,
+      href: `mailto:${cleanEmail}`,
+    });
+  }
+
+  return items;
 };
 
 const THAI_HONORIFIC_REGEX =
