@@ -1,5 +1,102 @@
 import { getNetworkScheduleStatus } from './scheduleUtils';
 
+export const NETWORK_COLOR_THEMES = [
+  {
+    id: 'royal_blue',
+    heroGradient: 'from-[#1E3A8A]/88 via-[#2563EB]/82 to-[#0EA5E9]/82',
+    heroShadow: 'shadow-[0_22px_54px_-16px_rgba(37,99,235,0.34)]',
+    emblemGradient: 'from-blue-600 to-sky-500',
+    emblemText: 'text-blue-700',
+    cardBorderActive: 'border-blue-400/85 ring-2 ring-blue-200/45',
+    cardShadowActive: 'shadow-[0_14px_34px_-12px_rgba(37,99,235,0.26)] hover:shadow-[0_20px_44px_-12px_rgba(37,99,235,0.35)]',
+    softBox: 'bg-blue-50/55 border-blue-100/90',
+    accentText: 'text-blue-700',
+    badgeClass: 'bg-blue-50 text-blue-700 border-blue-200',
+    submitGradient: 'from-[#1E3A8A] via-[#2563EB] to-[#0EA5E9]',
+  },
+  {
+    id: 'indigo_violet',
+    heroGradient: 'from-[#312E81]/88 via-[#4F46E5]/82 to-[#8B5CF6]/82',
+    heroShadow: 'shadow-[0_22px_54px_-16px_rgba(79,70,229,0.34)]',
+    emblemGradient: 'from-indigo-600 to-violet-500',
+    emblemText: 'text-indigo-700',
+    cardBorderActive: 'border-indigo-400/85 ring-2 ring-indigo-200/45',
+    cardShadowActive: 'shadow-[0_14px_34px_-12px_rgba(79,70,229,0.26)] hover:shadow-[0_20px_44px_-12px_rgba(79,70,229,0.35)]',
+    softBox: 'bg-indigo-50/55 border-indigo-100/90',
+    accentText: 'text-indigo-700',
+    badgeClass: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+    submitGradient: 'from-[#312E81] via-[#4F46E5] to-[#8B5CF6]',
+  },
+  {
+    id: 'rose_pink',
+    heroGradient: 'from-[#9F1239]/85 via-[#E11D48]/80 to-[#EC4899]/80',
+    heroShadow: 'shadow-[0_22px_54px_-16px_rgba(225,29,72,0.32)]',
+    emblemGradient: 'from-rose-500 to-pink-500',
+    emblemText: 'text-rose-700',
+    cardBorderActive: 'border-rose-400/85 ring-2 ring-rose-200/45',
+    cardShadowActive: 'shadow-[0_14px_34px_-12px_rgba(225,29,72,0.24)] hover:shadow-[0_20px_44px_-12px_rgba(225,29,72,0.34)]',
+    softBox: 'bg-rose-50/55 border-rose-100/90',
+    accentText: 'text-rose-700',
+    badgeClass: 'bg-rose-50 text-rose-700 border-rose-200',
+    submitGradient: 'from-[#9F1239] via-[#E11D48] to-[#EC4899]',
+  },
+  {
+    id: 'ocean_cyan',
+    heroGradient: 'from-[#0C4A6E]/88 via-[#0284C7]/82 to-[#06B6D4]/80',
+    heroShadow: 'shadow-[0_22px_54px_-16px_rgba(2,132,199,0.34)]',
+    emblemGradient: 'from-sky-600 to-cyan-500',
+    emblemText: 'text-sky-700',
+    cardBorderActive: 'border-sky-400/85 ring-2 ring-sky-200/45',
+    cardShadowActive: 'shadow-[0_14px_34px_-12px_rgba(2,132,199,0.26)] hover:shadow-[0_20px_44px_-12px_rgba(2,132,199,0.35)]',
+    softBox: 'bg-sky-50/55 border-sky-100/90',
+    accentText: 'text-sky-700',
+    badgeClass: 'bg-sky-50 text-sky-700 border-sky-200',
+    submitGradient: 'from-[#0C4A6E] via-[#0284C7] to-[#06B6D4]',
+  },
+  {
+    id: 'sunset_coral',
+    heroGradient: 'from-[#9A3412]/85 via-[#EA580C]/80 to-[#F59E0B]/82',
+    heroShadow: 'shadow-[0_22px_54px_-16px_rgba(234,88,12,0.32)]',
+    emblemGradient: 'from-orange-500 to-amber-500',
+    emblemText: 'text-orange-700',
+    cardBorderActive: 'border-orange-400/85 ring-2 ring-orange-200/45',
+    cardShadowActive: 'shadow-[0_14px_34px_-12px_rgba(234,88,12,0.24)] hover:shadow-[0_20px_44px_-12px_rgba(234,88,12,0.34)]',
+    softBox: 'bg-orange-50/55 border-orange-100/90',
+    accentText: 'text-orange-700',
+    badgeClass: 'bg-orange-50 text-orange-700 border-orange-200',
+    submitGradient: 'from-[#9A3412] via-[#EA580C] to-[#F59E0B]',
+  },
+  {
+    id: 'orchid_purple',
+    heroGradient: 'from-[#581C87]/88 via-[#7C3AED]/82 to-[#D946EF]/80',
+    heroShadow: 'shadow-[0_22px_54px_-16px_rgba(124,58,237,0.34)]',
+    emblemGradient: 'from-purple-600 to-fuchsia-500',
+    emblemText: 'text-purple-700',
+    cardBorderActive: 'border-purple-400/85 ring-2 ring-purple-200/45',
+    cardShadowActive: 'shadow-[0_14px_34px_-12px_rgba(124,58,237,0.26)] hover:shadow-[0_20px_44px_-12px_rgba(124,58,237,0.35)]',
+    softBox: 'bg-purple-50/55 border-purple-100/90',
+    accentText: 'text-purple-700',
+    badgeClass: 'bg-purple-50 text-purple-700 border-purple-200',
+    submitGradient: 'from-[#581C87] via-[#7C3AED] to-[#D946EF]',
+  },
+];
+
+export const parseNetworkLabel = (netName = '') => {
+  const fullName = String(netName || '').trim();
+  const num = parseInt(fullName, 10);
+  return {
+    numberBadge: num > 0 ? num : '',
+    displayName: fullName.replace(/^\d+\s*/, '').trim() || fullName,
+    fullName,
+  };
+};
+
+export const getNetworkTheme = (netName = '') => {
+  const num = parseInt(String(netName || ''), 10);
+  const idx = (num > 0 ? num - 1 : 0) % NETWORK_COLOR_THEMES.length;
+  return NETWORK_COLOR_THEMES[idx];
+};
+
 export const STAGE_PRIORITY = {
   competing: 0,
   registering: 1,

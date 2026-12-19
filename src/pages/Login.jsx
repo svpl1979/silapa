@@ -4,11 +4,12 @@ import { useCompetition } from '../context/CompetitionContext';
 import { useToast } from '../context/ToastContext';
 import { SCHOOLS_LIST } from '../data/schoolsData.js';
 import { getDistrictScheduleStatus, getNetworkScheduleStatus } from '../utils/scheduleUtils';
+import { getNetworkTheme, parseNetworkLabel } from '../utils/networkHubUtils';
 import silapaEmblem from '../assets/silapa74-emblem.png';
 import {
   LogIn, Key, Award, School, Building2, Building, CheckCircle2,
   Trophy, Calendar, Clock, Layers, ArrowRight, ShieldCheck,
-  Eye, EyeOff, Sparkles, ClipboardCheck, AlertCircle, Lock
+  Eye, EyeOff, Sparkles, ClipboardCheck, AlertCircle, Lock, MapPin
 } from 'lucide-react';
 
 const GoogleLogo = () => (
@@ -162,6 +163,25 @@ const Login = ({ setCurrentPath, currentPath = '' }) => {
     [networkSchedules, selectedHelperNetwork, systemLocks]
   );
 
+  // Unified active network identity (from ?network= query OR helper dropdown)
+  const activeNetworkName = networkParam || selectedHelperNetwork || '';
+  const activeNetMeta = useMemo(() => parseNetworkLabel(activeNetworkName), [activeNetworkName]);
+  const activeNetTheme = useMemo(() => getNetworkTheme(activeNetworkName), [activeNetworkName]);
+  const activeNetSchedule = useMemo(
+    () =>
+      activeNetworkName
+        ? getNetworkScheduleStatus(networkSchedules, activeNetworkName, systemLocks)
+        : null,
+    [networkSchedules, activeNetworkName, systemLocks]
+  );
+  const activeNetSchoolCount = useMemo(
+    () =>
+      activeNetworkName
+        ? SCHOOLS_LIST.filter((s) => s.network === activeNetworkName).length
+        : 0,
+    [activeNetworkName]
+  );
+
   const handleSelectHelperNetwork = (netName) => {
     setSelectedHelperNetwork(netName);
     if (!netName) return;
@@ -250,68 +270,117 @@ const Login = ({ setCurrentPath, currentPath = '' }) => {
             </p>
           </div>
 
-          {/* Single Date-Only Competition Info Card */}
+          {/* Network Identity Showcase Card OR Default Date Card */}
           <div className="relative z-10">
-            <div className="relative overflow-hidden p-4 rounded-2xl bg-white/90 backdrop-blur-md border border-white shadow-[0_14px_34px_-16px_rgba(15,23,42,0.14),0_0_0_1px_rgba(226,232,240,0.8)] space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold font-prompt border ${
-                  isDistrictOpen
-                    ? 'bg-blue-50 border-blue-200 text-blue-700'
-                    : 'bg-emerald-50 border-emerald-200 text-emerald-700'
-                }`}>
-                  {isDistrictOpen ? <Trophy className="w-3 h-3 text-amber-500" /> : <Building2 className="w-3 h-3" />}
-                  <span>{isDistrictOpen ? 'ระดับเขตพื้นที่การศึกษา' : 'ระดับศูนย์เครือข่าย'}</span>
-                </span>
-              </div>
-
-              <h3 className="text-[14px] sm:text-[15px] font-extrabold font-prompt text-slate-900 leading-snug">
-                {selectedHelperNetwork
-                  ? `กลุ่มเครือข่าย ${selectedHelperNetwork}`
-                  : isDistrictOpen
-                  ? 'การแข่งขันศิลปหัตถกรรมนักเรียน ระดับเขตพื้นที่'
-                  : 'การแข่งขันศิลปหัตถกรรมนักเรียน ระดับศูนย์เครือข่าย'}
-              </h3>
-
-              {/* Clean Highlighted Competition Date Box */}
-              <div className="px-3 py-2.5 rounded-xl bg-slate-50/90 border border-slate-100 flex items-center gap-2.5">
-                <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
-                  isDistrictOpen ? 'bg-amber-50 text-amber-600' : 'bg-emerald-50 text-emerald-600'
-                }`}>
-                  <Calendar className="w-4 h-4" />
-                </div>
-                <div>
-                  <p className="text-[10.5px] text-slate-500 font-sarabun leading-none">
-                    {selectedHelperNetwork ? 'วันแข่งประจำเครือข่าย' : 'วันแข่งขัน'}
-                  </p>
-                  <p className="text-xs sm:text-[13px] font-bold font-prompt text-slate-900 mt-1">
-                    {selectedHelperNetwork
-                      ? (helperNetSchedule?.competitionDateText || 'รอเครือข่ายกำหนดวันแข่งขัน')
-                      : isDistrictOpen
-                      ? (settings?.districtDate || '๑๔ – ๑๗ พฤศจิกายน ๒๕๖๙')
-                      : (settings?.networkDate || '๑ – ๑๐ พฤศจิกายน ๒๕๖๙')}
-                  </p>
-                </div>
-              </div>
-
-              {/* Concise Status Hairline */}
-              <div className="pt-0.5 flex items-center gap-1.5 text-[11px] font-sarabun">
-                {isDistrictOpen ? (
-                  <>
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                    <span className="text-emerald-700 font-medium">
-                      เปิดรับโอนตัวแทนจากศูนย์เครือข่ายเข้าสู่ระดับเขตแล้ว
+            {activeNetworkName ? (
+              <div
+                className={`relative overflow-hidden rounded-3xl p-4 sm:p-5 text-white bg-gradient-to-br ${activeNetTheme.heroGradient} ${activeNetTheme.heroShadow} border border-white/30 space-y-3`}
+              >
+                <div className="pointer-events-none absolute -top-12 -right-12 w-36 h-36 rounded-full bg-white/15 blur-2xl" />
+                <div className="relative z-10 flex items-center gap-3.5">
+                  <div className={`w-14 h-14 rounded-2xl bg-white/95 ${activeNetTheme.emblemText} font-prompt font-black text-2xl shadow-md ring-4 ring-white/25 flex items-center justify-center shrink-0`}>
+                    {activeNetMeta.numberBadge || <Building2 className="w-7 h-7" />}
+                  </div>
+                  <div className="min-w-0 space-y-1">
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/20 border border-white/30 text-[10.5px] font-bold font-prompt text-white">
+                      <Sparkles className="w-3 h-3 text-amber-200 shrink-0" />
+                      <span>กลุ่มเครือข่ายที่ {activeNetMeta.numberBadge || '-'}</span>
                     </span>
-                  </>
-                ) : (
-                  <>
-                    <Clock className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                    <span className="text-slate-600">
-                      <strong className="text-amber-700">ระดับเขตพื้นที่:</strong> ปิดไว้ชั่วคราว รอศูนย์เครือข่ายแข่งเสร็จ
+                    <h3 className="text-lg sm:text-xl font-black font-prompt text-white leading-tight truncate">
+                      {activeNetMeta.displayName}
+                    </h3>
+                  </div>
+                </div>
+
+                <div className="relative z-10 grid grid-cols-1 gap-1.5 text-[11.5px] font-sarabun bg-white/15 backdrop-blur-xs border border-white/20 rounded-2xl px-3.5 py-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-white/90">
+                      <Calendar className="w-3.5 h-3.5 text-amber-200 shrink-0" />
+                      <span className="font-semibold">
+                        {activeNetSchedule?.competitionDateText || 'รอเครือข่ายกำหนดวันแข่งขัน'}
+                      </span>
                     </span>
-                  </>
-                )}
+                    <span className="px-2 py-0.5 rounded-full bg-white/95 text-slate-800 text-[10px] font-extrabold font-prompt shrink-0">
+                      {activeNetSchedule?.isCompetitionOpen && activeNetSchedule?.stageMeta?.id !== 'inactive'
+                        ? activeNetSchedule.stageMeta.label
+                        : 'รอเปิดระบบ'}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 text-white/90 truncate">
+                    <MapPin className="w-3.5 h-3.5 text-rose-200 shrink-0" />
+                    <span className="truncate">
+                      {activeNetSchedule?.venueName || 'สนามแข่งประจำกลุ่มเครือข่าย'}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 text-white/90">
+                    <School className="w-3.5 h-3.5 text-sky-200 shrink-0" />
+                    <span>โรงเรียนในสังกัด {activeNetSchoolCount} แห่ง</span>
+                  </div>
+                </div>
+
+                <p className="relative z-10 text-[11px] font-sarabun text-white/90 flex items-center gap-1.5">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-amber-200 shrink-0" />
+                  <span>กรุณาตรวจสอบชื่อกลุ่มเครือข่ายก่อนเข้าสู่ระบบ</span>
+                </p>
               </div>
-            </div>
+            ) : (
+              <div className="relative overflow-hidden p-4 rounded-2xl bg-white/90 backdrop-blur-md border border-white shadow-[0_14px_34px_-16px_rgba(15,23,42,0.14),0_0_0_1px_rgba(226,232,240,0.8)] space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold font-prompt border ${
+                    isDistrictOpen
+                      ? 'bg-blue-50 border-blue-200 text-blue-700'
+                      : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                  }`}>
+                    {isDistrictOpen ? <Trophy className="w-3 h-3 text-amber-500" /> : <Building2 className="w-3 h-3" />}
+                    <span>{isDistrictOpen ? 'ระดับเขตพื้นที่การศึกษา' : 'ระดับศูนย์เครือข่าย'}</span>
+                  </span>
+                </div>
+
+                <h3 className="text-[14px] sm:text-[15px] font-extrabold font-prompt text-slate-900 leading-snug">
+                  {isDistrictOpen
+                    ? 'การแข่งขันศิลปหัตถกรรมนักเรียน ระดับเขตพื้นที่'
+                    : 'การแข่งขันศิลปหัตถกรรมนักเรียน ระดับศูนย์เครือข่าย'}
+                </h3>
+
+                {/* Clean Highlighted Competition Date Box */}
+                <div className="px-3 py-2.5 rounded-xl bg-slate-50/90 border border-slate-100 flex items-center gap-2.5">
+                  <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                    isDistrictOpen ? 'bg-amber-50 text-amber-600' : 'bg-emerald-50 text-emerald-600'
+                  }`}>
+                    <Calendar className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <p className="text-[10.5px] text-slate-500 font-sarabun leading-none">
+                      วันแข่งขัน
+                    </p>
+                    <p className="text-xs sm:text-[13px] font-bold font-prompt text-slate-900 mt-1">
+                      {isDistrictOpen
+                        ? (settings?.districtDate || '๑๔ – ๑๗ พฤศจิกายน ๒๕๖๙')
+                        : (settings?.networkDate || '๑ – ๑๐ พฤศจิกายน ๒๕๖๙')}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Concise Status Hairline */}
+                <div className="pt-0.5 flex items-center gap-1.5 text-[11px] font-sarabun">
+                  {isDistrictOpen ? (
+                    <>
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      <span className="text-emerald-700 font-medium">
+                        เปิดรับโอนตัวแทนจากศูนย์เครือข่ายเข้าสู่ระดับเขตแล้ว
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <Clock className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                      <span className="text-slate-600">
+                        <strong className="text-amber-700">ระดับเขตพื้นที่:</strong> ปิดไว้ชั่วคราว รอศูนย์เครือข่ายแข่งเสร็จ
+                      </span>
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Minimal Bottom Strip */}
@@ -350,6 +419,16 @@ const Login = ({ setCurrentPath, currentPath = '' }) => {
           <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 font-prompt tracking-tight">
             {roleConfig.title}
           </h2>
+          {activeNetworkName && (
+            <div className="flex justify-center pt-0.5">
+              <span className={`inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full border text-xs sm:text-[13px] font-extrabold font-prompt shadow-2xs ${activeNetTheme.badgeClass}`}>
+                <Building2 className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  กลุ่มเครือข่ายที่ {activeNetMeta.numberBadge || '-'} • {activeNetMeta.displayName}
+                </span>
+              </span>
+            </div>
+          )}
           <p className="text-xs text-slate-500 font-sarabun">
             {roleConfig.subtitle}
           </p>
@@ -357,19 +436,19 @@ const Login = ({ setCurrentPath, currentPath = '' }) => {
 
         {/* Network Context Banner when routed from a Network Hub card */}
         {networkParam && (
-          <div className="px-3.5 py-2.5 rounded-2xl bg-emerald-50/90 border border-emerald-200 text-xs flex flex-wrap items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 text-emerald-900 font-sarabun min-w-0">
-              <Building2 className="w-4 h-4 text-emerald-600 shrink-0" />
+          <div className={`px-3.5 py-2.5 rounded-2xl border text-xs flex flex-wrap items-center justify-between gap-2 ${activeNetTheme.badgeClass}`}>
+            <span className="inline-flex items-center gap-1.5 font-sarabun min-w-0">
+              <Building2 className="w-4 h-4 shrink-0" />
               <span className="truncate">
-                กลุ่มเครือข่าย: <strong className="font-prompt">{networkParam}</strong>
+                กำลังเข้าสู่ระบบของ: <strong className="font-prompt">{activeNetMeta.displayName}</strong>
               </span>
             </span>
             <button
               type="button"
               onClick={() => setCurrentPath(`/network-hub?network=${encodeURIComponent(networkParam)}`)}
-              className="text-[11px] font-bold font-prompt text-emerald-700 hover:underline shrink-0 cursor-pointer"
+              className={`text-[11px] font-bold font-prompt hover:underline shrink-0 cursor-pointer ${activeNetTheme.accentText}`}
             >
-              ← กลับหน้าเครือข่าย
+              ← กลับหน้าเครือข่าย {activeNetMeta.displayName}
             </button>
           </div>
         )}
@@ -553,10 +632,16 @@ const Login = ({ setCurrentPath, currentPath = '' }) => {
           <div className="pt-1 space-y-2.5">
             <button
               type="submit"
-              className="w-full py-3 rounded-2xl bg-gradient-to-r from-[#0F2C67] via-[#1D4ED8] to-[#0284C7] hover:from-[#0A204D] hover:via-[#1E40AF] hover:to-[#0369A1] text-white font-bold text-sm transition-all shadow-[0_12px_24px_-8px_rgba(29,78,216,0.45)] hover:shadow-[0_14px_28px_-8px_rgba(29,78,216,0.55)] cursor-pointer flex items-center justify-center gap-2 font-prompt"
+              className={`w-full py-3 rounded-2xl bg-gradient-to-r ${
+                activeNetworkName
+                  ? activeNetTheme.submitGradient
+                  : 'from-[#0F2C67] via-[#1D4ED8] to-[#0284C7] hover:from-[#0A204D] hover:via-[#1E40AF] hover:to-[#0369A1]'
+              } hover:brightness-105 text-white font-bold text-sm transition-all shadow-[0_12px_24px_-8px_rgba(29,78,216,0.4)] cursor-pointer flex items-center justify-center gap-2 font-prompt`}
             >
-              <LogIn className="w-4 h-4" />
-              <span>เข้าสู่ระบบ</span>
+              <LogIn className="w-4 h-4 shrink-0" />
+              <span className="truncate">
+                {activeNetworkName ? `เข้าสู่ระบบ • ${activeNetMeta.displayName}` : 'เข้าสู่ระบบ'}
+              </span>
             </button>
 
             <div className="relative flex items-center py-0.5">

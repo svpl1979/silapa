@@ -36,6 +36,7 @@ import {
   buildNetworkDirectoryData,
   filterAndSortNetworkCards,
   buildNetworkHubLinks,
+  getNetworkTheme,
 } from '../utils/networkHubUtils';
 import CompetitionRulesSection from './CompetitionRulesSection';
 import silapaEmblem from '../assets/silapa74-emblem.png';
@@ -698,6 +699,7 @@ const StageGateway = ({ setCurrentPath, onEnterStage }) => {
                 matchedSchools = [],
               } = card;
               const isMine = Boolean(userNetworkName) && userNetworkName === netName;
+              const netTheme = getNetworkTheme(netName);
               const dateDisplay = status.competitionDateText || 'รอเครือข่ายกำหนดวัน';
               const timeDisplay = status.competitionTimeText || (isActive ? '๐๘.๓๐ – ๑๖.๓๐ น.' : '-');
               const venueDisplay = status.venueName || (isActive ? 'สนามแข่งประจำเครือข่าย' : '-');
@@ -716,11 +718,11 @@ const StageGateway = ({ setCurrentPath, onEnterStage }) => {
                   }}
                   className={
                     isActive
-                      ? `group relative overflow-hidden rounded-4xl p-4 bg-white/78 hover:bg-white/95 backdrop-blur-xl border-2 ${
+                      ? `group relative overflow-hidden rounded-4xl p-4 bg-white/80 hover:bg-white/95 backdrop-blur-xl border-2 ${
                           isMine
                             ? 'border-amber-400 ring-2 ring-amber-200/60'
-                            : 'border-emerald-400/85 ring-2 ring-emerald-200/45'
-                        } shadow-[0_14px_34px_-12px_rgba(16,185,129,0.28)] hover:shadow-[0_20px_44px_-12px_rgba(16,185,129,0.36)] hover:-translate-y-1 transition-all duration-300 flex flex-col justify-between gap-3 cursor-pointer`
+                            : netTheme.cardBorderActive
+                        } ${netTheme.cardShadowActive} hover:-translate-y-1 transition-all duration-300 flex flex-col justify-between gap-3 cursor-pointer`
                       : `group relative overflow-hidden rounded-4xl p-4 bg-white/48 hover:bg-white/72 backdrop-blur-md border ${
                           isMine
                             ? 'border-amber-400/90 ring-2 ring-amber-200/50 opacity-95'
@@ -735,7 +737,7 @@ const StageGateway = ({ setCurrentPath, onEnterStage }) => {
                         <div
                           className={`w-10 h-10 rounded-2xl font-extrabold font-prompt text-sm flex items-center justify-center shrink-0 transition-transform ${
                             isActive
-                              ? 'bg-gradient-to-br from-emerald-500 to-teal-600 text-white shadow-md shadow-emerald-500/25 group-hover:scale-105'
+                              ? `bg-gradient-to-br ${netTheme.emblemGradient} text-white shadow-md group-hover:scale-105`
                               : 'bg-slate-200/90 text-slate-500'
                           }`}
                         >
@@ -745,7 +747,7 @@ const StageGateway = ({ setCurrentPath, onEnterStage }) => {
                           <div className="flex items-center gap-1.5">
                             <span
                               className={`block text-[10.5px] font-bold font-prompt leading-tight ${
-                                isActive ? 'text-emerald-700' : 'text-slate-400'
+                                isActive ? netTheme.accentText : 'text-slate-400'
                               }`}
                             >
                               เครือข่ายที่ {numberBadge || '-'}
@@ -759,7 +761,7 @@ const StageGateway = ({ setCurrentPath, onEnterStage }) => {
                           <h3
                             className={`text-sm font-extrabold font-prompt truncate leading-snug ${
                               isActive
-                                ? 'text-slate-900 group-hover:text-emerald-700 transition-colors'
+                                ? 'text-slate-900 transition-colors'
                                 : 'text-slate-600 group-hover:text-slate-800'
                             }`}
                           >
@@ -803,12 +805,12 @@ const StageGateway = ({ setCurrentPath, onEnterStage }) => {
                     <div
                       className={`rounded-2xl px-3 py-2 space-y-1 text-[11px] font-sarabun border ${
                         isActive
-                          ? 'bg-emerald-50/55 border-emerald-100/90 text-slate-700'
+                          ? `${netTheme.softBox} text-slate-700`
                           : 'bg-white/50 border-white/80 text-slate-400'
                       }`}
                     >
                       <div className="flex items-center gap-1.5 min-w-0">
-                        <Calendar className={`w-3 h-3 shrink-0 ${isActive ? 'text-emerald-600' : 'text-slate-400'}`} />
+                        <Calendar className={`w-3 h-3 shrink-0 ${isActive ? netTheme.accentText : 'text-slate-400'}`} />
                         <span className="truncate font-semibold">{dateDisplay}</span>
                       </div>
                       <div className="flex items-center gap-1.5 min-w-0">
@@ -843,7 +845,7 @@ const StageGateway = ({ setCurrentPath, onEnterStage }) => {
                     </div>
 
                     {isActive ? (
-                      <span className="inline-flex items-center gap-0.5 font-bold font-prompt text-emerald-700 group-hover:underline">
+                      <span className={`inline-flex items-center gap-0.5 font-bold font-prompt ${netTheme.accentText} group-hover:underline`}>
                         <span>เข้าศูนย์</span>
                         <ArrowRight className="w-3 h-3 group-hover:translate-x-0.5 transition-transform" />
                       </span>

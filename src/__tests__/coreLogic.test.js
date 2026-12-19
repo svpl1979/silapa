@@ -51,6 +51,8 @@ import {
   buildNetworkDirectoryData,
   filterAndSortNetworkCards,
   buildNetworkHubLinks,
+  getNetworkTheme,
+  parseNetworkLabel,
 } from '../utils/networkHubUtils';
 
 describe('computeAwardLevel (เกณฑ์เหรียญรางวัลระดับ สพฐ.)', () => {
@@ -764,5 +766,16 @@ describe('Firebase Auth Helpers & Published Results Projection (Batch 2)', () =>
     expect(links.hub).toBe('/network-hub?network=3%20%E0%B8%A7%E0%B8%B2%E0%B8%A3%E0%B8%B5%E0%B8%A3%E0%B8%B2%E0%B8%8A%E0%B9%80%E0%B8%94%E0%B8%8A');
     expect(links.participants).toContain('stage=network&network=3%20');
     expect(links.loginSchool).toContain('role=school&network=3%20');
+
+    // per-network signature color themes & label parsing
+    expect(parseNetworkLabel('10 พระธาตุกู่จาน')).toEqual({
+      numberBadge: 10,
+      displayName: 'พระธาตุกู่จาน',
+      fullName: '10 พระธาตุกู่จาน',
+    });
+    expect(getNetworkTheme('1 ไตรมิตรสัมพันธ์').id).toBe('royal_blue');
+    expect(getNetworkTheme('2 ยศบดินทร์').id).toBe('indigo_violet');
+    expect(getNetworkTheme('10 พระธาตุกู่จาน').id).toBe('ocean_cyan');
+    expect(getNetworkTheme('10 พระธาตุกู่จาน').id).not.toBe(getNetworkTheme('1 ไตรมิตรสัมพันธ์').id);
   });
 });

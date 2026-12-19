@@ -5,6 +5,7 @@ import { getEffectiveServiceFlag } from '../utils/scheduleUtils';
 import {
   buildNetworkDirectoryData,
   buildNetworkHubLinks,
+  getNetworkTheme,
 } from '../utils/networkHubUtils';
 import {
   ArrowLeft,
@@ -159,6 +160,7 @@ const NetworkHub = ({ setCurrentPath, currentPath = '' }) => {
   } = card;
 
   const links = buildNetworkHubLinks(netName);
+  const netTheme = getNetworkTheme(netName);
   const isMyNetwork = Boolean(user) && userNetworkName === netName;
   const isDifferentNetwork =
     Boolean(user) && Boolean(userNetworkName) && userNetworkName !== netName && userTier < 3;
@@ -204,12 +206,12 @@ const NetworkHub = ({ setCurrentPath, currentPath = '' }) => {
       <section
         className={`relative overflow-hidden rounded-4xl backdrop-blur-2xl border ring-1 ring-inset px-5 py-6 sm:px-8 sm:py-8 transition-all ${
           isActive
-            ? 'bg-gradient-to-br from-[#064E3B]/88 via-[#047857]/82 to-[#0D9488]/80 text-white border-white/35 ring-white/25 shadow-[0_22px_54px_-16px_rgba(4,120,87,0.34)]'
-            : 'bg-gradient-to-br from-slate-700/85 via-slate-600/80 to-sky-900/78 text-white border-white/30 ring-white/20 shadow-[0_20px_50px_-16px_rgba(15,23,42,0.28)]'
+            ? `bg-gradient-to-br ${netTheme.heroGradient} text-white border-white/35 ring-white/25 ${netTheme.heroShadow}`
+            : 'bg-gradient-to-br from-slate-600/82 via-slate-700/80 to-indigo-900/78 text-white border-white/30 ring-white/20 shadow-[0_20px_50px_-16px_rgba(15,23,42,0.28)]'
         }`}
       >
         <div className="pointer-events-none absolute -top-24 -right-20 w-72 h-72 rounded-full bg-white/15 blur-3xl" />
-        <div className="pointer-events-none absolute -bottom-24 -left-16 w-72 h-72 rounded-full bg-teal-300/20 blur-3xl" />
+        <div className="pointer-events-none absolute -bottom-24 -left-16 w-72 h-72 rounded-full bg-sky-300/20 blur-3xl" />
 
         {/* Top Row: Back & Switch Network */}
         <div className="relative z-10 flex flex-wrap items-center justify-between gap-2.5 mb-5">
@@ -230,7 +232,7 @@ const NetworkHub = ({ setCurrentPath, currentPath = '' }) => {
               id="hub-switch-network"
               value={netName}
               onChange={(e) => setCurrentPath(buildNetworkHubLinks(e.target.value).hub)}
-              className="px-3.5 py-1.5 rounded-full bg-white/95 text-slate-800 border border-white/80 text-xs font-bold font-prompt shadow-xs focus:outline-none focus:ring-2 focus:ring-emerald-300 cursor-pointer max-w-[230px]"
+              className="px-3.5 py-1.5 rounded-full bg-white/95 text-slate-800 border border-white/80 text-xs font-bold font-prompt shadow-xs focus:outline-none focus:ring-2 focus:ring-white/70 cursor-pointer max-w-[230px]"
             >
               {allCards.map((c) => (
                 <option key={c.netName} value={c.netName}>
@@ -243,7 +245,7 @@ const NetworkHub = ({ setCurrentPath, currentPath = '' }) => {
 
         {/* Main Identity */}
         <div className="relative z-10 flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-5">
-          <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-3xl bg-white/95 text-emerald-700 font-prompt font-black text-2xl sm:text-3xl shadow-lg ring-4 ring-white/30 flex items-center justify-center shrink-0">
+          <div className={`w-16 h-16 sm:w-20 sm:h-20 rounded-3xl bg-white/95 ${isActive ? netTheme.emblemText : 'text-slate-600'} font-prompt font-black text-2xl sm:text-3xl shadow-lg ring-4 ring-white/35 flex items-center justify-center shrink-0`}>
             {numberBadge || <Building2 className="w-8 h-8" />}
           </div>
           <div className="space-y-1.5 min-w-0">
@@ -254,7 +256,7 @@ const NetworkHub = ({ setCurrentPath, currentPath = '' }) => {
               </span>
 
               {isActive ? (
-                <span className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-white/95 text-emerald-700 text-[11px] font-extrabold font-prompt shadow-xs">
+                <span className={`inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-white/95 ${netTheme.accentText} text-[11px] font-extrabold font-prompt shadow-xs`}>
                   <span className="relative flex h-2 w-2 shrink-0">
                     {(stageId === 'competing' || stageId === 'registering') && (
                       <span className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${status.stageMeta.dotClass}`} />
@@ -432,7 +434,8 @@ const NetworkHub = ({ setCurrentPath, currentPath = '' }) => {
             {[
               {
                 title: 'แอดมินโรงเรียน',
-                desc: 'เลือกโรงเรียนในเครือข่ายนี้เพื่อส่งรายชื่อ แก้ไข และพิมพ์บัตรประจำตัว',
+                btnLabel: `เข้าสู่ระบบแอดมินโรงเรียน • ${displayName}`,
+                desc: `เลือกโรงเรียนในเครือข่าย${displayName}เพื่อส่งรายชื่อ แก้ไข และพิมพ์บัตรประจำตัว`,
                 icon: School,
                 color: 'from-blue-500 to-indigo-600 shadow-blue-500/20',
                 btnClass: 'bg-blue-600 hover:bg-blue-700 text-white',
@@ -441,16 +444,18 @@ const NetworkHub = ({ setCurrentPath, currentPath = '' }) => {
               },
               {
                 title: 'แอดมินกลุ่มเครือข่าย',
-                desc: 'เปิด–ปิดการแข่งขัน อนุมัติผู้สมัคร จัดการคะแนน และโอนตัวแทน',
+                btnLabel: `เข้าสู่ระบบแอดมินเครือข่าย • ${displayName}`,
+                desc: `เปิด–ปิดการแข่งขัน อนุมัติผู้สมัคร จัดการคะแนน และโอนตัวแทนเครือข่าย${displayName}`,
                 icon: Building2,
-                color: 'from-emerald-500 to-teal-600 shadow-emerald-500/20',
-                btnClass: 'bg-emerald-600 hover:bg-emerald-700 text-white',
-                borderHover: 'hover:border-emerald-300',
+                color: 'from-indigo-500 to-purple-600 shadow-indigo-500/20',
+                btnClass: 'bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white',
+                borderHover: 'hover:border-indigo-300',
                 path: links.loginNetwork,
               },
               {
                 title: 'เจ้าหน้าที่กรอกคะแนน',
-                desc: 'เข้าสู่ระบบเพื่อบันทึกคะแนนในรายการแข่งขันที่ได้รับมอบหมาย',
+                btnLabel: `เข้าสู่ระบบกรอกคะแนน • ${displayName}`,
+                desc: `เข้าสู่ระบบเพื่อบันทึกคะแนนในรายการที่ได้รับมอบหมายของเครือข่าย${displayName}`,
                 icon: ClipboardCheck,
                 color: 'from-purple-500 to-fuchsia-600 shadow-purple-500/20',
                 btnClass: 'bg-purple-600 hover:bg-purple-700 text-white',
@@ -484,8 +489,8 @@ const NetworkHub = ({ setCurrentPath, currentPath = '' }) => {
                   <span
                     className={`inline-flex items-center justify-between gap-2 px-4 py-2 rounded-full text-xs font-bold font-prompt ${role.btnClass} shadow-xs transition-colors`}
                   >
-                    <span>เข้าสู่ระบบ{role.title}</span>
-                    <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
+                    <span className="truncate">{role.btnLabel}</span>
+                    <ArrowRight className="w-3.5 h-3.5 shrink-0 group-hover:translate-x-0.5 transition-transform" />
                   </span>
                 </button>
               );
