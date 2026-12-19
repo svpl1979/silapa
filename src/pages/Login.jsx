@@ -409,6 +409,18 @@ const Login = ({ setCurrentPath, currentPath = '' }) => {
 
         {/* ── RIGHT COLUMN: Executive Minimal Login Form ── */}
         <div className="bg-white p-5 sm:p-7 space-y-3.5 flex flex-col justify-center">
+
+        {networkParam && (
+          <div className="flex justify-start">
+            <button
+              type="button"
+              onClick={() => setCurrentPath(`/network-hub?network=${encodeURIComponent(networkParam)}`)}
+              className={`inline-flex items-center gap-1 text-[11.5px] font-bold font-prompt hover:underline cursor-pointer ${activeNetTheme.accentText}`}
+            >
+              <span>← กลับหน้าเครือข่าย {activeNetMeta.displayName}</span>
+            </button>
+          </div>
+        )}
         
         {/* Executive Header */}
         <div className="text-center space-y-1.5">
@@ -433,25 +445,6 @@ const Login = ({ setCurrentPath, currentPath = '' }) => {
             {roleConfig.subtitle}
           </p>
         </div>
-
-        {/* Network Context Banner when routed from a Network Hub card */}
-        {networkParam && (
-          <div className={`px-3.5 py-2.5 rounded-2xl border text-xs flex flex-wrap items-center justify-between gap-2 ${activeNetTheme.badgeClass}`}>
-            <span className="inline-flex items-center gap-1.5 font-sarabun min-w-0">
-              <Building2 className="w-4 h-4 shrink-0" />
-              <span className="truncate">
-                กำลังเข้าสู่ระบบของ: <strong className="font-prompt">{activeNetMeta.displayName}</strong>
-              </span>
-            </span>
-            <button
-              type="button"
-              onClick={() => setCurrentPath(`/network-hub?network=${encodeURIComponent(networkParam)}`)}
-              className={`text-[11px] font-bold font-prompt hover:underline shrink-0 cursor-pointer ${activeNetTheme.accentText}`}
-            >
-              ← กลับหน้าเครือข่าย {activeNetMeta.displayName}
-            </button>
-          </div>
-        )}
 
         {/* Login Form */}
         <form onSubmit={handleSubmit} className="space-y-3.5">
@@ -482,8 +475,8 @@ const Login = ({ setCurrentPath, currentPath = '' }) => {
             </div>
           )}
 
-          {/* Option 2 Helper: Optional 18-Network Dropdown to autofill appointed Network Admin username */}
-          {selectedRole === 'network' && (
+          {/* Option 2 Helper: Optional 18-Network Dropdown (hidden when already inside a specific network) */}
+          {selectedRole === 'network' && !networkParam && (
             <div className="space-y-1.5">
               <label className="text-slate-700 block font-bold text-xs font-sarabun">
                 เลือกกลุ่มเครือข่าย (ตัวช่วยกรอกชื่อผู้ใช้ — ไม่บังคับ)
@@ -504,7 +497,7 @@ const Login = ({ setCurrentPath, currentPath = '' }) => {
                 </select>
               </div>
 
-              {selectedHelperNetwork && (
+              {selectedHelperNetwork && (allUsers || []).length > 0 && (
                 helperNetworkAdmin ? (
                   <div className="px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-xs flex items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5 text-emerald-800 font-sarabun min-w-0 truncate">

@@ -213,8 +213,8 @@ const NetworkHub = ({ setCurrentPath, currentPath = '' }) => {
         <div className="pointer-events-none absolute -top-24 -right-20 w-72 h-72 rounded-full bg-white/15 blur-3xl" />
         <div className="pointer-events-none absolute -bottom-24 -left-16 w-72 h-72 rounded-full bg-sky-300/20 blur-3xl" />
 
-        {/* Top Row: Back & Switch Network */}
-        <div className="relative z-10 flex flex-wrap items-center justify-between gap-2.5 mb-5">
+        {/* Top Row: Back Button Only */}
+        <div className="relative z-10 flex items-center justify-start mb-5">
           <button
             type="button"
             onClick={() => setCurrentPath('/')}
@@ -223,24 +223,6 @@ const NetworkHub = ({ setCurrentPath, currentPath = '' }) => {
             <ArrowLeft className="w-4 h-4" />
             <span>เลือกกลุ่มเครือข่ายอื่น</span>
           </button>
-
-          <div className="flex items-center gap-2">
-            <label htmlFor="hub-switch-network" className="text-xs font-bold font-prompt text-white/85 hidden sm:inline">
-              สลับเครือข่าย:
-            </label>
-            <select
-              id="hub-switch-network"
-              value={netName}
-              onChange={(e) => setCurrentPath(buildNetworkHubLinks(e.target.value).hub)}
-              className="px-3.5 py-1.5 rounded-full bg-white/95 text-slate-800 border border-white/80 text-xs font-bold font-prompt shadow-xs focus:outline-none focus:ring-2 focus:ring-white/70 cursor-pointer max-w-[230px]"
-            >
-              {allCards.map((c) => (
-                <option key={c.netName} value={c.netName}>
-                  {c.netName} {c.isActive ? '• เปิดแข่ง' : '• รอเปิด'}
-                </option>
-              ))}
-            </select>
-          </div>
         </div>
 
         {/* Main Identity */}
