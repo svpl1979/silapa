@@ -47,6 +47,11 @@ import {
   getThaiInitials,
   findMatchingUserPhoto,
 } from '../data/aboutTeamData';
+import {
+  buildNetworkDirectoryData,
+  filterAndSortNetworkCards,
+  buildNetworkHubLinks,
+} from '../utils/networkHubUtils';
 
 describe('computeAwardLevel (เกณฑ์เหรียญรางวัลระดับ สพฐ.)', () => {
   it('assigns Gold / Silver / Bronze / Participation accurately at boundary scores', () => {
@@ -697,5 +702,67 @@ describe('Firebase Auth Helpers & Published Results Projection (Batch 2)', () =>
     expect(buildMemberContacts({ lineId: 'https://line.me/ti/p/abc123' })).toEqual([
       { type: 'line', label: 'https://line.me/ti/p/abc123', href: 'https://line.me/ti/p/abc123' },
     ]);
+  });
+
+  it('builds network hub directory cards, sorts active/user network first, and matches schools', () => {
+    const groups = Array.from({ length: 18 }, (_, i) => `${i + 1} เครือข่ายที่${i + 1}`);
+    const schools = [
+      { id: '1035430001', name: 'โรงเรียนบ้านน้ำคำน้อย', district: 'เมืองยโสธร', network: groups[2] },
+      { id: '1035430002', name: 'โรงเรียนอนุบาลยโสธร', district: 'เมืองยโสธร', network: groups[0] },
+      { id: '1035430003', name: 'โรงเรียนบ้านกู่จาน', district: 'คำเขื่อนแก้ว', network: groups[17] },
+    ];
+    const networkSchedules = {
+      [groups[17]]: { isCompetitionOpen: true, stageStatus: 'competing' },
+      [groups[5]]: { isCompetitionOpen: true, stageStatus: 'registering' },
+    };
+    const networkRegistrations = [
+      { id: 'reg-1', network: groups[17], status: 'approved' },
+      { id: 'reg-2', network: groups[17], status: 'rejected' },
+      { id: 'reg-3', network: groups[5], status: 'pending' },
+    ];
+
+    const cards = buildNetworkDirectoryData({
+      networkGroups: groups,
+      schools,
+      networkSchedules,
+      systemLocks: {},
+      networkRegistrations,
+    });
+    expect(cards).toHaveLength(18);
+    expect(cards[17].isActive).toBe(true);
+    expect(cards[17].teamCount).toBe(1); // excludes rejected
+    expect(cards[5].isActive).toBe(true);
+    expect(cards[5].teamCount).toBe(1);
+    expect(cards[0].isActive).toBe(false);
+
+    // active_first pins user's affiliated network first, then competing, then registering
+    const sortedActiveFirst = filterAndSortNetworkCards(cards, {
+      sortMode: 'active_first',
+      userNetwork: groups[2],
+    });
+    expect(sortedActiveFirst[0].netName).toBe(groups[2]);
+    expect(sortedActiveFirst[1].netName).toBe(groups[17]);
+    expect(sortedActiveFirst[2].netName).toBe(groups[5]);
+
+    // numeric sort strictly orders 1..18
+    const sortedNumeric = filterAndSortNetworkCards(cards, { sortMode: 'number' });
+    expect(sortedNumeric[0].numberBadge).toBe(1);
+    expect(sortedNumeric[17].numberBadge).toBe(18);
+
+    // active filter keeps only active networks
+    expect(filterAndSortNetworkCards(cards, { filter: 'active' })).toHaveLength(2);
+    expect(filterAndSortNetworkCards(cards, { filter: 'competing' })).toHaveLength(1);
+
+    // smart search by school name matches affiliated network and returns matchedSchools
+    const bySchool = filterAndSortNetworkCards(cards, { query: 'น้ำคำน้อย' });
+    expect(bySchool).toHaveLength(1);
+    expect(bySchool[0].netName).toBe(groups[2]);
+    expect(bySchool[0].matchedSchools[0].id).toBe('1035430001');
+
+    // deep links preserve encoded network query parameter
+    const links = buildNetworkHubLinks('3 วารีราชเดช');
+    expect(links.hub).toBe('/network-hub?network=3%20%E0%B8%A7%E0%B8%B2%E0%B8%A3%E0%B8%B5%E0%B8%A3%E0%B8%B2%E0%B8%8A%E0%B9%80%E0%B8%94%E0%B8%8A');
+    expect(links.participants).toContain('stage=network&network=3%20');
+    expect(links.loginSchool).toContain('role=school&network=3%20');
   });
 });

@@ -24,7 +24,7 @@ import {
   Lock,
 } from 'lucide-react';
 
-const ScheduleAndDocs = () => {
+const ScheduleAndDocs = ({ currentPath = '' }) => {
   const { user, roleMeta } = useAuth();
   const {
     enabledCompetitions,
@@ -48,19 +48,38 @@ const ScheduleAndDocs = () => {
   const isNetworkScoped = isNetworkAdmin && Boolean(user?.network) && !isPrivilegedAdmin;
   const canAccessMatchDayDocs = Boolean(user) && userTier >= 2;
 
-  const [stageView, setStageView] = useState(() =>
-    isNetworkScoped ? 'network' : systemLocks?.districtCompetitionOpen ? 'district' : 'network'
-  );
-  const [selectedNetwork, setSelectedNetwork] = useState(
-    () => user?.network || networkGroups[0] || ''
-  );
+  const urlQueryParams = useMemo(() => {
+    const qs = currentPath?.includes('?')
+      ? currentPath.split('?')[1]
+      : typeof window !== 'undefined'
+        ? window.location.search
+        : '';
+    return new URLSearchParams(qs);
+  }, [currentPath]);
+
+  const [stageView, setStageView] = useState(() => {
+    if (isNetworkScoped) return 'network';
+    const st = urlQueryParams.get('stage');
+    if (st === 'network' || st === 'district') return st;
+    return systemLocks?.districtCompetitionOpen ? 'district' : 'network';
+  });
+  const [selectedNetwork, setSelectedNetwork] = useState(() => {
+    if (isNetworkScoped && user?.network) return user.network;
+    const net = (urlQueryParams.get('network') || '').trim();
+    return net || user?.network || networkGroups[0] || '';
+  });
 
   useEffect(() => {
     if (isNetworkScoped && user?.network) {
       setStageView('network');
       setSelectedNetwork(user.network);
+      return;
     }
-  }, [isNetworkScoped, user?.network]);
+    const st = urlQueryParams.get('stage');
+    if (st === 'network' || st === 'district') setStageView(st);
+    const net = (urlQueryParams.get('network') || '').trim();
+    if (net) setSelectedNetwork(net);
+  }, [isNetworkScoped, user?.network, urlQueryParams]);
   const [searchQuery, setSearchQuery] = useState('');
   const [groupFilter, setGroupFilter] = useState('ALL');
   const [dateFilter, setDateFilter] = useState('ALL');

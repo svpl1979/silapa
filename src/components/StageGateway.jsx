@@ -27,10 +27,16 @@ import {
   MapPin,
   Users,
   School,
+  Search,
+  ArrowUpDown,
 } from 'lucide-react';
 import { PastelCardWave } from '../utils/topicIcons';
 import { NEWS_CATEGORIES, getEffectiveAnnouncements } from '../utils/announcements';
-import { getNetworkScheduleStatus } from '../utils/scheduleUtils';
+import {
+  buildNetworkDirectoryData,
+  filterAndSortNetworkCards,
+  buildNetworkHubLinks,
+} from '../utils/networkHubUtils';
 import CompetitionRulesSection from './CompetitionRulesSection';
 import silapaEmblem from '../assets/silapa74-emblem.png';
 import mascotBoy from '../assets/home/mascot-boy.png';
@@ -83,18 +89,21 @@ const StageGateway = ({ setCurrentPath, onEnterStage }) => {
   const isNetworkActive = !isDistrictOpen;
   const isDistrictActive = isDistrictOpen;
   const isPrivilegedAdmin = (roleMeta?.tier ?? 0) >= 3;
-  const isNetworkAdminOrHigher = (roleMeta?.tier ?? 0) >= 2;
+
+  const userNetworkName = useMemo(() => {
+    if (!user) return '';
+    if (user.network) return user.network;
+    if (!user.schoolId && !user.schoolName) return '';
+    const matched = (schools || []).find(
+      (s) =>
+        (user.schoolId && s.id === user.schoolId) ||
+        (user.schoolName && s.name === user.schoolName)
+    );
+    return matched?.network || '';
+  }, [user, schools]);
 
   const handleNetworkCardClick = (netName) => {
-    if (isNetworkAdminOrHigher) {
-      setCurrentPath(`/network?network=${encodeURIComponent(netName)}`);
-    } else if (canRegisterSchool) {
-      setCurrentPath(user?.network === netName ? '/school-dashboard' : '/participants');
-    } else if (isScorer) {
-      setCurrentPath('/my-tasks');
-    } else {
-      setCurrentPath('/participants');
-    }
+    setCurrentPath(buildNetworkHubLinks(netName).hub);
   };
 
   const networkDate = settings?.networkDate || '๑ – ๑๐ พฤศจิกายน ๒๕๖๙';
@@ -113,82 +122,38 @@ const StageGateway = ({ setCurrentPath, onEnterStage }) => {
 
   const [activeNewsCategory, setActiveNewsCategory] = useState('all');
   const [activeNetworkFilter, setActiveNetworkFilter] = useState('all');
-  const [showAllNetworkCards, setShowAllNetworkCards] = useState(false);
+  const [networkSearch, setNetworkSearch] = useState('');
+  const [networkSortMode, setNetworkSortMode] = useState('active_first');
 
-  const networkCardsData = useMemo(() => {
-    const fromSchools = (schools || []).map((s) => s.network).filter(Boolean);
-    const names = [...new Set([...(networkGroups || []), ...fromSchools])].sort(
-      (a, b) => (parseInt(a, 10) || 0) - (parseInt(b, 10) || 0)
-    );
+  const networkCardsData = useMemo(
+    () =>
+      buildNetworkDirectoryData({
+        networkGroups,
+        schools,
+        networkSchedules,
+        systemLocks,
+        networkRegistrations,
+      }),
+    [networkGroups, schools, networkSchedules, systemLocks, networkRegistrations]
+  );
 
-    const regCountMap = {};
-    (networkRegistrations || []).forEach((r) => {
-      if (r.status === 'rejected' || !r.network) return;
-      regCountMap[r.network] = (regCountMap[r.network] || 0) + 1;
-    });
-
-    const schoolCountMap = {};
-    (schools || []).forEach((s) => {
-      if (!s.network) return;
-      schoolCountMap[s.network] = (schoolCountMap[s.network] || 0) + 1;
-    });
-
-    const stagePriority = {
-      competing: 0,
-      registering: 1,
-      ready: 2,
-      announced: 3,
-      preparing: 4,
-      transferred: 5,
-      inactive: 99,
-    };
-
-    return names.map((netName) => {
-      const status = getNetworkScheduleStatus(networkSchedules, netName, systemLocks);
-      const stageId = status.stageMeta?.id || 'inactive';
-      const isActive = Boolean(status.isCompetitionOpen) && stageId !== 'inactive';
-      const priority = isActive ? (stagePriority[stageId] ?? 10) : 99;
-
-      return {
-        netName,
-        numberBadge: parseInt(netName, 10) || '',
-        displayName: netName.replace(/^\d+\s*/, '') || netName,
-        status,
-        stageId,
-        isActive,
-        priority,
-        schoolCount: schoolCountMap[netName] || 0,
-        teamCount: regCountMap[netName] || 0,
-      };
-    });
-  }, [networkGroups, schools, networkSchedules, systemLocks, networkRegistrations]);
-
-  const filteredNetworkCards = useMemo(() => {
-    const sorted = [...networkCardsData].sort((a, b) => {
-      if (a.isActive !== b.isActive) return a.isActive ? -1 : 1;
-      if (a.priority !== b.priority) return a.priority - b.priority;
-      if (b.teamCount !== a.teamCount) return b.teamCount - a.teamCount;
-      return (parseInt(a.netName, 10) || 0) - (parseInt(b.netName, 10) || 0);
-    });
-
-    if (activeNetworkFilter === 'active') {
-      return sorted.filter((n) => n.isActive);
-    }
-    if (activeNetworkFilter === 'competing') {
-      return sorted.filter((n) => n.isActive && n.stageId === 'competing');
-    }
-    if (activeNetworkFilter === 'inactive') {
-      return sorted.filter((n) => !n.isActive);
-    }
-    return sorted;
-  }, [networkCardsData, activeNetworkFilter]);
-
-  const visibleNetworkCards = showAllNetworkCards
-    ? filteredNetworkCards
-    : filteredNetworkCards.slice(0, 8);
+  const filteredNetworkCards = useMemo(
+    () =>
+      filterAndSortNetworkCards(networkCardsData, {
+        query: networkSearch,
+        filter: activeNetworkFilter,
+        sortMode: networkSortMode,
+        userNetwork: userNetworkName,
+      }),
+    [networkCardsData, networkSearch, activeNetworkFilter, networkSortMode, userNetworkName]
+  );
 
   const activeNetworksCount = useMemo(
     () => networkCardsData.filter((n) => n.isActive).length,
+    [networkCardsData]
+  );
+  const competingNetworksCount = useMemo(
+    () => networkCardsData.filter((n) => n.isActive && n.stageId === 'competing').length,
     [networkCardsData]
   );
   const [selectedNews, setSelectedNews] = useState(null);
@@ -380,14 +345,14 @@ const StageGateway = ({ setCurrentPath, onEnterStage }) => {
         </div>
       </div>
 
-      {/* Stage Selection Row with Perched Mascots */}
-      <div className="relative pt-1 xl:pt-6">
+      {/* Stage Overview Strip with Perched Mascots */}
+      <div className="relative pt-1 xl:pt-4">
         {/* Left Mascot: Cheerful schoolboy with trophy */}
         <img
           src={mascotBoy}
           alt=""
           aria-hidden="true"
-          className="hidden xl:block absolute -top-24 -left-8 2xl:-left-10 w-36 2xl:w-44 h-auto z-20 pointer-events-none select-none drop-shadow-[0_12px_18px_rgba(15,23,42,0.18)]"
+          className="hidden xl:block absolute -top-24 -left-8 2xl:-left-10 w-32 2xl:w-40 h-auto z-20 pointer-events-none select-none drop-shadow-[0_12px_18px_rgba(15,23,42,0.18)]"
         />
 
         {/* Right Mascot: Cheerful schoolgirl with gold medal */}
@@ -395,300 +360,168 @@ const StageGateway = ({ setCurrentPath, onEnterStage }) => {
           src={mascotGirl}
           alt=""
           aria-hidden="true"
-          className="hidden xl:block absolute -top-24 -right-8 2xl:-right-10 w-36 2xl:w-44 h-auto z-20 pointer-events-none select-none drop-shadow-[0_12px_18px_rgba(15,23,42,0.18)]"
+          className="hidden xl:block absolute -top-24 -right-8 2xl:-right-10 w-32 2xl:w-40 h-auto z-20 pointer-events-none select-none drop-shadow-[0_12px_18px_rgba(15,23,42,0.18)]"
         />
 
-        {/* Two Stage Cards */}
-        <div className="relative z-10 grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5 w-full items-stretch">
-          {/* Card 1: การแข่งขันระดับศูนย์เครือข่าย */}
+        {/* Compact Two-Stage Overview Cards */}
+        <div className="relative z-10 grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-4 w-full items-stretch">
+          {/* Card 1: ระยะที่ 1 ระดับศูนย์เครือข่าย */}
           <div
             className={
               isNetworkActive
-                ? 'group relative overflow-hidden text-left rounded-[2rem] p-5 sm:p-6 flex flex-col justify-between gap-3.5 bg-gradient-to-b from-white/96 via-white/95 to-emerald-50/90 backdrop-blur-xl border-2 border-emerald-400/90 ring-4 ring-emerald-200/45 shadow-[0_20px_48px_-14px_rgba(16,185,129,0.3)] hover:-translate-y-1 hover:shadow-[0_26px_55px_-14px_rgba(16,185,129,0.38)] transition-all duration-300'
-                : 'relative overflow-hidden text-left rounded-[2rem] p-5 sm:p-6 flex flex-col justify-between gap-3.5 bg-gradient-to-b from-white/92 via-white/90 to-sky-50/80 backdrop-blur-md border-2 border-slate-200/90 shadow-[0_12px_30px_-14px_rgba(15,23,42,0.1)] opacity-85'
+                ? 'group relative overflow-hidden text-left rounded-4xl p-4 sm:p-5 flex flex-col justify-between gap-3 bg-white/75 backdrop-blur-xl border-2 border-emerald-400/85 ring-2 ring-emerald-200/40 shadow-[0_16px_40px_-14px_rgba(16,185,129,0.28)] transition-all'
+                : 'relative overflow-hidden text-left rounded-4xl p-4 sm:p-5 flex flex-col justify-between gap-3 bg-white/55 backdrop-blur-md border border-white/80 opacity-85'
             }
           >
             {isNetworkActive && (
-              <div className="absolute -top-12 -right-12 w-36 h-36 rounded-full bg-emerald-300/25 blur-3xl pointer-events-none" />
+              <PastelCardWave color="#A7F3D0" opacity={0.45} heightClass="h-10" variant={0} />
             )}
-            {isNetworkActive && (
-              <PastelCardWave color="#A7F3D0" opacity={0.65} heightClass="h-12" variant={0} />
-            )}
-
-            {/* Top Row: Icon + Title + Status Pill */}
-            <div className="relative z-10 space-y-2.5">
-              <div className="flex items-start gap-3 xl:pl-12">
-                <div
-                  className={
-                    isNetworkActive
-                      ? 'w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-gradient-to-br from-emerald-400 via-emerald-500 to-teal-600 text-white ring-3 ring-emerald-100/90 shadow-md shadow-emerald-500/25 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform'
-                      : 'w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-slate-200/90 text-slate-400 ring-3 ring-slate-100 flex items-center justify-center shrink-0'
-                  }
-                >
-                  <Building2 className="w-5 h-5 sm:w-6 sm:h-6" />
-                </div>
-
-                <div className="min-w-0 flex-1 space-y-1">
-                  <div className="flex flex-wrap items-center justify-between gap-1.5">
-                    <span
-                      className={`inline-block text-[11px] font-bold font-prompt ${
-                        isNetworkActive ? 'text-emerald-700' : 'text-slate-500'
-                      }`}
-                    >
-                      ระยะที่ 1 • รอบคัดเลือก
-                    </span>
-
-                    {isNetworkActive ? (
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-bold font-prompt shrink-0 shadow-2xs">
-                        <span className="relative flex h-2 w-2 shrink-0">
-                          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                          <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-                        </span>
-                        <span>กำลังเปิดดำเนินการ</span>
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-slate-100 border border-slate-300/80 text-slate-600 text-[11px] font-bold font-prompt shrink-0">
-                        <Lock className="w-3 h-3 shrink-0" />
-                        <span>ปิดดำเนินการแล้ว</span>
-                      </span>
-                    )}
-                  </div>
-
-                  <h2
-                    className={`text-base sm:text-lg lg:text-xl font-extrabold font-prompt leading-snug ${
-                      isNetworkActive
-                        ? 'text-slate-900'
-                        : 'text-slate-600'
-                    }`}
-                  >
-                    การแข่งขันระดับศูนย์เครือข่าย
-                  </h2>
-                </div>
+            <div className="relative z-10 flex items-start gap-3 xl:pl-10">
+              <div
+                className={
+                  isNetworkActive
+                    ? 'w-11 h-11 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white shadow-md shadow-emerald-500/25 flex items-center justify-center shrink-0'
+                    : 'w-11 h-11 rounded-2xl bg-slate-200/90 text-slate-400 flex items-center justify-center shrink-0'
+                }
+              >
+                <Building2 className="w-5 h-5" />
               </div>
-
-              <p className="text-xs sm:text-[13px] text-slate-600 font-sarabun leading-relaxed">
-                โรงเรียนส่งรายชื่อลงทะเบียนในศูนย์เครือข่ายของตนเอง เพื่อคัดเลือกตัวแทนชนะเลิศอันดับ 1
-              </p>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <span
-                  className={`inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full text-[11px] font-semibold font-prompt ${
-                    isNetworkActive
-                      ? 'bg-emerald-50/95 text-emerald-800 border border-emerald-200/80'
-                      : 'bg-slate-100 text-slate-500 border border-slate-200/80'
-                  }`}
-                >
-                  <Calendar className="w-3 h-3 shrink-0" />
-                  <span>กำหนดการ: {networkDate}</span>
-                </span>
-
-                {!isNetworkActive && (
-                  <span className="inline-flex items-center gap-1 text-[11px] text-slate-500 font-sarabun">
-                    <Info className="w-3.5 h-3.5 shrink-0" />
-                    <span>เสร็จสิ้นรอบเครือข่ายแล้ว</span>
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <span className={`text-[11px] font-bold font-prompt ${isNetworkActive ? 'text-emerald-700' : 'text-slate-500'}`}>
+                    ระยะที่ 1 • รอบคัดเลือก
                   </span>
-                )}
+                  {isNetworkActive ? (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10.5px] font-bold font-prompt">
+                      <span className="relative flex h-2 w-2 shrink-0">
+                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                        <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
+                      </span>
+                      <span>เปิดแข่งขัน {activeNetworksCount}/{networkCardsData.length || 18} เครือข่าย</span>
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-slate-500 text-[10.5px] font-bold font-prompt">
+                      <Lock className="w-3 h-3" />
+                      <span>ปิดรอบเครือข่ายแล้ว</span>
+                    </span>
+                  )}
+                </div>
+                <h2 className="text-base sm:text-lg font-extrabold font-prompt text-slate-900 leading-snug">
+                  การแข่งขันระดับศูนย์เครือข่าย
+                </h2>
+                <p className="text-xs text-slate-600 font-sarabun">
+                  กำหนดการ: {networkDate} • เลือกการ์ดกลุ่มเครือข่ายด้านล่างเพื่อเข้าสู่ระบบหรือดูข้อมูล
+                </p>
               </div>
             </div>
 
-            {/* Hybrid Bottom CTA (Primary Login/Workspace + Secondary Public Portal) */}
-            <div className="relative z-10 pt-1 space-y-2">
-              {isNetworkActive ? (
-                <>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setCurrentPath(user ? getDefaultLanding(user) : '/login')
-                    }
-                    className="w-full px-4 sm:px-5 py-2.5 rounded-full bg-gradient-to-r from-emerald-500 via-green-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600 text-white font-prompt font-bold text-xs sm:text-sm flex items-center justify-between gap-2 text-left shadow-lg shadow-emerald-500/25 transition-all cursor-pointer group/btn"
-                  >
-                    <span className="inline-flex items-center gap-2 min-w-0">
-                      {user ? (
-                        <Trophy className="w-4 h-4 text-yellow-200 shrink-0" />
-                      ) : (
-                        <LogIn className="w-4 h-4 text-emerald-100 shrink-0" />
-                      )}
-                      <span className="leading-snug">
-                        {user
-                          ? `เข้าสู่พื้นที่ทำงานของฉัน (${roleMeta?.labelShort || 'แดชบอร์ด'})`
-                          : 'เข้าสู่ระบบสำหรับโรงเรียน / เจ้าหน้าที่'}
-                      </span>
-                    </span>
-                    <span className="w-7 h-7 rounded-full bg-white text-emerald-600 flex items-center justify-center shrink-0 shadow-xs group-hover/btn:translate-x-1 transition-transform">
-                      <ArrowRight className="w-4 h-4" />
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => onEnterStage('network')}
-                    className="w-full px-4 py-2 rounded-full bg-white/90 hover:bg-emerald-50 border border-emerald-200/90 text-emerald-800 font-prompt font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                  >
-                    <Eye className="w-3.5 h-3.5 shrink-0" />
-                    <span>
-                      {user
-                        ? 'ดูรายการแข่ง & หมวดหมู่ทั้งหมด'
-                        : 'ดูรายการแข่ง & ข้อมูลสาธารณะ (ไม่ต้องล็อกอิน)'}
-                    </span>
-                  </button>
-                </>
-              ) : (
-                <div className="px-5 py-2.5 rounded-full bg-slate-200/85 text-slate-500 font-prompt font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5">
-                  <Lock className="w-3.5 h-3.5 shrink-0" />
-                  <span>ปิดการเข้าถึงระดับศูนย์เครือข่าย</span>
-                </div>
-              )}
+            <div className="relative z-10 flex flex-wrap items-center gap-2 xl:pl-10">
+              <button
+                type="button"
+                onClick={() => {
+                  const el = document.getElementById('network-cards-directory');
+                  if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white font-prompt font-bold text-xs shadow-sm shadow-emerald-500/20 transition-all cursor-pointer"
+              >
+                <Building2 className="w-3.5 h-3.5" />
+                <span>เลือกกลุ่มเครือข่าย ({networkCardsData.length || 18})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onEnterStage('network')}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white/90 hover:bg-emerald-50 border border-emerald-200 text-emerald-800 font-prompt font-bold text-xs transition-colors cursor-pointer"
+              >
+                <Eye className="w-3.5 h-3.5" />
+                <span>ภาพรวมทั้งหมด</span>
+              </button>
             </div>
           </div>
 
-          {/* Card 2: การแข่งขันระดับเขตพื้นที่การศึกษา */}
+          {/* Card 2: ระยะที่ 2 ระดับเขตพื้นที่การศึกษา */}
           <div
             className={
               isDistrictActive
-                ? 'group relative overflow-hidden text-left rounded-[2rem] p-5 sm:p-6 flex flex-col justify-between gap-3.5 bg-gradient-to-b from-white/96 via-white/95 to-sky-50/90 backdrop-blur-xl border-2 border-blue-400/90 ring-4 ring-blue-200/45 shadow-[0_20px_48px_-14px_rgba(37,99,235,0.28)] hover:-translate-y-1 hover:shadow-[0_26px_55px_-14px_rgba(37,99,235,0.36)] transition-all duration-300'
-                : 'relative overflow-hidden text-left rounded-[2rem] p-5 sm:p-6 flex flex-col justify-between gap-3.5 bg-gradient-to-b from-white/92 via-white/90 to-sky-50/85 backdrop-blur-md border-2 border-sky-200/90 shadow-[0_16px_40px_-16px_rgba(56,189,248,0.22)]'
+                ? 'group relative overflow-hidden text-left rounded-4xl p-4 sm:p-5 flex flex-col justify-between gap-3 bg-white/75 backdrop-blur-xl border-2 border-blue-400/85 ring-2 ring-blue-200/40 shadow-[0_16px_40px_-14px_rgba(37,99,235,0.28)] transition-all'
+                : 'relative overflow-hidden text-left rounded-4xl p-4 sm:p-5 flex flex-col justify-between gap-3 bg-white/60 backdrop-blur-md border border-white/80 shadow-[0_12px_30px_-14px_rgba(56,189,248,0.18)]'
             }
           >
-            <div className="absolute -top-12 -right-12 w-36 h-36 rounded-full bg-sky-200/30 blur-3xl pointer-events-none" />
             <PastelCardWave
               color={isDistrictActive ? '#BFDBFE' : '#E0F2FE'}
-              opacity={0.75}
-              heightClass="h-12"
+              opacity={0.55}
+              heightClass="h-10"
               variant={1}
             />
-
-            {/* Decorative 3D Trophy + Lotus Flowers anchored on bottom-right */}
             <img
               src={trophyFlowers}
               alt=""
               aria-hidden="true"
-              className={`hidden lg:block absolute bottom-12 right-2 w-20 xl:w-24 h-auto z-10 pointer-events-none select-none drop-shadow-md transition-opacity ${
-                isDistrictActive ? 'opacity-95' : 'opacity-90'
-              }`}
+              className="hidden lg:block absolute bottom-2 right-3 w-16 xl:w-20 h-auto z-10 pointer-events-none select-none drop-shadow-sm opacity-90"
             />
-
-            {/* Top Row: Icon + Title + Status Pill */}
-            <div className="relative z-10 space-y-2.5">
-              <div className="flex items-start gap-3 xl:pr-12">
-                <div
-                  className={
-                    isDistrictActive
-                      ? 'w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-gradient-to-br from-blue-500 via-blue-600 to-indigo-600 text-white ring-3 ring-blue-100/90 shadow-md shadow-blue-600/25 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform'
-                      : 'w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-gradient-to-br from-slate-200 to-sky-100 text-slate-600 ring-3 ring-sky-100 flex items-center justify-center shrink-0'
-                  }
-                >
-                  <Trophy className="w-5 h-5 sm:w-6 sm:h-6" />
-                </div>
-
-                <div className="min-w-0 flex-1 space-y-1">
-                  <div className="flex flex-wrap items-center justify-between gap-1.5">
-                    <span
-                      className={`inline-block text-[11px] font-bold font-prompt ${
-                        isDistrictActive ? 'text-blue-700' : 'text-sky-700'
-                      }`}
-                    >
-                      ระยะที่ 2 • รอบตัวแทนเขตฯ
-                    </span>
-
-                    {isDistrictActive ? (
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-blue-50 border border-blue-200 text-blue-700 text-[11px] font-bold font-prompt shrink-0 shadow-2xs">
-                        <span className="relative flex h-2 w-2 shrink-0">
-                          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-blue-400 opacity-75"></span>
-                          <span className="relative inline-flex rounded-full h-2 w-2 bg-blue-600"></span>
-                        </span>
-                        <span>กำลังเปิดดำเนินการ</span>
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-50 border border-amber-200/90 text-amber-800 text-[11px] font-bold font-prompt shrink-0 shadow-2xs">
-                        <Lock className="w-3 h-3 shrink-0 text-amber-600" />
-                        <span>ยังไม่เปิดดำเนินการ</span>
-                      </span>
-                    )}
-                  </div>
-
-                  <h2
-                    className={`text-base sm:text-lg lg:text-xl font-extrabold font-prompt leading-snug ${
-                      isDistrictActive
-                        ? 'text-slate-900'
-                        : 'text-blue-950/85'
-                    }`}
-                  >
-                    การแข่งขันระดับเขตพื้นที่การศึกษา
-                  </h2>
-                </div>
+            <div className="relative z-10 flex items-start gap-3 xl:pr-12">
+              <div
+                className={
+                  isDistrictActive
+                    ? 'w-11 h-11 rounded-2xl bg-gradient-to-br from-blue-500 to-indigo-600 text-white shadow-md shadow-blue-600/25 flex items-center justify-center shrink-0'
+                    : 'w-11 h-11 rounded-2xl bg-gradient-to-br from-slate-200 to-sky-100 text-slate-600 flex items-center justify-center shrink-0'
+                }
+              >
+                <Trophy className="w-5 h-5" />
               </div>
-
-              <p className="text-xs sm:text-[13px] text-slate-600 font-sarabun leading-relaxed lg:pr-20 xl:pr-24">
-                สำหรับตัวแทนชนะเลิศจากศูนย์เครือข่าย และรายการที่เขตพื้นที่เปิดรับสมัครตรง
-              </p>
-
-              <div className="flex flex-wrap items-center gap-2 lg:pr-20 xl:pr-24">
-                <span
-                  className={`inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full text-[11px] font-semibold font-prompt ${
-                    isDistrictActive
-                      ? 'bg-blue-50/95 text-blue-800 border border-blue-200/80'
-                      : 'bg-sky-50 text-sky-800 border border-sky-200/80'
-                  }`}
-                >
-                  <Calendar className="w-3 h-3 shrink-0" />
-                  <span>กำหนดการ: {districtDate}</span>
-                </span>
-
-                {!isDistrictActive && (
-                  <span className="inline-flex items-center gap-1 text-[11px] text-slate-500 font-sarabun">
-                    <Info className="w-3.5 h-3.5 shrink-0 text-sky-500" />
-                    <span>รอเสร็จสิ้นระดับศูนย์เครือข่าย</span>
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <span className={`text-[11px] font-bold font-prompt ${isDistrictActive ? 'text-blue-700' : 'text-sky-700'}`}>
+                    ระยะที่ 2 • รอบตัวแทนเขตฯ
                   </span>
-                )}
+                  {isDistrictActive ? (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-blue-50 border border-blue-200 text-blue-700 text-[10.5px] font-bold font-prompt">
+                      <span className="relative flex h-2 w-2 shrink-0">
+                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-blue-400 opacity-75" />
+                        <span className="relative inline-flex rounded-full h-2 w-2 bg-blue-600" />
+                      </span>
+                      <span>กำลังเปิดดำเนินการ</span>
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[10.5px] font-bold font-prompt">
+                      <Lock className="w-3 h-3 text-amber-600" />
+                      <span>ยังไม่เปิดดำเนินการ</span>
+                    </span>
+                  )}
+                </div>
+                <h2 className="text-base sm:text-lg font-extrabold font-prompt text-slate-900 leading-snug">
+                  การแข่งขันระดับเขตพื้นที่การศึกษา
+                </h2>
+                <p className="text-xs text-slate-600 font-sarabun lg:pr-16">
+                  กำหนดการ: {districtDate} • สำหรับตัวแทนชนะเลิศจากศูนย์เครือข่าย
+                </p>
               </div>
             </div>
 
-            {/* Hybrid Bottom CTA */}
-            <div className="relative z-10 pt-1 space-y-2">
+            <div className="relative z-10 flex flex-wrap items-center gap-2 lg:pr-16">
               {isDistrictActive ? (
                 <>
                   <button
                     type="button"
-                    onClick={() =>
-                      setCurrentPath(user ? getDefaultLanding(user) : '/login')
-                    }
-                    className="w-full px-4 sm:px-5 py-2.5 rounded-full bg-gradient-to-r from-blue-600 via-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-prompt font-bold text-xs sm:text-sm flex items-center justify-between gap-2 text-left shadow-lg shadow-blue-600/25 transition-all cursor-pointer group/btn"
+                    onClick={() => setCurrentPath(user ? getDefaultLanding(user) : '/login')}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-prompt font-bold text-xs shadow-sm shadow-blue-500/20 transition-all cursor-pointer"
                   >
-                    <span className="inline-flex items-center gap-2 min-w-0">
-                      {user ? (
-                        <Trophy className="w-4 h-4 text-yellow-200 shrink-0" />
-                      ) : (
-                        <LogIn className="w-4 h-4 text-blue-100 shrink-0" />
-                      )}
-                      <span className="leading-snug">
-                        {user
-                          ? `เข้าสู่พื้นที่ทำงานของฉัน (${roleMeta?.labelShort || 'แดชบอร์ด'})`
-                          : 'เข้าสู่ระบบสำหรับโรงเรียน / เจ้าหน้าที่'}
-                      </span>
-                    </span>
-                    <span className="w-7 h-7 rounded-full bg-white text-blue-600 flex items-center justify-center shrink-0 shadow-xs group-hover/btn:translate-x-1 transition-transform">
-                      <ArrowRight className="w-4 h-4" />
-                    </span>
+                    <LogIn className="w-3.5 h-3.5" />
+                    <span>{user ? `แดชบอร์ด (${roleMeta?.labelShort || 'ของฉัน'})` : 'เข้าสู่ระบบระดับเขต'}</span>
                   </button>
-
                   <button
                     type="button"
                     onClick={() => onEnterStage('district')}
-                    className="w-full px-4 py-2 rounded-full bg-white/90 hover:bg-blue-50 border border-blue-200/90 text-blue-800 font-prompt font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white/90 hover:bg-blue-50 border border-blue-200 text-blue-800 font-prompt font-bold text-xs transition-colors cursor-pointer"
                   >
-                    <Eye className="w-3.5 h-3.5 shrink-0" />
-                    <span>
-                      {user
-                        ? 'ดูรายการแข่ง & หมวดหมู่ทั้งหมด'
-                        : 'ดูรายการแข่ง & ข้อมูลสาธารณะ (ไม่ต้องล็อกอิน)'}
-                    </span>
+                    <Eye className="w-3.5 h-3.5" />
+                    <span>ดูข้อมูลระดับเขต</span>
                   </button>
                 </>
               ) : (
-                <div className="px-5 py-2.5 rounded-full bg-slate-200/75 border border-slate-200/90 text-slate-500 font-prompt font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5">
-                  <Lock className="w-3.5 h-3.5 shrink-0" />
-                  <span>ยังไม่เปิดให้เข้าใช้งาน</span>
-                </div>
+                <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-slate-200/75 text-slate-500 font-prompt font-bold text-xs">
+                  <Lock className="w-3 h-3" />
+                  <span>รอเสร็จสิ้นระดับศูนย์เครือข่าย</span>
+                </span>
               )}
             </div>
           </div>
@@ -696,9 +529,342 @@ const StageGateway = ({ setCurrentPath, onEnterStage }) => {
       </div>
 
       {/* ========================================================= */}
+      {/* PRIMARY SPOTLIGHT: เลือกกลุ่มเครือข่ายทั้งหมด (18 การ์ด)    */}
+      {/* ========================================================= */}
+      <section
+        id="network-cards-directory"
+        className="rounded-4xl bg-white/65 backdrop-blur-xl border border-white/80 ring-1 ring-inset ring-white/60 shadow-[0_22px_55px_-20px_rgba(14,165,233,0.22)] p-5 sm:p-6 space-y-4 scroll-mt-20"
+      >
+        {/* Header Row */}
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <img
+              src={iconCalendar}
+              alt=""
+              aria-hidden="true"
+              className="w-12 h-12 sm:w-14 sm:h-14 object-contain -ml-1 shrink-0 drop-shadow-sm select-none pointer-events-none"
+            />
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-lg sm:text-xl font-extrabold font-prompt text-emerald-800">
+                  เลือกกลุ่มเครือข่ายของท่าน ({networkCardsData.length || 18} เครือข่าย)
+                </h2>
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-50/95 border border-emerald-200 text-emerald-700 text-[11px] font-bold font-prompt">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                  <span>เปิดแข่งขัน {activeNetworksCount} / {networkCardsData.length || 18}</span>
+                </span>
+              </div>
+              <p className="text-xs text-slate-600 font-sarabun mt-0.5">
+                กดเลือกการ์ดกลุ่มเครือข่ายเพื่อเข้าหน้าศูนย์รวมข้อมูล รายชื่อ ผลแข่ง และล็อกอินเฉพาะเครือข่ายนั้น (กันเข้าผิดกลุ่ม)
+              </p>
+            </div>
+          </div>
+
+          {/* Sort Mode Toggle */}
+          <div className="flex items-center gap-1.5 self-start lg:self-center shrink-0">
+            <ArrowUpDown className="w-3.5 h-3.5 text-slate-500" />
+            <button
+              type="button"
+              onClick={() => setNetworkSortMode('active_first')}
+              className={`px-3 py-1 rounded-full text-[11px] font-bold font-prompt border transition-all cursor-pointer ${
+                networkSortMode === 'active_first'
+                  ? 'bg-emerald-600 text-white border-emerald-600 shadow-2xs'
+                  : 'bg-white/80 text-slate-600 border-slate-200 hover:bg-emerald-50'
+              }`}
+            >
+              เปิดแข่งขึ้นก่อน
+            </button>
+            <button
+              type="button"
+              onClick={() => setNetworkSortMode('number')}
+              className={`px-3 py-1 rounded-full text-[11px] font-bold font-prompt border transition-all cursor-pointer ${
+                networkSortMode === 'number'
+                  ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
+                  : 'bg-white/80 text-slate-600 border-slate-200 hover:bg-blue-50'
+              }`}
+            >
+              เรียง 1–{networkCardsData.length || 18}
+            </button>
+          </div>
+        </div>
+
+        {/* Logged-in User's Affiliated Network Pin Strip */}
+        {user && userNetworkName && (
+          <div className="rounded-3xl bg-gradient-to-r from-emerald-50/95 via-white/90 to-teal-50/90 border border-emerald-300/80 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shadow-xs">
+            <div className="flex items-center gap-2.5 text-xs sm:text-sm font-sarabun text-slate-800">
+              <div className="w-8 h-8 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                <School className="w-4 h-4" />
+              </div>
+              <span>
+                บัญชีของท่านสังกัดกลุ่มเครือข่าย{' '}
+                <strong className="font-prompt text-emerald-800">{userNetworkName}</strong>
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => handleNetworkCardClick(userNetworkName)}
+                className="px-3.5 py-1.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold font-prompt shadow-2xs transition-colors cursor-pointer"
+              >
+                เข้าหน้าเครือข่ายของฉัน →
+              </button>
+              <button
+                type="button"
+                onClick={() => setCurrentPath(getDefaultLanding(user))}
+                className="px-3.5 py-1.5 rounded-full bg-white hover:bg-blue-50 text-blue-700 border border-blue-200 text-xs font-bold font-prompt transition-colors cursor-pointer"
+              >
+                ไปแดชบอร์ด ({roleMeta?.labelShort || 'ของฉัน'})
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Smart Search & Status Filter Toolbar */}
+        <div className="flex flex-col lg:flex-row gap-2.5 lg:items-center justify-between">
+          <div className="relative flex-1 max-w-xl">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={networkSearch}
+              onChange={(e) => setNetworkSearch(e.target.value)}
+              placeholder="ค้นหาชื่อเครือข่าย เลขเครือข่าย หรือพิมพ์ชื่อโรงเรียนของท่าน..."
+              className="w-full pl-10 pr-9 py-2.5 rounded-full bg-white/90 border border-white/90 ring-1 ring-inset ring-slate-200/80 text-xs sm:text-sm font-sarabun text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-400 shadow-xs"
+            />
+            {networkSearch && (
+              <button
+                type="button"
+                onClick={() => setNetworkSearch('')}
+                aria-label="ล้างคำค้นหา"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-full text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {[
+              { id: 'all', label: `ทั้งหมด (${networkCardsData.length})` },
+              { id: 'active', label: `เปิดแข่งขัน (${activeNetworksCount})` },
+              { id: 'competing', label: `กำลังแข่งขัน (${competingNetworksCount})` },
+              { id: 'inactive', label: `ยังไม่เปิด (${Math.max(0, networkCardsData.length - activeNetworksCount)})` },
+            ].map((tab) => {
+              const active = activeNetworkFilter === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveNetworkFilter(tab.id)}
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-bold font-prompt transition-all cursor-pointer ${
+                    active
+                      ? 'bg-gradient-to-r from-emerald-500 to-teal-600 text-white shadow-sm shadow-emerald-500/25 border border-emerald-500'
+                      : 'bg-white/80 text-slate-700 border border-white/90 hover:bg-emerald-50 hover:text-emerald-700'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* ALL 18 NETWORK CARDS (NO SLICE LIMIT) */}
+        {filteredNetworkCards.length === 0 ? (
+          <div className="rounded-4xl border border-dashed border-slate-300 bg-white/55 p-8 text-center text-sm text-slate-500 font-sarabun space-y-2.5">
+            <p>ไม่พบกลุ่มเครือข่ายหรือโรงเรียนที่ตรงกับเงื่อนไขการค้นหา</p>
+            <button
+              type="button"
+              onClick={() => {
+                setNetworkSearch('');
+                setActiveNetworkFilter('all');
+              }}
+              className="px-4 py-1.5 rounded-full bg-white border border-slate-200 text-xs font-bold font-prompt text-emerald-700 hover:bg-emerald-50 cursor-pointer"
+            >
+              แสดงกลุ่มเครือข่ายทั้งหมด ({networkCardsData.length})
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5 sm:gap-4">
+            {filteredNetworkCards.map((card) => {
+              const {
+                netName,
+                numberBadge,
+                displayName,
+                status,
+                stageId,
+                isActive,
+                schoolCount,
+                teamCount,
+                matchedSchools = [],
+              } = card;
+              const isMine = Boolean(userNetworkName) && userNetworkName === netName;
+              const dateDisplay = status.competitionDateText || 'รอเครือข่ายกำหนดวัน';
+              const timeDisplay = status.competitionTimeText || (isActive ? '๐๘.๓๐ – ๑๖.๓๐ น.' : '-');
+              const venueDisplay = status.venueName || (isActive ? 'สนามแข่งประจำเครือข่าย' : '-');
+
+              return (
+                <div
+                  key={netName}
+                  onClick={() => handleNetworkCardClick(netName)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      handleNetworkCardClick(netName);
+                    }
+                  }}
+                  className={
+                    isActive
+                      ? `group relative overflow-hidden rounded-4xl p-4 bg-white/78 hover:bg-white/95 backdrop-blur-xl border-2 ${
+                          isMine
+                            ? 'border-amber-400 ring-2 ring-amber-200/60'
+                            : 'border-emerald-400/85 ring-2 ring-emerald-200/45'
+                        } shadow-[0_14px_34px_-12px_rgba(16,185,129,0.28)] hover:shadow-[0_20px_44px_-12px_rgba(16,185,129,0.36)] hover:-translate-y-1 transition-all duration-300 flex flex-col justify-between gap-3 cursor-pointer`
+                      : `group relative overflow-hidden rounded-4xl p-4 bg-white/48 hover:bg-white/72 backdrop-blur-md border ${
+                          isMine
+                            ? 'border-amber-400/90 ring-2 ring-amber-200/50 opacity-95'
+                            : 'border-white/75 ring-1 ring-inset ring-slate-200/60 opacity-75 hover:opacity-95'
+                        } transition-all duration-300 flex flex-col justify-between gap-3 cursor-pointer`
+                  }
+                >
+                  <div className="space-y-2.5">
+                    {/* Card Top: Number Badge + Title + Status Pill */}
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div
+                          className={`w-10 h-10 rounded-2xl font-extrabold font-prompt text-sm flex items-center justify-center shrink-0 transition-transform ${
+                            isActive
+                              ? 'bg-gradient-to-br from-emerald-500 to-teal-600 text-white shadow-md shadow-emerald-500/25 group-hover:scale-105'
+                              : 'bg-slate-200/90 text-slate-500'
+                          }`}
+                        >
+                          {numberBadge || <Building2 className="w-4 h-4" />}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className={`block text-[10.5px] font-bold font-prompt leading-tight ${
+                                isActive ? 'text-emerald-700' : 'text-slate-400'
+                              }`}
+                            >
+                              เครือข่ายที่ {numberBadge || '-'}
+                            </span>
+                            {isMine && (
+                              <span className="px-1.5 py-0.2 rounded-full bg-amber-300 text-slate-900 text-[9px] font-extrabold font-prompt">
+                                ของฉัน
+                              </span>
+                            )}
+                          </div>
+                          <h3
+                            className={`text-sm font-extrabold font-prompt truncate leading-snug ${
+                              isActive
+                                ? 'text-slate-900 group-hover:text-emerald-700 transition-colors'
+                                : 'text-slate-600 group-hover:text-slate-800'
+                            }`}
+                          >
+                            {displayName}
+                          </h3>
+                        </div>
+                      </div>
+
+                      {isActive ? (
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] font-bold font-prompt border shrink-0 ${status.stageMeta.badgeClass}`}
+                        >
+                          <span className="relative flex h-1.5 w-1.5 shrink-0">
+                            {(stageId === 'competing' || stageId === 'registering') && (
+                              <span className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${status.stageMeta.dotClass}`} />
+                            )}
+                            <span className={`relative inline-flex rounded-full h-1.5 w-1.5 ${status.stageMeta.dotClass}`} />
+                          </span>
+                          <span>{status.stageMeta.label}</span>
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] font-bold font-prompt border bg-slate-100/90 text-slate-500 border-slate-200/90 shrink-0">
+                          <Lock className="w-2.5 h-2.5 shrink-0" />
+                          <span>รอเปิด</span>
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Matched School Badge when searching by school name */}
+                    {matchedSchools.length > 0 && networkSearch.trim() && (
+                      <div className="px-2.5 py-1.5 rounded-2xl bg-blue-50/90 border border-blue-200 text-[10.5px] font-sarabun text-blue-900 flex items-center gap-1.5">
+                        <School className="w-3 h-3 text-blue-600 shrink-0" />
+                        <span className="truncate font-semibold">
+                          พบโรงเรียน: {matchedSchools[0].name}
+                          {matchedSchools.length > 1 ? ` (+${matchedSchools.length - 1})` : ''}
+                        </span>
+                      </div>
+                    )}
+
+                    {/* Date / Time / Venue frosted box */}
+                    <div
+                      className={`rounded-2xl px-3 py-2 space-y-1 text-[11px] font-sarabun border ${
+                        isActive
+                          ? 'bg-emerald-50/55 border-emerald-100/90 text-slate-700'
+                          : 'bg-white/50 border-white/80 text-slate-400'
+                      }`}
+                    >
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <Calendar className={`w-3 h-3 shrink-0 ${isActive ? 'text-emerald-600' : 'text-slate-400'}`} />
+                        <span className="truncate font-semibold">{dateDisplay}</span>
+                      </div>
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <Clock className={`w-3 h-3 shrink-0 ${isActive ? 'text-sky-600' : 'text-slate-400'}`} />
+                        <span className="truncate">{timeDisplay}</span>
+                      </div>
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <MapPin className={`w-3 h-3 shrink-0 ${isActive ? 'text-rose-500' : 'text-slate-400'}`} />
+                        <span className="truncate">{venueDisplay}</span>
+                      </div>
+                    </div>
+
+                    {isActive && status.networkAnnouncement && (
+                      <div className="px-2.5 py-1 rounded-xl bg-amber-50/90 border border-amber-200/80 text-[10.5px] font-sarabun text-amber-900 flex items-center gap-1.5">
+                        <Megaphone className="w-3 h-3 text-amber-600 shrink-0" />
+                        <span className="truncate">{status.networkAnnouncement}</span>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Footer */}
+                  <div className={`pt-2 border-t flex items-center justify-between text-[11px] ${isActive ? 'border-emerald-100/80' : 'border-white/70'}`}>
+                    <div className={`flex items-center gap-2 font-sarabun ${isActive ? 'text-slate-600' : 'text-slate-400'}`}>
+                      <span className="inline-flex items-center gap-1">
+                        <School className={`w-3 h-3 ${isActive ? 'text-blue-500' : 'text-slate-400'}`} />
+                        <span>{schoolCount} รร.</span>
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <Users className={`w-3 h-3 ${isActive ? 'text-emerald-600' : 'text-slate-400'}`} />
+                        <span>{teamCount} ทีม</span>
+                      </span>
+                    </div>
+
+                    {isActive ? (
+                      <span className="inline-flex items-center gap-0.5 font-bold font-prompt text-emerald-700 group-hover:underline">
+                        <span>เข้าศูนย์</span>
+                        <ArrowRight className="w-3 h-3 group-hover:translate-x-0.5 transition-transform" />
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-0.5 font-bold font-prompt text-slate-500 group-hover:text-slate-700 text-[10.5px]">
+                        <span>เข้าดู / เปิดระบบ</span>
+                        <ArrowRight className="w-2.5 h-2.5" />
+                      </span>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* ========================================================= */}
       {/* ข่าวประชาสัมพันธ์ (PUBLIC RELATIONS & ANNOUNCEMENTS)        */}
       {/* ========================================================= */}
-      <section className="rounded-[2rem] bg-white/95 backdrop-blur-xl border-2 border-white shadow-[0_22px_55px_-20px_rgba(14,165,233,0.24)] p-5 sm:p-6 space-y-4">
+      <section className="rounded-4xl bg-white/70 backdrop-blur-xl border border-white/80 ring-1 ring-inset ring-white/60 shadow-[0_22px_55px_-20px_rgba(14,165,233,0.22)] p-5 sm:p-6 space-y-4">
         {/* Section Header + Category Filters + Admin Add Button */}
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-1">
           <div className="flex items-center gap-3">
@@ -866,245 +1032,6 @@ const StageGateway = ({ setCurrentPath, onEnterStage }) => {
               );
             })}
           </div>
-        )}
-      </section>
-
-      {/* ========================================================= */}
-      {/* เครือข่ายที่กำลังเปิดการแข่งขัน (ACTIVE COMPETING NETWORKS)  */}
-      {/* ========================================================= */}
-      <section className="rounded-[2rem] bg-white/95 backdrop-blur-xl border-2 border-white shadow-[0_22px_55px_-20px_rgba(14,165,233,0.24)] p-5 sm:p-6 space-y-4">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-1">
-          <div className="flex items-center gap-3">
-            <img
-              src={iconCalendar}
-              alt=""
-              aria-hidden="true"
-              className="w-12 h-12 sm:w-14 sm:h-14 object-contain -ml-1 shrink-0 drop-shadow-sm select-none pointer-events-none"
-            />
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="inline-block px-2.5 py-0.5 -ml-2 rounded-full bg-gradient-to-r from-emerald-100/90 via-teal-100/70 to-transparent">
-                  <h2 className="text-lg sm:text-xl font-extrabold font-prompt text-emerald-700">
-                    เครือข่ายที่กำลังเปิดการแข่งขัน
-                  </h2>
-                </div>
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-bold font-prompt">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                  <span>{activeNetworksCount} / {networkCardsData.length || 18} เครือข่าย</span>
-                </span>
-              </div>
-              <p className="text-xs text-slate-500 font-sarabun mt-0.5">
-                กำหนดการแข่งขัน วัน เวลา และสนามแข่งขันของแต่ละกลุ่มเครือข่าย (เรียงตามเครือข่ายที่กำลังดำเนินการ)
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-            {[
-              { id: 'all', label: `ทั้งหมด (${networkCardsData.length})` },
-              { id: 'active', label: `เปิดแข่งขัน (${activeNetworksCount})` },
-              { id: 'competing', label: 'กำลังแข่งขัน' },
-              { id: 'inactive', label: `ยังไม่เปิด (${Math.max(0, networkCardsData.length - activeNetworksCount)})` },
-            ].map((tab) => {
-              const active = activeNetworkFilter === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => {
-                    setActiveNetworkFilter(tab.id);
-                    setShowAllNetworkCards(false);
-                  }}
-                  className={`px-3.5 py-1.5 rounded-full text-xs font-bold font-prompt transition-all cursor-pointer ${
-                    active
-                      ? 'bg-gradient-to-r from-emerald-500 to-teal-600 text-white shadow-sm shadow-emerald-500/25 border border-emerald-500'
-                      : 'bg-sky-50/80 text-slate-700 border border-sky-100 hover:bg-emerald-50 hover:text-emerald-700'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {visibleNetworkCards.length === 0 ? (
-          <div className="rounded-3xl border border-dashed border-slate-200 bg-slate-50/70 p-6 text-center text-sm text-slate-500 font-sarabun space-y-2">
-            <p>ยังไม่มีกลุ่มเครือข่ายในสถานะที่เลือก (แอดมินเครือข่ายแต่ละกลุ่มสามารถเปิดการแข่งขันและกำหนดวันได้ที่ศูนย์จัดการเครือข่าย)</p>
-            {activeNetworkFilter !== 'all' && (
-              <button
-                type="button"
-                onClick={() => setActiveNetworkFilter('all')}
-                className="px-4 py-1.5 rounded-full bg-white border border-slate-200 text-xs font-bold font-prompt text-emerald-700 hover:bg-emerald-50 cursor-pointer"
-              >
-                ดูกลุ่มเครือข่ายทั้งหมด ({networkCardsData.length})
-              </button>
-            )}
-          </div>
-        ) : (
-          <>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5 sm:gap-3">
-              {visibleNetworkCards.map((card) => {
-                const { netName, numberBadge, displayName, status, stageId, isActive, schoolCount, teamCount } = card;
-                const dateDisplay = status.competitionDateText || 'รอเครือข่ายกำหนดวัน';
-                const timeDisplay = status.competitionTimeText || (isActive ? '๐๘.๓๐ – ๑๖.๓๐ น.' : '-');
-                const venueDisplay = status.venueName || (isActive ? 'สนามแข่งประจำเครือข่าย' : '-');
-
-                return (
-                  <div
-                    key={netName}
-                    onClick={() => isActive && handleNetworkCardClick(netName)}
-                    role={isActive ? 'button' : undefined}
-                    tabIndex={isActive ? 0 : undefined}
-                    aria-disabled={!isActive}
-                    onKeyDown={(e) => {
-                      if (!isActive) return;
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        handleNetworkCardClick(netName);
-                      }
-                    }}
-                    className={
-                      isActive
-                        ? 'group relative overflow-hidden rounded-2xl p-3.5 bg-white border border-emerald-200/80 shadow-[0_6px_20px_-10px_rgba(16,185,129,0.25)] hover:border-emerald-300 hover:shadow-[0_14px_30px_-12px_rgba(16,185,129,0.35)] hover:-translate-y-0.5 transition-all flex flex-col justify-between gap-2.5 cursor-pointer'
-                        : 'relative overflow-hidden rounded-2xl p-3.5 bg-slate-50/80 border border-slate-200/80 opacity-65 transition-all flex flex-col justify-between gap-2.5 cursor-not-allowed select-none'
-                    }
-                  >
-                    {/* Premium thin top accent strip */}
-                    <div
-                      className={`absolute inset-x-0 top-0 h-1 ${
-                        isActive
-                          ? 'bg-gradient-to-r from-emerald-400 via-teal-400 to-sky-400'
-                          : 'bg-slate-200'
-                      }`}
-                    />
-
-                    <div className="space-y-2 pt-0.5">
-                      {/* Card Top: Compact Number Badge + Title + Status Pill */}
-                      <div className="flex items-start justify-between gap-1.5">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <div
-                            className={`w-8 h-8 rounded-xl font-extrabold font-prompt text-xs flex items-center justify-center shrink-0 transition-transform ${
-                              isActive
-                                ? 'bg-gradient-to-br from-emerald-500 to-teal-600 text-white shadow-xs shadow-emerald-500/25 group-hover:scale-105'
-                                : 'bg-slate-200/90 text-slate-500'
-                            }`}
-                          >
-                            {numberBadge || <Building2 className="w-4 h-4" />}
-                          </div>
-                          <div className="min-w-0">
-                            <span
-                              className={`block text-[10px] font-bold font-prompt leading-tight ${
-                                isActive ? 'text-emerald-600' : 'text-slate-400'
-                              }`}
-                            >
-                              เครือข่ายที่ {numberBadge || '-'}
-                            </span>
-                            <h3
-                              className={`text-[13px] font-extrabold font-prompt truncate leading-snug ${
-                                isActive
-                                  ? 'text-slate-900 group-hover:text-emerald-700 transition-colors'
-                                  : 'text-slate-500'
-                              }`}
-                            >
-                              {displayName}
-                            </h3>
-                          </div>
-                        </div>
-
-                        {isActive ? (
-                          <span
-                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] font-bold font-prompt border shrink-0 ${status.stageMeta.badgeClass}`}
-                          >
-                            <span className="relative flex h-1.5 w-1.5 shrink-0">
-                              {(stageId === 'competing' || stageId === 'registering') && (
-                                <span className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${status.stageMeta.dotClass}`} />
-                              )}
-                              <span className={`relative inline-flex rounded-full h-1.5 w-1.5 ${status.stageMeta.dotClass}`} />
-                            </span>
-                            <span>{status.stageMeta.label}</span>
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] font-bold font-prompt border bg-slate-100 text-slate-400 border-slate-200 shrink-0">
-                            <Lock className="w-2.5 h-2.5 shrink-0" />
-                            <span>ยังไม่เปิด</span>
-                          </span>
-                        )}
-                      </div>
-
-                      {/* Compact Single-Line Date / Time / Venue Details */}
-                      <div
-                        className={`rounded-xl px-2.5 py-2 space-y-1 text-[11px] font-sarabun border ${
-                          isActive
-                            ? 'bg-emerald-50/40 border-emerald-100/80 text-slate-700'
-                            : 'bg-white/60 border-slate-200/60 text-slate-400'
-                        }`}
-                      >
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <Calendar className={`w-3 h-3 shrink-0 ${isActive ? 'text-emerald-600' : 'text-slate-400'}`} />
-                          <span className="truncate font-semibold">{dateDisplay}</span>
-                        </div>
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <Clock className={`w-3 h-3 shrink-0 ${isActive ? 'text-sky-600' : 'text-slate-400'}`} />
-                          <span className="truncate">{timeDisplay}</span>
-                        </div>
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <MapPin className={`w-3 h-3 shrink-0 ${isActive ? 'text-rose-500' : 'text-slate-400'}`} />
-                          <span className="truncate">{venueDisplay}</span>
-                        </div>
-                      </div>
-
-                      {isActive && status.networkAnnouncement && (
-                        <div className="px-2.5 py-1 rounded-lg bg-amber-50/90 border border-amber-200/70 text-[10.5px] font-sarabun text-amber-900 flex items-center gap-1.5">
-                          <Megaphone className="w-3 h-3 text-amber-600 shrink-0" />
-                          <span className="truncate">{status.networkAnnouncement}</span>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Compact Footer */}
-                    <div className={`pt-2 border-t flex items-center justify-between text-[11px] ${isActive ? 'border-slate-100' : 'border-slate-200/70'}`}>
-                      <div className={`flex items-center gap-2 font-sarabun ${isActive ? 'text-slate-500' : 'text-slate-400'}`}>
-                        <span className="inline-flex items-center gap-1">
-                          <School className={`w-3 h-3 ${isActive ? 'text-blue-500' : 'text-slate-400'}`} />
-                          <span>{schoolCount} รร.</span>
-                        </span>
-                        <span className="inline-flex items-center gap-1">
-                          <Users className={`w-3 h-3 ${isActive ? 'text-emerald-600' : 'text-slate-400'}`} />
-                          <span>{teamCount} ทีม</span>
-                        </span>
-                      </div>
-
-                      {isActive ? (
-                        <span className="inline-flex items-center gap-0.5 font-bold font-prompt text-emerald-700 group-hover:underline">
-                          <span>เข้าศูนย์</span>
-                          <ArrowRight className="w-3 h-3 group-hover:translate-x-0.5 transition-transform" />
-                        </span>
-                      ) : (
-                        <span className="font-semibold font-prompt text-slate-400 text-[10.5px]">
-                          รอเปิดระบบ
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            {filteredNetworkCards.length > 8 && (
-              <div className="pt-1 flex justify-center">
-                <button
-                  type="button"
-                  onClick={() => setShowAllNetworkCards((prev) => !prev)}
-                  className="px-5 py-1.5 rounded-full bg-sky-50 hover:bg-emerald-50 border border-sky-200 hover:border-emerald-300 text-xs font-bold font-prompt text-slate-700 hover:text-emerald-800 transition-colors cursor-pointer"
-                >
-                  {showAllNetworkCards
-                    ? 'ย่อรายการเครือข่าย'
-                    : `แสดงเครือข่ายทั้งหมด (${filteredNetworkCards.length} เครือข่าย)`}
-                </button>
-              </div>
-            )}
-          </>
         )}
       </section>
 

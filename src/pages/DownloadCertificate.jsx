@@ -30,7 +30,7 @@ import {
   Loader2,
 } from 'lucide-react';
 
-const DownloadCertificate = ({ setCurrentPath }) => {
+const DownloadCertificate = ({ setCurrentPath, currentPath = '' }) => {
   const {
     settings,
     systemLocks,
@@ -70,10 +70,19 @@ const DownloadCertificate = ({ setCurrentPath }) => {
     return !user?.network || !cert.network || String(cert.network).trim() === String(user.network).trim();
   };
 
-  const queryParams = new URLSearchParams(window.location.search);
-  const initialSearch = queryParams.get('search') || '';
-  const initialStageParam = queryParams.get('stage');
-  const initialRoleParam = queryParams.get('role');
+  const urlQueryParams = useMemo(() => {
+    const qs = currentPath?.includes('?')
+      ? currentPath.split('?')[1]
+      : typeof window !== 'undefined'
+        ? window.location.search
+        : '';
+    return new URLSearchParams(qs);
+  }, [currentPath]);
+
+  const initialSearch = urlQueryParams.get('search') || '';
+  const initialStageParam = urlQueryParams.get('stage');
+  const initialRoleParam = urlQueryParams.get('role');
+  const initialNetworkParam = (urlQueryParams.get('network') || '').trim();
 
   const [stageView, setStageView] = useState(() => {
     if (isNetworkScoped) return 'network';
@@ -82,7 +91,9 @@ const DownloadCertificate = ({ setCurrentPath }) => {
     }
     return systemLocks?.districtCompetitionOpen ? 'district' : 'network';
   });
-  const [selectedNetwork, setSelectedNetwork] = useState(() => user?.network || 'ALL');
+  const [selectedNetwork, setSelectedNetwork] = useState(() =>
+    isNetworkScoped && user?.network ? user.network : initialNetworkParam || user?.network || 'ALL'
+  );
   const activeNetScopeForToggle =
     stageView === 'network' ? (isNetworkScoped ? user?.network : selectedNetwork) : '';
   const isCertOpen = getEffectiveServiceFlag(
@@ -104,8 +115,13 @@ const DownloadCertificate = ({ setCurrentPath }) => {
     if (isNetworkScoped && user?.network) {
       setStageView('network');
       setSelectedNetwork(user.network);
+      return;
     }
-  }, [isNetworkScoped, user?.network]);
+    const st = urlQueryParams.get('stage');
+    if (st === 'network' || st === 'district') setStageView(st);
+    const net = (urlQueryParams.get('network') || '').trim();
+    if (net) setSelectedNetwork(net);
+  }, [isNetworkScoped, user?.network, urlQueryParams]);
 
   // Official issued certificates ONLY (must be created by Admin/Staff and, for student/teacher, competition must be published)
   const stageCertRecords = useMemo(() => {

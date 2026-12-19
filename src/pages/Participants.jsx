@@ -16,7 +16,7 @@ import {
   Edit3, X, Save, Clock, Lock, Shield, Trophy, RotateCcw, Printer, CreditCard, Camera, Pin, Phone, Layers
 } from 'lucide-react';
 
-const Participants = ({ setCurrentPath }) => {
+const Participants = ({ setCurrentPath, currentPath = '' }) => {
   const {
     participants,
     networkRegistrations,
@@ -35,20 +35,45 @@ const Participants = ({ setCurrentPath }) => {
   const isPrivilegedAdmin = (roleMeta?.tier ?? 0) >= 3;
   const isNetworkScoped = effectiveRole === ROLES.NETWORK_ADMIN && Boolean(user?.network) && !canManageAll;
 
+  const urlQueryParams = useMemo(() => {
+    const qs = currentPath?.includes('?')
+      ? currentPath.split('?')[1]
+      : typeof window !== 'undefined'
+        ? window.location.search
+        : '';
+    return new URLSearchParams(qs);
+  }, [currentPath]);
+
   const manualStageChoiceRef = useRef(false);
-  const [stageView, setStageView] = useState(() =>
-    isNetworkScoped ? 'network' : systemLocks?.districtCompetitionOpen ? 'district' : 'network'
-  ); // 'district' | 'network'
+  const [stageView, setStageView] = useState(() => {
+    if (isNetworkScoped) return 'network';
+    const st = urlQueryParams.get('stage');
+    if (st === 'network' || st === 'district') return st;
+    return systemLocks?.districtCompetitionOpen ? 'district' : 'network';
+  }); // 'district' | 'network'
+  const [selectedNetwork, setSelectedNetwork] = useState(() => {
+    if (isNetworkScoped && user?.network) return user.network;
+    return (urlQueryParams.get('network') || '').trim() || 'ALL';
+  });
 
   useEffect(() => {
     if (isNetworkScoped) {
       setStageView('network');
+      if (user?.network) setSelectedNetwork(user.network);
       return;
     }
-    if (!manualStageChoiceRef.current) {
+    const st = urlQueryParams.get('stage');
+    const net = (urlQueryParams.get('network') || '').trim();
+    if (st === 'network' || st === 'district') {
+      manualStageChoiceRef.current = true;
+      setStageView(st);
+    } else if (!manualStageChoiceRef.current) {
       setStageView(systemLocks?.districtCompetitionOpen ? 'district' : 'network');
     }
-  }, [systemLocks?.districtCompetitionOpen, isNetworkScoped]);
+    if (net) {
+      setSelectedNetwork(net);
+    }
+  }, [systemLocks?.districtCompetitionOpen, isNetworkScoped, user?.network, urlQueryParams]);
   const [search, setSearch] = useState('');
   const [selectedGroup, setSelectedGroup] = useState('ALL');
   const [selectedSchool, setSelectedSchool] = useState('ALL');
@@ -180,6 +205,16 @@ const Participants = ({ setCurrentPath }) => {
     }
   }, [effectiveRole, user]);
 
+  const availableNetworks = useMemo(() => {
+    const nets = new Set(
+      (networkRegistrations || []).map((r) => r.network).filter(Boolean)
+    );
+    if (selectedNetwork && selectedNetwork !== 'ALL') {
+      nets.add(selectedNetwork);
+    }
+    return [...nets].sort((a, b) => (parseInt(a, 10) || 0) - (parseInt(b, 10) || 0));
+  }, [networkRegistrations, selectedNetwork]);
+
   const schools = useMemo(() => ['ALL', ...new Set(activeSourceList.map(p => p.schoolName).filter(Boolean))], [activeSourceList]);
 
   const availableGroups = useMemo(() => {
@@ -204,13 +239,13 @@ const Participants = ({ setCurrentPath }) => {
       const groupMatch = selectedGroup === 'ALL' || getRowGroup(p) === selectedGroup;
       const schoolMatch = selectedSchool === 'ALL' || p.schoolName === selectedSchool;
       const statusMatch = statusFilter === 'ALL' || p.status === statusFilter;
-      // Network admin filters by network unless super/district admin
-      const networkMatch = (effectiveRole === ROLES.NETWORK_ADMIN && user?.network && !canManageAll) 
-        ? (p.network === user.network) 
-        : true;
+      // Network admin filters by network unless super/district admin; URL/filter dropdown scopes network stage
+      const networkMatch = (effectiveRole === ROLES.NETWORK_ADMIN && user?.network && !canManageAll)
+        ? (p.network === user.network)
+        : (stageView === 'network' && selectedNetwork !== 'ALL' ? p.network === selectedNetwork : true);
       return textMatch && groupMatch && schoolMatch && statusMatch && networkMatch;
     });
-  }, [activeSourceList, search, selectedGroup, selectedSchool, statusFilter, effectiveRole, user, canManageAll, compGroupById]);
+  }, [activeSourceList, search, selectedGroup, selectedSchool, statusFilter, effectiveRole, user, canManageAll, compGroupById, stageView, selectedNetwork]);
 
   const groupedParticipants = useMemo(() => {
     const map = new Map();
@@ -560,14 +595,34 @@ const Participants = ({ setCurrentPath }) => {
             </button>
           </div>
 
-          <div className="flex items-center gap-2 self-end sm:self-auto">
+          <div className="flex items-center gap-2 self-end sm:self-auto flex-wrap">
+            {stageView === 'network' && selectedNetwork !== 'ALL' && !isNetworkScoped && (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold font-prompt">
+                <Building2 className="w-3 h-3 shrink-0" />
+                <span>เครือข่าย: {selectedNetwork}</span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedNetwork('ALL')}
+                  className="hover:text-rose-600 cursor-pointer"
+                  title="ดูทุกเครือข่าย"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </span>
+            )}
             <span className="text-xs text-slate-500 font-sarabun">
               แสดง <strong className="text-slate-800">{filteredParticipants.length}</strong> รายชื่อ
             </span>
-            {(search || selectedGroup !== 'ALL' || selectedSchool !== 'ALL' || statusFilter !== 'ALL') && (
+            {(search || selectedGroup !== 'ALL' || selectedSchool !== 'ALL' || statusFilter !== 'ALL' || (!isNetworkScoped && stageView === 'network' && selectedNetwork !== 'ALL')) && (
               <button
                 type="button"
-                onClick={() => { setSearch(''); setSelectedGroup('ALL'); setSelectedSchool('ALL'); setStatusFilter('ALL'); }}
+                onClick={() => {
+                  setSearch('');
+                  setSelectedGroup('ALL');
+                  setSelectedSchool('ALL');
+                  setStatusFilter('ALL');
+                  if (!isNetworkScoped) setSelectedNetwork('ALL');
+                }}
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold font-prompt cursor-pointer"
               >
                 <RotateCcw className="w-3 h-3" />
@@ -577,7 +632,22 @@ const Participants = ({ setCurrentPath }) => {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 pt-2 border-t border-slate-100">
+        <div className={`grid grid-cols-1 sm:grid-cols-2 ${stageView === 'network' && !isNetworkScoped ? 'lg:grid-cols-5' : 'lg:grid-cols-4'} gap-2.5 pt-2 border-t border-slate-100`}>
+          {stageView === 'network' && !isNetworkScoped && (
+            <div className="relative">
+              <Building2 className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-emerald-600" />
+              <select
+                value={selectedNetwork}
+                onChange={(e) => setSelectedNetwork(e.target.value)}
+                className="w-full pl-10 pr-4 py-2 rounded-xl bg-emerald-50/50 border border-emerald-200 text-slate-700 text-xs sm:text-sm focus:outline-none focus:border-emerald-500 appearance-none cursor-pointer font-sarabun"
+              >
+                <option value="ALL">-- ทุกกลุ่มเครือข่าย ({availableNetworks.length}) --</option>
+                {availableNetworks.map((net) => (
+                  <option key={net} value={net}>{net}</option>
+                ))}
+              </select>
+            </div>
+          )}
           <div className="relative">
             <Search className="w-4.5 h-4.5 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
             <input

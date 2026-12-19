@@ -160,20 +160,26 @@ const Results = ({ setCurrentPath, currentPath }) => {
     return !user?.network || !r.network || String(user.network).trim() === String(r.network).trim();
   };
 
-  const initialStageParam = (() => {
+  const urlQueryParams = useMemo(() => {
     const qs = currentPath?.includes('?')
       ? currentPath.split('?')[1]
       : typeof window !== 'undefined'
         ? window.location.search
         : '';
-    const s = new URLSearchParams(qs).get('stage');
+    return new URLSearchParams(qs);
+  }, [currentPath]);
+
+  const initialStageParam = (() => {
+    const s = urlQueryParams.get('stage');
     if (s === 'network' || s === 'district') return s;
     return isNetworkScoped ? 'network' : systemLocks?.districtCompetitionOpen ? 'district' : 'network';
   })();
 
+  const initialNetworkParam = (urlQueryParams.get('network') || '').trim();
+
   const [stageView, setStageView] = useState(initialStageParam); // 'network' | 'district'
   const [selectedNetwork, setSelectedNetwork] = useState(() =>
-    isNetworkScoped && user?.network ? user.network : 'ALL'
+    isNetworkScoped && user?.network ? user.network : initialNetworkParam || 'ALL'
   );
   const [selectedCompKey, setSelectedCompKey] = useState(null);
 
@@ -203,8 +209,17 @@ const Results = ({ setCurrentPath, currentPath }) => {
     if (isNetworkScoped && user?.network) {
       setStageView('network');
       setSelectedNetwork(user.network);
+      return;
     }
-  }, [isNetworkScoped, user?.network]);
+    const st = urlQueryParams.get('stage');
+    if (st === 'network' || st === 'district') {
+      setStageView(st);
+    }
+    const net = (urlQueryParams.get('network') || '').trim();
+    if (net) {
+      setSelectedNetwork(net);
+    }
+  }, [isNetworkScoped, user?.network, urlQueryParams]);
 
   // Management permission strictly scoped to the selected stage
   const canManageStage = useMemo(() => {

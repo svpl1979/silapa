@@ -85,16 +85,40 @@ const Login = ({ setCurrentPath, currentPath = '' }) => {
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
   const [unregisteredSchool, setUnregisteredSchool] = useState(null);
 
-  const selectedRole = useMemo(() => {
+  const queryParams = useMemo(() => {
     const queryStr = currentPath.includes('?') ? currentPath.split('?')[1] : window.location.search;
-    return new URLSearchParams(queryStr).get('role') || '';
+    return new URLSearchParams(queryStr);
   }, [currentPath]);
+
+  const selectedRole = queryParams.get('role') || '';
+  const networkParam = (queryParams.get('network') || '').trim();
+
+  const schoolsInNetworkParam = useMemo(() => {
+    if (!networkParam) return [];
+    return SCHOOLS_LIST.filter((s) => s.network === networkParam).sort((a, b) =>
+      String(a.name || '').localeCompare(String(b.name || ''), 'th')
+    );
+  }, [networkParam]);
 
   useEffect(() => {
     if (selectedRole !== 'network') {
       setSelectedHelperNetwork('');
+      return;
     }
-  }, [selectedRole]);
+    if (networkParam) {
+      setSelectedHelperNetwork(networkParam);
+      const adminUser = (allUsers || []).find(
+        (u) =>
+          u.status !== 'rejected' &&
+          u.network === networkParam &&
+          getUserRoles(u).includes(ROLES.NETWORK_ADMIN)
+      );
+      if (adminUser) {
+        setEmail(adminUser.loginId || adminUser.email || '');
+        setPassword('');
+      }
+    }
+  }, [selectedRole, networkParam, allUsers]);
 
   const roleConfig = ROLE_LOGIN_CONFIG[selectedRole] || {
     badge: 'Admin Portal',
@@ -331,8 +355,53 @@ const Login = ({ setCurrentPath, currentPath = '' }) => {
           </p>
         </div>
 
+        {/* Network Context Banner when routed from a Network Hub card */}
+        {networkParam && (
+          <div className="px-3.5 py-2.5 rounded-2xl bg-emerald-50/90 border border-emerald-200 text-xs flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-emerald-900 font-sarabun min-w-0">
+              <Building2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span className="truncate">
+                กลุ่มเครือข่าย: <strong className="font-prompt">{networkParam}</strong>
+              </span>
+            </span>
+            <button
+              type="button"
+              onClick={() => setCurrentPath(`/network-hub?network=${encodeURIComponent(networkParam)}`)}
+              className="text-[11px] font-bold font-prompt text-emerald-700 hover:underline shrink-0 cursor-pointer"
+            >
+              ← กลับหน้าเครือข่าย
+            </button>
+          </div>
+        )}
+
         {/* Login Form */}
         <form onSubmit={handleSubmit} className="space-y-3.5">
+
+          {/* Network-scoped School Picker when coming from a Network Hub as School Admin */}
+          {networkParam && selectedRole === 'school' && schoolsInNetworkParam.length > 0 && (
+            <div className="space-y-1.5">
+              <label className="text-slate-700 block font-bold text-xs font-sarabun">
+                เลือกโรงเรียนในกลุ่มเครือข่าย {networkParam}
+              </label>
+              <div className="relative">
+                <School className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-blue-600 pointer-events-none" />
+                <select
+                  value={matchedSchool && matchedSchool.network === networkParam ? matchedSchool.id : ''}
+                  onChange={(e) => {
+                    if (e.target.value) handleSchoolIdChange(e.target.value);
+                  }}
+                  className="w-full pl-10 pr-4 py-2.5 rounded-2xl bg-blue-50/60 border border-blue-200/90 text-slate-800 text-xs sm:text-sm font-sarabun focus:outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 focus:bg-white transition-all cursor-pointer"
+                >
+                  <option value="">— เลือกโรงเรียนเพื่อกรอกรหัส 10 หลักอัตโนมัติ —</option>
+                  {schoolsInNetworkParam.map((sch) => (
+                    <option key={sch.id} value={sch.id}>
+                      {sch.name} ({sch.id})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          )}
 
           {/* Option 2 Helper: Optional 18-Network Dropdown to autofill appointed Network Admin username */}
           {selectedRole === 'network' && (

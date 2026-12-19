@@ -20,6 +20,7 @@ const VerifyCertificate = lazyWithRetry(() => import('./pages/VerifyCertificate'
 const CertificateDesigner = lazyWithRetry(() => import('./pages/CertificateDesigner'));
 const Admin = lazyWithRetry(() => import('./pages/Admin'));
 const NetworkCompetition = lazyWithRetry(() => import('./pages/NetworkCompetition'));
+const NetworkHub = lazyWithRetry(() => import('./pages/NetworkHub'));
 const UserManagement = lazyWithRetry(() => import('./pages/UserManagement'));
 const Register = lazyWithRetry(() => import('./pages/Register'));
 const DistrictManagement = lazyWithRetry(() => import('./pages/DistrictManagement'));
@@ -104,7 +105,7 @@ const AppContent = () => {
       case '/register-admin':
         return <Register setCurrentPath={setCurrentPath} currentPath={currentPath} />;
       case '/participants':
-        return <Participants setCurrentPath={setCurrentPath} />;
+        return <Participants setCurrentPath={setCurrentPath} currentPath={currentPath} />;
       case '/registration-summary':
         return <RegistrationSummary setCurrentPath={setCurrentPath} />;
       case '/results':
@@ -113,6 +114,8 @@ const AppContent = () => {
         return <Committees setCurrentPath={setCurrentPath} currentPath={currentPath} />;
       case '/network':
         return <NetworkCompetition setCurrentPath={setCurrentPath} currentPath={currentPath} />;
+      case '/network-hub':
+        return <NetworkHub setCurrentPath={setCurrentPath} currentPath={currentPath} />;
       case '/my-tasks':
         return <MyScoringTasks setCurrentPath={setCurrentPath} currentPath={currentPath} />;
       case '/petitions':
@@ -134,7 +137,7 @@ const AppContent = () => {
       case '/networks':
         return <DistrictManagement setCurrentPath={setCurrentPath} currentPath="/district?tab=networks" />;
       case '/download':
-        return <DownloadCertificate setCurrentPath={setCurrentPath} />;
+        return <DownloadCertificate setCurrentPath={setCurrentPath} currentPath={currentPath} />;
       case '/verify':
         return <VerifyCertificate setCurrentPath={setCurrentPath} />;
       case '/admin/users':

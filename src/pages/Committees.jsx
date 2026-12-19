@@ -384,16 +384,22 @@ const Committees = ({ setCurrentPath, currentPath = '' }) => {
   const [search, setSearch] = useState('');
   const [groupFilter, setGroupFilter] = useState('ALL');
   const [categoryCardSearch, setCategoryCardSearch] = useState('');
+  const initialNetworkParam = (queryParams.get('network') || '').trim();
   const [networkFilter, setNetworkFilter] = useState(() =>
-    isNetworkAdmin && user?.network ? user.network : 'ALL'
+    isNetworkAdmin && user?.network ? user.network : initialNetworkParam || 'ALL'
   );
   const [statusFilter, setStatusFilter] = useState('ALL');
 
   useEffect(() => {
     if (isNetworkAdmin && user?.network && stageView === 'network') {
       setNetworkFilter(user.network);
+      return;
     }
-  }, [isNetworkAdmin, user, stageView]);
+    const net = (queryParams.get('network') || '').trim();
+    if (net && stageView === 'network') {
+      setNetworkFilter(net);
+    }
+  }, [isNetworkAdmin, user, stageView, queryParams]);
 
   // Modals
   const [isAdminModalOpen, setIsAdminModalOpen] = useState(false);
@@ -625,7 +631,8 @@ const Committees = ({ setCurrentPath, currentPath = '' }) => {
   }, [schools, applyForm.stage, effectiveApplyNetwork]);
 
   const openApplyModal = (preferredStage = stageView, preferredGroup = null) => {
-    const lockedNet = user?.network || networkGroups[0] || '';
+    const queryNet = !isNetworkAdmin ? (queryParams.get('network') || '').trim() : '';
+    const lockedNet = user?.network || queryNet || (networkFilter !== 'ALL' ? networkFilter : '') || networkGroups[0] || '';
     const safeGroup = typeof preferredGroup === 'string' ? preferredGroup : null;
     const defaultGroup =
       safeGroup || (groupFilter !== 'ALL' ? groupFilter : COMPETITION_GROUPS[0] || '');
