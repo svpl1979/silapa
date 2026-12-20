@@ -367,6 +367,36 @@ export const CompetitionProvider = ({ children }) => {
     return updated;
   };
 
+  // Close all currently open networks back to "รอเปิด" in one atomic settings write (Super/District Admin)
+  const closeAllOpenNetworks = async () => {
+    const currentSchedules = settings?.networkSchedules || {};
+    const nextSchedules = { ...currentSchedules };
+    let closedCount = 0;
+    const nowIso = new Date().toISOString();
+
+    Object.entries(currentSchedules).forEach(([netName, cfg]) => {
+      if (cfg && typeof cfg === 'object' && cfg.isCompetitionOpen) {
+        nextSchedules[netName] = {
+          ...cfg,
+          isCompetitionOpen: false,
+          allowRegistration: false,
+          allowEditParticipants: false,
+          stageStatus: '',
+          updatedAt: nowIso,
+        };
+        closedCount += 1;
+      }
+    });
+
+    if (closedCount === 0) return { closedCount: 0 };
+    const updated = await firestoreService.saveSettings(
+      { networkSchedules: nextSchedules },
+      settings || {}
+    );
+    setSettings(updated);
+    return { closedCount };
+  };
+
   const addParticipantState = async (data) => {
     const duplicate = participants.find(
       p =>
@@ -1506,6 +1536,7 @@ export const CompetitionProvider = ({ children }) => {
         networkSchedules,
         updateNetworkSchedule,
         resetNetworkSchedule,
+        closeAllOpenNetworks,
 
         // Network-level
         networkRegistrations,

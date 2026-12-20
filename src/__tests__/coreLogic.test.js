@@ -289,6 +289,25 @@ describe('Schedule Time Windows & Per-Network Service Flags', () => {
     );
     expect(configuredOpen.registration.isOpen).toBe(true);
     expect(configuredOpen.edit.isOpen).toBe(true);
+
+    const closedByAdmin = getNetworkScheduleStatus(
+      {
+        '1 ไตรมิตรสัมพันธ์': {
+          isCompetitionOpen: false,
+          allowRegistration: false,
+          allowEditParticipants: false,
+          stageStatus: '',
+        },
+      },
+      '1 ไตรมิตรสัมพันธ์',
+      { allowRegistration: true, allowEditParticipants: true }
+    );
+    expect(closedByAdmin.isCompetitionOpen).toBe(false);
+    expect(closedByAdmin.isActive).toBe(false);
+    expect(closedByAdmin.registration.isOpen).toBe(false);
+    expect(closedByAdmin.edit.isOpen).toBe(false);
+    expect(closedByAdmin.stageMeta.id).toBe('inactive');
+    expect(closedByAdmin.stageMeta.label).toBe('ยังไม่เปิดการแข่งขัน');
   });
 });
 

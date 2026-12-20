@@ -21,17 +21,19 @@ import {
   Building2, Building, School, Trophy, Calendar, Radio, Sparkles, Award, Clock, ArrowRight, Eye, Check,
   Volume2, RefreshCw, UserCog, Users, UserCheck, Target,
   HardDrive, Copy, CheckCheck, ExternalLink, KeyRound, FolderOpen, Loader2, Code2,
-  Database, Download
+  Database, Download, PowerOff
 } from 'lucide-react';
+import { getNetworkScheduleStatus } from '../utils/scheduleUtils';
 import SystemLocksControl from '../components/SystemLocksControl';
 
 const Admin = ({ setCurrentPath }) => {
   const {
     settings, updateSettings, competitions, enabledCompetitions, schools,
     networkGroups, networkRegistrations, participants, results, committees,
-    reloadData, driveSecretToken, setDriveSecretToken
+    reloadData, driveSecretToken, setDriveSecretToken,
+    networkSchedules, systemLocks, closeAllOpenNetworks
   } = useCompetition();
-  const { addToast } = useToast();
+  const { addToast, confirmDialog } = useToast();
   const { isSuperAdmin, user, allUsers } = useAuth();
   const [isSyncingFirestore, setIsSyncingFirestore] = useState(false);
   const [activeSection, setActiveSection] = useState('stage'); // 'stage' | 'locks' | 'general'
@@ -78,6 +80,39 @@ const Admin = ({ setCurrentPath }) => {
   const [driveTestResult, setDriveTestResult] = useState(null);
   const [isExportingBackup, setIsExportingBackup] = useState(false);
   const [lastBackupInfo, setLastBackupInfo] = useState(null);
+  const [isClosingAllNetworks, setIsClosingAllNetworks] = useState(false);
+
+  const openNetworksCount = React.useMemo(() => {
+    const names = (networkGroups || [])
+      .map((g) => (typeof g === 'string' ? g : g?.name || ''))
+      .filter(Boolean);
+    return names.filter(
+      (net) => getNetworkScheduleStatus(networkSchedules, net, systemLocks).isCompetitionOpen
+    ).length;
+  }, [networkGroups, networkSchedules, systemLocks]);
+
+  const handleCloseAllOpenNetworks = async () => {
+    if (openNetworksCount === 0) return;
+    const ok = await confirmDialog({
+      title: 'ปิดทุกเครือข่ายที่เปิดแข่งขันอยู่',
+      message: `ต้องการปิดการแข่งขันของทั้ง ${openNetworksCount} กลุ่มเครือข่ายที่เปิดอยู่ กลับเป็นสถานะ "รอเปิด" ทั้งหมดหรือไม่?\n(รายชื่อผู้สมัครและคะแนนทั้งหมดจะยังอยู่ครบ ไม่ถูกลบ)`,
+      confirmText: `ยืนยันปิดทั้ง ${openNetworksCount} กลุ่ม`,
+      variant: 'danger',
+    });
+    if (!ok) return;
+    setIsClosingAllNetworks(true);
+    try {
+      const { closedCount } = await closeAllOpenNetworks();
+      addToast(
+        `ปิดการแข่งขันเรียบร้อยแล้วทั้งหมด ${closedCount} กลุ่มเครือข่าย (กลับเป็นสถานะ "รอเปิด")`,
+        'success'
+      );
+    } catch (err) {
+      addToast(err?.message || 'ไม่สามารถปิดกลุ่มเครือข่ายทั้งหมดได้', 'error');
+    } finally {
+      setIsClosingAllNetworks(false);
+    }
+  };
 
   // Sync state when settings update
   useEffect(() => {
@@ -417,8 +452,9 @@ const Admin = ({ setCurrentPath }) => {
           },
           {
             title: 'จัดการกลุ่มเครือข่าย',
-            desc: 'เพิ่ม/ลบเครือข่าย และแต่งตั้งแอดมินกลุ่ม',
+            desc: 'เพิ่ม/ลบเครือข่าย และสั่งเปิด-ปิดการแข่งขันทุกกลุ่ม',
             badge: `${networkGroups.length} กลุ่ม`,
+            extraBadge: openNetworksCount > 0 ? `เปิดอยู่ ${openNetworksCount} กลุ่ม` : null,
             path: '/district?tab=networks',
             icon: Building2,
             border: 'border-emerald-200/90 hover:border-emerald-400',
@@ -614,6 +650,53 @@ const Admin = ({ setCurrentPath }) => {
               </span>
               <span>สถานะ: {stage === 'network' ? 'การแข่งขันระดับกลุ่มเครือข่าย' : stage === 'district' ? 'การแข่งขันระดับเขตพื้นที่' : 'ทุกระดับ'} ({status === 'in_progress' ? 'กำลังแข่งขัน' : status === 'upcoming' ? 'เตรียมการ' : 'สิ้นสุด'})</span>
             </span>
+          </div>
+        </div>
+
+        {/* Quick Super Admin Control Bar for Open Networks */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl bg-slate-50 border border-slate-200/90">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${openNetworksCount > 0 ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-600'}`}>
+              <Building2 className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-xs sm:text-sm font-bold font-prompt text-slate-800">
+                กำลังเปิดแข่งขันอยู่{' '}
+                <span className={openNetworksCount > 0 ? 'text-emerald-700' : 'text-slate-600'}>
+                  {openNetworksCount} / {networkGroups.length}
+                </span>{' '}
+                กลุ่มเครือข่าย
+              </div>
+              <p className="text-[11px] text-slate-500 font-sarabun">
+                ปิดกลุ่มเครือข่ายที่เปิดทดลองระบบได้ทันที โดยไม่ต้องเข้าสู่บัญชีแอดมินของแต่ละเครือข่าย (ข้อมูลไม่ถูกลบ)
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {openNetworksCount > 0 && (
+              <button
+                type="button"
+                disabled={isClosingAllNetworks}
+                onClick={handleCloseAllOpenNetworks}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold font-prompt shadow-xs cursor-pointer transition-colors"
+              >
+                <PowerOff className="w-3.5 h-3.5" />
+                <span>
+                  {isClosingAllNetworks
+                    ? 'กำลังปิดทุกเครือข่าย...'
+                    : `ปิดทุกเครือข่ายที่เปิดอยู่ (${openNetworksCount})`}
+                </span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setCurrentPath('/district?tab=networks')}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-bold font-prompt cursor-pointer transition-colors"
+            >
+              <span>จัดการเปิด-ปิดรายเครือข่าย</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
           </div>
         </div>
 
