@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import Navbar from './Navbar';
 import Sidebar from './Sidebar';
 import MobileBottomNav from './MobileBottomNav';
-import DevTestingNotice from './DevTestingNotice';
 import { useAuth, ROLES } from '../context/AuthContext';
 import { useCompetition } from '../context/CompetitionContext';
 import { Award, Heart, Sparkles, MapPin, Calendar } from 'lucide-react';
@@ -35,9 +34,6 @@ const DashboardLayout = ({ currentPath, setCurrentPath, children }) => {
         className="fixed inset-0 pointer-events-none z-0 transition-all duration-500"
         style={{ background: 'var(--theme-bg-tint)' }}
       />
-
-      {/* Beta / Development Testing Warning Banner & Modal */}
-      <DevTestingNotice />
 
       {/* Top Navbar */}
       <Navbar
