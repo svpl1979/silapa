@@ -55,13 +55,13 @@ const DashboardLayout = ({ currentPath, setCurrentPath, children }) => {
       />
 
       {/* Main Content Area */}
-      <main className={`flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative ${isLanding ? 'py-1 sm:py-2' : 'py-6'}`}>
+      <main className={`flex-1 w-full max-w-[1760px] mx-auto px-4 sm:px-6 lg:px-12 xl:px-14 relative ${isLanding ? 'py-1 sm:py-2' : 'py-6'}`}>
         {children}
       </main>
 
       {/* Clean Minimal Footer matching certify2026 */}
       <footer className="mt-16 border-t border-slate-200/70 bg-white/70 backdrop-blur-md relative z-[1]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        <div className="max-w-[1760px] mx-auto px-4 sm:px-6 lg:px-12 xl:px-14 py-8">
           <div className="flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500 font-trirong">
             <div className="flex items-center gap-2">
               <Award className="w-4 h-4 text-blue-600" />

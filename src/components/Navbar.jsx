@@ -85,7 +85,7 @@ const Navbar = ({ currentPath, setCurrentPath, toggleSidebar }) => {
         className="border-b-[3px] border-white/90 rounded-b-2xl sm:rounded-b-3xl shadow-lg transition-all duration-300"
         style={{ background: 'var(--theme-nav-gradient)' }}
       >
-        <div className="w-full max-w-[1536px] mx-auto px-3 sm:px-5 lg:px-6">
+        <div className="w-full max-w-[1760px] mx-auto px-3 sm:px-6 lg:px-10 xl:px-12">
           <div className="flex items-center justify-between h-16 sm:h-18 gap-2 min-w-0">
 
             {/* Left Side: Emblem + Title & Subtitle + Year Capsule Badge */}

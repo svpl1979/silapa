@@ -84,7 +84,7 @@ const NetworkHub = ({ setCurrentPath, currentPath = '' }) => {
   // Fallback directory when ?network= is missing or not found
   if (!card) {
     return (
-      <div className="max-w-6xl mx-auto py-4 px-2 space-y-6 font-trirong">
+      <div className="w-full py-4 px-1 sm:px-2 space-y-6 font-trirong">
         <section className="rounded-4xl bg-white/70 backdrop-blur-xl border border-white/80 ring-1 ring-inset ring-white/60 shadow-[0_16px_44px_-14px_rgba(15,44,103,0.16)] p-6 sm:p-8 space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="space-y-1">
@@ -133,7 +133,7 @@ const NetworkHub = ({ setCurrentPath, currentPath = '' }) => {
                     <span className="block text-[10.5px] font-bold font-prompt text-slate-400">
                       เครือข่ายที่ {c.numberBadge || '-'}
                     </span>
-                    <span className="block text-sm font-extrabold font-prompt text-slate-800 truncate">
+                    <span className="block text-sm font-extrabold font-prompt text-slate-800 leading-snug break-words">
                       {c.displayName}
                     </span>
                   </div>
@@ -199,7 +199,7 @@ const NetworkHub = ({ setCurrentPath, currentPath = '' }) => {
   }, [schoolsList, schoolSearch]);
 
   return (
-    <div className="max-w-6xl mx-auto py-2 sm:py-4 px-1 sm:px-2 space-y-6 font-trirong">
+    <div className="w-full py-2 sm:py-4 px-1 sm:px-2 space-y-6 font-trirong">
       {/* ========================================================= */}
       {/* HERO: NETWORK HUB GLASS BANNER                            */}
       {/* ========================================================= */}
@@ -670,7 +670,7 @@ const NetworkHub = ({ setCurrentPath, currentPath = '' }) => {
             ไม่พบโรงเรียนที่ตรงกับ "{schoolSearch}" ในเครือข่ายนี้
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
             {filteredSchools.map((s) => {
               const isOwnSchool =
                 user &&

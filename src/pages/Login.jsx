@@ -242,7 +242,7 @@ const Login = ({ setCurrentPath, currentPath = '' }) => {
   };
 
   return (
-    <div className="max-w-[860px] mx-auto min-h-[calc(100vh-110px)] flex items-center justify-center py-2 px-3 sm:px-4">
+    <div className="max-w-[960px] mx-auto min-h-[calc(100vh-110px)] flex items-center justify-center py-2 px-3 sm:px-4">
       <div className="relative w-full rounded-[30px] overflow-hidden bg-white shadow-[0_28px_70px_-20px_rgba(15,44,103,0.22),0_0_0_1px_rgba(226,232,240,0.9)] grid grid-cols-1 lg:grid-cols-2 items-stretch">
 
         {/* ── LEFT COLUMN: Light-Luxury Pearl & Sky Showcase ── */}
@@ -286,7 +286,7 @@ const Login = ({ setCurrentPath, currentPath = '' }) => {
                       <Sparkles className="w-3 h-3 text-amber-200 shrink-0" />
                       <span>กลุ่มเครือข่ายที่ {activeNetMeta.numberBadge || '-'}</span>
                     </span>
-                    <h3 className="text-lg sm:text-xl font-black font-prompt text-white leading-tight truncate">
+                    <h3 className="text-lg sm:text-xl font-black font-prompt text-white leading-snug break-words">
                       {activeNetMeta.displayName}
                     </h3>
                   </div>
@@ -326,11 +326,10 @@ const Login = ({ setCurrentPath, currentPath = '' }) => {
             ) : (
               <div className="relative overflow-hidden p-4 rounded-2xl bg-white/90 backdrop-blur-md border border-white shadow-[0_14px_34px_-16px_rgba(15,23,42,0.14),0_0_0_1px_rgba(226,232,240,0.8)] space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold font-prompt border ${
-                    isDistrictOpen
-                      ? 'bg-blue-50 border-blue-200 text-blue-700'
-                      : 'bg-emerald-50 border-emerald-200 text-emerald-700'
-                  }`}>
+                  <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold font-prompt border ${isDistrictOpen
+                    ? 'bg-blue-50 border-blue-200 text-blue-700'
+                    : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                    }`}>
                     {isDistrictOpen ? <Trophy className="w-3 h-3 text-amber-500" /> : <Building2 className="w-3 h-3" />}
                     <span>{isDistrictOpen ? 'ระดับเขตพื้นที่การศึกษา' : 'ระดับศูนย์เครือข่าย'}</span>
                   </span>
@@ -344,9 +343,8 @@ const Login = ({ setCurrentPath, currentPath = '' }) => {
 
                 {/* Clean Highlighted Competition Date Box */}
                 <div className="px-3 py-2.5 rounded-xl bg-slate-50/90 border border-slate-100 flex items-center gap-2.5">
-                  <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
-                    isDistrictOpen ? 'bg-amber-50 text-amber-600' : 'bg-emerald-50 text-emerald-600'
-                  }`}>
+                  <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${isDistrictOpen ? 'bg-amber-50 text-amber-600' : 'bg-emerald-50 text-emerald-600'
+                    }`}>
                     <Calendar className="w-4 h-4" />
                   </div>
                   <div>
@@ -410,276 +408,275 @@ const Login = ({ setCurrentPath, currentPath = '' }) => {
         {/* ── RIGHT COLUMN: Executive Minimal Login Form ── */}
         <div className="bg-white p-5 sm:p-7 space-y-3.5 flex flex-col justify-center">
 
-        {networkParam && (
-          <div className="flex justify-start">
-            <button
-              type="button"
-              onClick={() => setCurrentPath(`/network-hub?network=${encodeURIComponent(networkParam)}`)}
-              className={`inline-flex items-center gap-1 text-[11.5px] font-bold font-prompt hover:underline cursor-pointer ${activeNetTheme.accentText}`}
-            >
-              <span>← กลับหน้าเครือข่าย {activeNetMeta.displayName}</span>
-            </button>
-          </div>
-        )}
-        
-        {/* Executive Header */}
-        <div className="text-center space-y-1.5">
-          <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[10px] font-extrabold tracking-[0.14em] uppercase font-prompt ${roleConfig.badgeClass}`}>
-            <RoleFieldIcon className="w-3 h-3 shrink-0" />
-            <span>{roleConfig.badge}</span>
-          </span>
-          <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 font-prompt tracking-tight">
-            {roleConfig.title}
-          </h2>
-          {activeNetworkName && (
-            <div className="flex justify-center pt-0.5">
-              <span className={`inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full border text-xs sm:text-[13px] font-extrabold font-prompt shadow-2xs ${activeNetTheme.badgeClass}`}>
-                <Building2 className="w-3.5 h-3.5 shrink-0" />
-                <span>
-                  กลุ่มเครือข่ายที่ {activeNetMeta.numberBadge || '-'} • {activeNetMeta.displayName}
-                </span>
-              </span>
-            </div>
-          )}
-          <p className="text-xs text-slate-500 font-sarabun">
-            {roleConfig.subtitle}
-          </p>
-        </div>
-
-        {/* Login Form */}
-        <form onSubmit={handleSubmit} className="space-y-3.5">
-
-          {/* Network-scoped School Picker when coming from a Network Hub as School Admin */}
-          {networkParam && selectedRole === 'school' && schoolsInNetworkParam.length > 0 && (
-            <div className="space-y-1.5">
-              <label className="text-slate-700 block font-bold text-xs font-sarabun">
-                เลือกโรงเรียนในกลุ่มเครือข่าย {networkParam}
-              </label>
-              <div className="relative">
-                <School className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-blue-600 pointer-events-none" />
-                <select
-                  value={matchedSchool && matchedSchool.network === networkParam ? matchedSchool.id : ''}
-                  onChange={(e) => {
-                    if (e.target.value) handleSchoolIdChange(e.target.value);
-                  }}
-                  className="w-full pl-10 pr-4 py-2.5 rounded-2xl bg-blue-50/60 border border-blue-200/90 text-slate-800 text-xs sm:text-sm font-sarabun focus:outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 focus:bg-white transition-all cursor-pointer"
-                >
-                  <option value="">— เลือกโรงเรียนเพื่อกรอกรหัส 10 หลักอัตโนมัติ —</option>
-                  {schoolsInNetworkParam.map((sch) => (
-                    <option key={sch.id} value={sch.id}>
-                      {sch.name} ({sch.id})
-                    </option>
-                  ))}
-                </select>
-              </div>
+          {networkParam && (
+            <div className="flex justify-start">
+              <button
+                type="button"
+                onClick={() => setCurrentPath(`/network-hub?network=${encodeURIComponent(networkParam)}`)}
+                className={`inline-flex items-center gap-1 text-[11.5px] font-bold font-prompt hover:underline cursor-pointer ${activeNetTheme.accentText}`}
+              >
+                <span>← กลับหน้าเครือข่าย {activeNetMeta.displayName}</span>
+              </button>
             </div>
           )}
 
-          {/* Option 2 Helper: Optional 18-Network Dropdown (hidden when already inside a specific network) */}
-          {selectedRole === 'network' && !networkParam && (
-            <div className="space-y-1.5">
-              <label className="text-slate-700 block font-bold text-xs font-sarabun">
-                เลือกกลุ่มเครือข่าย (ตัวช่วยกรอกชื่อผู้ใช้ — ไม่บังคับ)
-              </label>
-              <div className="relative">
-                <Building2 className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-emerald-600 pointer-events-none" />
-                <select
-                  value={selectedHelperNetwork}
-                  onChange={(e) => handleSelectHelperNetwork(e.target.value)}
-                  className="w-full pl-10 pr-4 py-2.5 rounded-2xl bg-emerald-50/60 border border-emerald-200/90 text-slate-800 text-xs sm:text-sm font-sarabun focus:outline-none focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/10 focus:bg-white transition-all cursor-pointer"
-                >
-                  <option value="">— เลือกกลุ่มเครือข่ายเพื่อดึงชื่อผู้ใช้ หรือพิมพ์เองด้านล่าง —</option>
-                  {allNetworksList.map((net) => (
-                    <option key={net} value={net}>
-                      กลุ่มเครือข่าย {net}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {selectedHelperNetwork && (allUsers || []).length > 0 && (
-                helperNetworkAdmin ? (
-                  <div className="px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-xs flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-emerald-800 font-sarabun min-w-0 truncate">
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                      <span className="truncate">
-                        แอดมิน: <strong className="font-prompt">{helperNetworkAdmin.displayName}</strong>
-                      </span>
-                    </span>
-                    <span className="px-2 py-0.5 rounded-md bg-emerald-600 text-white font-mono text-[10.5px] font-bold shrink-0">
-                      {helperNetworkAdmin.loginId || helperNetworkAdmin.email}
-                    </span>
-                  </div>
-                ) : (
-                  <div className="px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-800 font-sarabun flex items-center gap-1.5">
-                    <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                    <span>ยังไม่ได้แต่งตั้งบัญชีแอดมินสำหรับกลุ่มนี้ สามารถพิมพ์ชื่อผู้ใช้ด้านล่าง หรือเข้าด้วย Google (Gmail) ที่ผูกไว้ได้</span>
-                  </div>
-                )
-              )}
-            </div>
-          )}
-
-          {/* Username / School ID Field */}
-          <div>
-            <label className="text-slate-700 block mb-1.5 font-bold text-xs font-sarabun">
-              {roleConfig.label}
-            </label>
-            <div className="relative">
-              <RoleFieldIcon className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-              <input
-                type="text"
-                list={!selectedRole || selectedRole === 'school' ? 'schools-login-list' : undefined}
-                value={email}
-                onChange={(e) => handleSchoolIdChange(e.target.value)}
-                placeholder={roleConfig.placeholder}
-                className="w-full pl-10 pr-3.5 py-2.5 rounded-2xl bg-slate-50/60 border border-slate-200/90 text-slate-800 text-xs sm:text-sm shadow-[inset_0_1px_2px_rgba(15,23,42,0.03)] focus:outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 focus:bg-white font-sarabun transition-all"
-                required
-                autoComplete="off"
-              />
-            </div>
-
-            {/* Datalist for autocomplete */}
-            <datalist id="schools-login-list">
-              {SCHOOLS_LIST.map((sch) => (
-                <option key={sch.id} value={sch.id}>
-                  {sch.name} ({sch.network}) — รหัส {sch.id}
-                </option>
-              ))}
-            </datalist>
-
-            {/* Live Matched School Preview */}
-            {matchedSchool && (
-              <div className="mt-1.5 px-3 py-2 rounded-xl bg-blue-50/90 border border-blue-200 text-xs text-blue-900 space-y-1.5 animate-fadeIn">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                    <div className="min-w-0">
-                      <span className="font-bold text-slate-800 font-prompt block truncate">{matchedSchool.name}</span>
-                      <span className="text-slate-500 text-[10.5px] block">{matchedSchool.network} • {matchedSchool.district}</span>
-                    </div>
-                  </div>
-                  <span className="px-2 py-0.5 rounded-md bg-blue-600 text-white text-[10.5px] font-bold font-prompt shrink-0">
-                    {matchedSchool.id}
+          {/* Executive Header */}
+          <div className="text-center space-y-1.5">
+            <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[10px] font-extrabold tracking-[0.14em] uppercase font-prompt ${roleConfig.badgeClass}`}>
+              <RoleFieldIcon className="w-3 h-3 shrink-0" />
+              <span>{roleConfig.badge}</span>
+            </span>
+            <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 font-prompt tracking-tight">
+              {roleConfig.title}
+            </h2>
+            {activeNetworkName && (
+              <div className="flex justify-center pt-0.5">
+                <span className={`inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full border text-xs sm:text-[13px] font-extrabold font-prompt shadow-2xs ${activeNetTheme.badgeClass}`}>
+                  <Building2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    กลุ่มเครือข่ายที่ {activeNetMeta.numberBadge || '-'} • {activeNetMeta.displayName}
                   </span>
-                </div>
-                <div className="flex items-center justify-between gap-2 pt-1 border-t border-blue-200/70 text-[11px]">
-                  <span className="text-slate-600">เข้าใช้งานครั้งแรก?</span>
-                  <button
-                    type="button"
-                    onClick={() => setCurrentPath(`/register-admin?schoolId=${matchedSchool.id}`)}
-                    className="font-bold text-blue-700 hover:underline font-prompt cursor-pointer"
-                  >
-                    สมัครแอดมินโรงเรียน →
-                  </button>
-                </div>
+                </span>
               </div>
             )}
-          </div>
-
-          {unregisteredSchool && (
-            <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 space-y-2 text-xs font-sarabun">
-              <div className="flex items-start gap-2 text-amber-900">
-                <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                <p className="leading-relaxed">
-                  โรงเรียน <strong>{unregisteredSchool.name}</strong> ยังไม่มีบัญชีที่อนุมัติแล้ว หรือรหัสผ่านไม่ถูกต้อง — หากยังไม่เคยสมัคร กรุณาสมัครแอดมินโรงเรียนเพื่อรอแอดมินอนุมัติ
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setCurrentPath(`/register-admin?schoolId=${unregisteredSchool.id}`)}
-                className="w-full py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold font-prompt text-xs cursor-pointer transition-colors"
-              >
-                สมัครแอดมินโรงเรียน {unregisteredSchool.name} ({unregisteredSchool.id}) →
-              </button>
-            </div>
-          )}
-
-          {/* Password Field */}
-          <div>
-            <label className="text-slate-700 block mb-1.5 font-bold text-xs font-sarabun flex items-center justify-between">
-              <span>รหัสผ่าน *</span>
-            </label>
-            <div className="relative">
-              <Key className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-              <input
-                type={showPassword ? 'text' : 'password'}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder={roleConfig.passwordPlaceholder}
-                className="w-full pl-10 pr-10 py-2.5 rounded-2xl bg-slate-50/60 border border-slate-200/90 text-slate-800 text-xs sm:text-sm shadow-[inset_0_1px_2px_rgba(15,23,42,0.03)] focus:outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 focus:bg-white font-sarabun transition-all"
-                required
-              />
-              <button
-                type="button"
-                onClick={() => setShowPassword(prev => !prev)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 p-1 rounded-lg text-slate-400 hover:text-slate-600 cursor-pointer"
-                title={showPassword ? 'ซ่อนรหัสผ่าน' : 'แสดงรหัสผ่าน'}
-              >
-                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-              </button>
-            </div>
-          </div>
-
-          {/* Executive Gradient Submit Button */}
-          <div className="pt-1 space-y-2.5">
-            <button
-              type="submit"
-              className={`w-full py-3 rounded-2xl bg-gradient-to-r ${
-                activeNetworkName
-                  ? activeNetTheme.submitGradient
-                  : 'from-[#0F2C67] via-[#1D4ED8] to-[#0284C7] hover:from-[#0A204D] hover:via-[#1E40AF] hover:to-[#0369A1]'
-              } hover:brightness-105 text-white font-bold text-sm transition-all shadow-[0_12px_24px_-8px_rgba(29,78,216,0.4)] cursor-pointer flex items-center justify-center gap-2 font-prompt`}
-            >
-              <LogIn className="w-4 h-4 shrink-0" />
-              <span className="truncate">
-                {activeNetworkName ? `เข้าสู่ระบบ • ${activeNetMeta.displayName}` : 'เข้าสู่ระบบ'}
-              </span>
-            </button>
-
-            <div className="relative flex items-center py-0.5">
-              <div className="flex-grow border-t border-slate-200/80" />
-              <span className="px-2.5 text-[11px] font-sarabun text-slate-400">หรือเข้าด้วยบัญชีที่ผูกไว้</span>
-              <div className="flex-grow border-t border-slate-200/80" />
-            </div>
-
-            <button
-              type="button"
-              disabled={isGoogleLoading}
-              onClick={handleGoogleLogin}
-              className="w-full py-2.5 rounded-2xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-800 font-bold text-xs sm:text-sm transition-all shadow-xs cursor-pointer flex items-center justify-center gap-2 font-prompt disabled:opacity-60"
-            >
-              <GoogleLogo />
-              <span>{isGoogleLoading ? 'กำลังเชื่อมต่อ Google...' : 'เข้าสู่ระบบด้วย Google (Gmail)'}</span>
-            </button>
-
-            <p className="flex items-center justify-center gap-1.5 text-[11px] text-center text-slate-400 font-sarabun">
-              <Lock className="w-3.5 h-3.5 shrink-0" />
-              <span>ระบบจะคงการเข้าสู่ระบบไว้จนกว่าคุณจะกดออกจากระบบ (หากยังไม่ได้ผูก Gmail สามารถกดปุ่มผูก Gmail ได้หลังล็อกอินด้วยรหัสผ่าน)</span>
+            <p className="text-xs text-slate-500 font-sarabun">
+              {roleConfig.subtitle}
             </p>
           </div>
 
-        </form>
+          {/* Login Form */}
+          <form onSubmit={handleSubmit} className="space-y-3.5">
 
-        {/* Footer Link */}
-        <div className="pt-2.5 border-t border-slate-100 text-center">
-          <p className="text-slate-500 text-xs font-sarabun">
-            โรงเรียนเข้าใช้งานครั้งแรก?{' '}
-            <button
-              type="button"
-              onClick={() =>
-                setCurrentPath(
-                  matchedSchool ? `/register-admin?schoolId=${matchedSchool.id}` : '/register-admin'
-                )
-              }
-              className="text-blue-700 font-bold hover:underline cursor-pointer font-prompt"
-            >
-              สมัครแอดมินโรงเรียน (ใช้รหัสโรงเรียน 10 หลัก)
-            </button>
-          </p>
+            {/* Network-scoped School Picker when coming from a Network Hub as School Admin */}
+            {networkParam && selectedRole === 'school' && schoolsInNetworkParam.length > 0 && (
+              <div className="space-y-1.5">
+                <label className="text-slate-700 block font-bold text-xs font-sarabun">
+                  เลือกโรงเรียนในกลุ่มเครือข่าย {networkParam}
+                </label>
+                <div className="relative">
+                  <School className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-blue-600 pointer-events-none" />
+                  <select
+                    value={matchedSchool && matchedSchool.network === networkParam ? matchedSchool.id : ''}
+                    onChange={(e) => {
+                      if (e.target.value) handleSchoolIdChange(e.target.value);
+                    }}
+                    className="w-full pl-10 pr-4 py-2.5 rounded-2xl bg-blue-50/60 border border-blue-200/90 text-slate-800 text-xs sm:text-sm font-sarabun focus:outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 focus:bg-white transition-all cursor-pointer"
+                  >
+                    <option value="">— เลือกโรงเรียนเพื่อกรอกรหัส 10 หลักอัตโนมัติ —</option>
+                    {schoolsInNetworkParam.map((sch) => (
+                      <option key={sch.id} value={sch.id}>
+                        {sch.name} ({sch.id})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            )}
+
+            {/* Option 2 Helper: Optional 18-Network Dropdown (hidden when already inside a specific network) */}
+            {selectedRole === 'network' && !networkParam && (
+              <div className="space-y-1.5">
+                <label className="text-slate-700 block font-bold text-xs font-sarabun">
+                  เลือกกลุ่มเครือข่าย (ตัวช่วยกรอกชื่อผู้ใช้ — ไม่บังคับ)
+                </label>
+                <div className="relative">
+                  <Building2 className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-emerald-600 pointer-events-none" />
+                  <select
+                    value={selectedHelperNetwork}
+                    onChange={(e) => handleSelectHelperNetwork(e.target.value)}
+                    className="w-full pl-10 pr-4 py-2.5 rounded-2xl bg-emerald-50/60 border border-emerald-200/90 text-slate-800 text-xs sm:text-sm font-sarabun focus:outline-none focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/10 focus:bg-white transition-all cursor-pointer"
+                  >
+                    <option value="">— เลือกกลุ่มเครือข่ายเพื่อดึงชื่อผู้ใช้ หรือพิมพ์เองด้านล่าง —</option>
+                    {allNetworksList.map((net) => (
+                      <option key={net} value={net}>
+                        กลุ่มเครือข่าย {net}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {selectedHelperNetwork && (allUsers || []).length > 0 && (
+                  helperNetworkAdmin ? (
+                    <div className="px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-xs flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-emerald-800 font-sarabun min-w-0 truncate">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <span className="truncate">
+                          แอดมิน: <strong className="font-prompt">{helperNetworkAdmin.displayName}</strong>
+                        </span>
+                      </span>
+                      <span className="px-2 py-0.5 rounded-md bg-emerald-600 text-white font-mono text-[10.5px] font-bold shrink-0">
+                        {helperNetworkAdmin.loginId || helperNetworkAdmin.email}
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-800 font-sarabun flex items-center gap-1.5">
+                      <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                      <span>ยังไม่ได้แต่งตั้งบัญชีแอดมินสำหรับกลุ่มนี้ สามารถพิมพ์ชื่อผู้ใช้ด้านล่าง หรือเข้าด้วย Google (Gmail) ที่ผูกไว้ได้</span>
+                    </div>
+                  )
+                )}
+              </div>
+            )}
+
+            {/* Username / School ID Field */}
+            <div>
+              <label className="text-slate-700 block mb-1.5 font-bold text-xs font-sarabun">
+                {roleConfig.label}
+              </label>
+              <div className="relative">
+                <RoleFieldIcon className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  list={!selectedRole || selectedRole === 'school' ? 'schools-login-list' : undefined}
+                  value={email}
+                  onChange={(e) => handleSchoolIdChange(e.target.value)}
+                  placeholder={roleConfig.placeholder}
+                  className="w-full pl-10 pr-3.5 py-2.5 rounded-2xl bg-slate-50/60 border border-slate-200/90 text-slate-800 text-xs sm:text-sm shadow-[inset_0_1px_2px_rgba(15,23,42,0.03)] focus:outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 focus:bg-white font-sarabun transition-all"
+                  required
+                  autoComplete="off"
+                />
+              </div>
+
+              {/* Datalist for autocomplete */}
+              <datalist id="schools-login-list">
+                {SCHOOLS_LIST.map((sch) => (
+                  <option key={sch.id} value={sch.id}>
+                    {sch.name} ({sch.network}) — รหัส {sch.id}
+                  </option>
+                ))}
+              </datalist>
+
+              {/* Live Matched School Preview */}
+              {matchedSchool && (
+                <div className="mt-1.5 px-3 py-2 rounded-xl bg-blue-50/90 border border-blue-200 text-xs text-blue-900 space-y-1.5 animate-fadeIn">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                      <div className="min-w-0">
+                        <span className="font-bold text-slate-800 font-prompt block truncate">{matchedSchool.name}</span>
+                        <span className="text-slate-500 text-[10.5px] block">{matchedSchool.network} • {matchedSchool.district}</span>
+                      </div>
+                    </div>
+                    <span className="px-2 py-0.5 rounded-md bg-blue-600 text-white text-[10.5px] font-bold font-prompt shrink-0">
+                      {matchedSchool.id}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 pt-1 border-t border-blue-200/70 text-[11px]">
+                    <span className="text-slate-600">เข้าใช้งานครั้งแรก?</span>
+                    <button
+                      type="button"
+                      onClick={() => setCurrentPath(`/register-admin?schoolId=${matchedSchool.id}`)}
+                      className="font-bold text-blue-700 hover:underline font-prompt cursor-pointer"
+                    >
+                      สมัครแอดมินโรงเรียน →
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {unregisteredSchool && (
+              <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 space-y-2 text-xs font-sarabun">
+                <div className="flex items-start gap-2 text-amber-900">
+                  <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                  <p className="leading-relaxed">
+                    โรงเรียน <strong>{unregisteredSchool.name}</strong> ยังไม่มีบัญชีที่อนุมัติแล้ว หรือรหัสผ่านไม่ถูกต้อง — หากยังไม่เคยสมัคร กรุณาสมัครแอดมินโรงเรียนเพื่อรอแอดมินอนุมัติ
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCurrentPath(`/register-admin?schoolId=${unregisteredSchool.id}`)}
+                  className="w-full py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold font-prompt text-xs cursor-pointer transition-colors"
+                >
+                  สมัครแอดมินโรงเรียน {unregisteredSchool.name} ({unregisteredSchool.id}) →
+                </button>
+              </div>
+            )}
+
+            {/* Password Field */}
+            <div>
+              <label className="text-slate-700 block mb-1.5 font-bold text-xs font-sarabun flex items-center justify-between">
+                <span>รหัสผ่าน *</span>
+              </label>
+              <div className="relative">
+                <Key className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder={roleConfig.passwordPlaceholder}
+                  className="w-full pl-10 pr-10 py-2.5 rounded-2xl bg-slate-50/60 border border-slate-200/90 text-slate-800 text-xs sm:text-sm shadow-[inset_0_1px_2px_rgba(15,23,42,0.03)] focus:outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 focus:bg-white font-sarabun transition-all"
+                  required
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(prev => !prev)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 p-1 rounded-lg text-slate-400 hover:text-slate-600 cursor-pointer"
+                  title={showPassword ? 'ซ่อนรหัสผ่าน' : 'แสดงรหัสผ่าน'}
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+
+            {/* Executive Gradient Submit Button */}
+            <div className="pt-1 space-y-2.5">
+              <button
+                type="submit"
+                className={`w-full py-3 rounded-2xl bg-gradient-to-r ${activeNetworkName
+                  ? activeNetTheme.submitGradient
+                  : 'from-[#0F2C67] via-[#1D4ED8] to-[#0284C7] hover:from-[#0A204D] hover:via-[#1E40AF] hover:to-[#0369A1]'
+                  } hover:brightness-105 text-white font-bold text-sm transition-all shadow-[0_12px_24px_-8px_rgba(29,78,216,0.4)] cursor-pointer flex items-center justify-center gap-2 font-prompt`}
+              >
+                <LogIn className="w-4 h-4 shrink-0" />
+                <span className="truncate">
+                  {activeNetworkName ? `เข้าสู่ระบบ • ${activeNetMeta.displayName}` : 'เข้าสู่ระบบ'}
+                </span>
+              </button>
+
+              <div className="relative flex items-center py-0.5">
+                <div className="flex-grow border-t border-slate-200/80" />
+                <span className="px-2.5 text-[11px] font-sarabun text-slate-400">หรือเข้าด้วยบัญชีที่ผูกไว้</span>
+                <div className="flex-grow border-t border-slate-200/80" />
+              </div>
+
+              <button
+                type="button"
+                disabled={isGoogleLoading}
+                onClick={handleGoogleLogin}
+                className="w-full py-2.5 rounded-2xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-800 font-bold text-xs sm:text-sm transition-all shadow-xs cursor-pointer flex items-center justify-center gap-2 font-prompt disabled:opacity-60"
+              >
+                <GoogleLogo />
+                <span>{isGoogleLoading ? 'กำลังเชื่อมต่อ Google...' : 'เข้าสู่ระบบด้วย Google (Gmail)'}</span>
+              </button>
+
+              <p className="flex items-center justify-center gap-1.5 text-[11px] text-center text-slate-400 font-sarabun">
+                <Lock className="w-3.5 h-3.5 shrink-0" />
+                <span>ระบบจะคงการเข้าสู่ระบบไว้จนกว่าคุณจะกดออกจากระบบ (หากยังไม่ได้ผูก Gmail สามารถกดปุ่มผูก Gmail ได้หลังล็อกอินด้วยรหัสผ่าน)</span>
+              </p>
+            </div>
+
+          </form>
+
+          {/* Footer Link */}
+          <div className="pt-2.5 border-t border-slate-100 text-center">
+            <p className="text-slate-500 text-xs font-sarabun">
+              โรงเรียนเข้าใช้งานครั้งแรก?{' '}
+              <button
+                type="button"
+                onClick={() =>
+                  setCurrentPath(
+                    matchedSchool ? `/register-admin?schoolId=${matchedSchool.id}` : '/register-admin'
+                  )
+                }
+                className="text-blue-700 font-bold hover:underline cursor-pointer font-prompt"
+              >
+                สมัครแอดมินโรงเรียน (ใช้รหัสโรงเรียน 10 หลัก)
+              </button>
+            </p>
+          </div>
+
         </div>
-
-      </div>
       </div>
     </div>
   );
