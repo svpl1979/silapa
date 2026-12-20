@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { useCompetition } from '../context/CompetitionContext';
 import { useAuth, ROLES } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 import { getEffectiveServiceFlag } from '../utils/scheduleUtils';
 import {
   buildNetworkDirectoryData,
@@ -39,6 +40,7 @@ const NetworkHub = ({ setCurrentPath, currentPath = '' }) => {
     networkRegistrations,
   } = useCompetition();
   const { user, roleMeta, isScorer, canRegisterSchool } = useAuth();
+  const { alertDialog } = useToast();
 
   const [schoolSearch, setSchoolSearch] = useState('');
 
@@ -422,16 +424,20 @@ const NetworkHub = ({ setCurrentPath, currentPath = '' }) => {
                 color: 'from-blue-500 to-indigo-600 shadow-blue-500/20',
                 btnClass: 'bg-blue-600 hover:bg-blue-700 text-white',
                 borderHover: 'hover:border-blue-300',
+                requiresOpenNetwork: true,
                 path: links.loginSchool,
               },
               {
                 title: 'แอดมินกลุ่มเครือข่าย',
-                btnLabel: `เข้าสู่ระบบแอดมินเครือข่าย • ${displayName}`,
+                btnLabel: isActive
+                  ? `เข้าสู่ระบบแอดมินเครือข่าย • ${displayName}`
+                  : `แอดมินเครือข่ายเข้าเปิดระบบ • ${displayName}`,
                 desc: `เปิด–ปิดการแข่งขัน อนุมัติผู้สมัคร จัดการคะแนน และโอนตัวแทนเครือข่าย${displayName}`,
                 icon: Building2,
                 color: 'from-indigo-500 to-purple-600 shadow-indigo-500/20',
                 btnClass: 'bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white',
                 borderHover: 'hover:border-indigo-300',
+                requiresOpenNetwork: false,
                 path: links.loginNetwork,
               },
               {
@@ -442,25 +448,46 @@ const NetworkHub = ({ setCurrentPath, currentPath = '' }) => {
                 color: 'from-purple-500 to-fuchsia-600 shadow-purple-500/20',
                 btnClass: 'bg-purple-600 hover:bg-purple-700 text-white',
                 borderHover: 'hover:border-purple-300',
+                requiresOpenNetwork: true,
                 path: links.loginScorer,
               },
             ].map((role) => {
               const Icon = role.icon;
+              const isLockedRole = !isActive && role.requiresOpenNetwork;
               return (
                 <button
                   key={role.title}
                   type="button"
-                  onClick={() => setCurrentPath(role.path)}
-                  className={`group text-left rounded-3xl bg-white/75 hover:bg-white/95 backdrop-blur-md border border-white/90 ${role.borderHover} p-4 sm:p-5 shadow-sm hover:shadow-lg hover:-translate-y-0.5 transition-all flex flex-col justify-between gap-4 cursor-pointer`}
+                  onClick={() => {
+                    if (isLockedRole) {
+                      alertDialog({
+                        title: `กลุ่มเครือข่าย ${displayName} ยังไม่เปิดการแข่งขัน`,
+                        message: `ขณะนี้กลุ่มเครือข่าย ${netName} อยู่ในสถานะ "รอเปิด" ยังไม่สามารถเข้าสู่ระบบในฐานะ${role.title}ได้ กรุณารอแอดมินกลุ่มเครือข่ายเปิดการแข่งขันก่อน`,
+                        confirmText: 'รับทราบ',
+                        variant: 'warning',
+                      });
+                      return;
+                    }
+                    setCurrentPath(role.path);
+                  }}
+                  className={`group text-left rounded-3xl backdrop-blur-md border p-4 sm:p-5 transition-all flex flex-col justify-between gap-4 cursor-pointer ${
+                    isLockedRole
+                      ? 'bg-slate-50/70 border-slate-200/80 opacity-75 hover:opacity-90'
+                      : `bg-white/75 hover:bg-white/95 border-white/90 ${role.borderHover} shadow-sm hover:shadow-lg hover:-translate-y-0.5`
+                  }`}
                 >
                   <div className="space-y-2.5">
                     <div
-                      className={`w-11 h-11 rounded-2xl bg-gradient-to-br ${role.color} text-white shadow-md flex items-center justify-center group-hover:scale-105 transition-transform`}
+                      className={`w-11 h-11 rounded-2xl flex items-center justify-center transition-transform ${
+                        isLockedRole
+                          ? 'bg-slate-200/90 text-slate-500'
+                          : `bg-gradient-to-br ${role.color} text-white shadow-md group-hover:scale-105`
+                      }`}
                     >
                       <Icon className="w-5 h-5" />
                     </div>
                     <div>
-                      <h3 className="text-base font-extrabold font-prompt text-slate-800">
+                      <h3 className={`text-base font-extrabold font-prompt ${isLockedRole ? 'text-slate-600' : 'text-slate-800'}`}>
                         {role.title}
                       </h3>
                       <p className="text-xs text-slate-600 font-sarabun leading-relaxed mt-0.5">
@@ -468,12 +495,19 @@ const NetworkHub = ({ setCurrentPath, currentPath = '' }) => {
                       </p>
                     </div>
                   </div>
-                  <span
-                    className={`inline-flex items-center justify-between gap-2 px-4 py-2 rounded-full text-xs font-bold font-prompt ${role.btnClass} shadow-xs transition-colors`}
-                  >
-                    <span className="truncate">{role.btnLabel}</span>
-                    <ArrowRight className="w-3.5 h-3.5 shrink-0 group-hover:translate-x-0.5 transition-transform" />
-                  </span>
+                  {isLockedRole ? (
+                    <span className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold font-prompt bg-slate-200/80 text-slate-500">
+                      <Lock className="w-3.5 h-3.5 shrink-0" />
+                      <span>ยังไม่เปิดดำเนินการ</span>
+                    </span>
+                  ) : (
+                    <span
+                      className={`inline-flex items-center justify-between gap-2 px-4 py-2 rounded-full text-xs font-bold font-prompt ${role.btnClass} shadow-xs transition-colors`}
+                    >
+                      <span className="truncate">{role.btnLabel}</span>
+                      <ArrowRight className="w-3.5 h-3.5 shrink-0 group-hover:translate-x-0.5 transition-transform" />
+                    </span>
+                  )}
                 </button>
               );
             })}

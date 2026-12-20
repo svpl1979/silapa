@@ -85,7 +85,7 @@ const ROLE_LOGIN_CONFIG = {
 const Login = ({ setCurrentPath, currentPath = '' }) => {
   const { login, loginWithGoogle, logout, allUsers } = useAuth();
   const { settings, systemLocks, networkGroups, networkSchedules, schools, networkRegistrations } = useCompetition();
-  const { addToast } = useToast();
+  const { addToast, alertDialog } = useToast();
 
   const allSchools = useMemo(
     () => (Array.isArray(schools) && schools.length > 0 ? schools : SCHOOLS_LIST),
@@ -220,6 +220,32 @@ const Login = ({ setCurrentPath, currentPath = '' }) => {
     [allSchools, activeNetworkName]
   );
 
+  const isActiveNetworkOpen = Boolean(
+    activeNetSchedule?.isCompetitionOpen && activeNetSchedule?.stageMeta?.id !== 'inactive'
+  );
+  const isBlockedByInactiveNetwork = Boolean(
+    networkParam &&
+      selectedRole !== 'network' &&
+      selectedRole !== 'district' &&
+      selectedRole !== 'super_admin' &&
+      !isActiveNetworkOpen
+  );
+
+  const showInactiveNetworkAlert = (netMeta, fullNetName, roleKey = selectedRole) => {
+    const roleLabel =
+      roleKey === 'scorer'
+        ? 'เจ้าหน้าที่กรอกคะแนน'
+        : roleKey === 'school'
+          ? 'แอดมินโรงเรียน'
+          : 'โรงเรียนหรือเจ้าหน้าที่';
+    alertDialog({
+      title: `กลุ่มเครือข่าย ${netMeta.displayName} ยังไม่เปิดการแข่งขัน`,
+      message: `ขณะนี้กลุ่มเครือข่าย ${fullNetName} อยู่ในสถานะ "รอเปิด" ยังไม่สามารถเข้าสู่ระบบในฐานะ${roleLabel}ได้ กรุณารอแอดมินกลุ่มเครือข่ายเปิดการแข่งขันก่อน (หากท่านเป็นแอดมินเครือข่ายนี้ กรุณาเลือกสิทธิ์ "แอดมินศูนย์เครือข่าย" เพื่อเข้าเปิดระบบ)`,
+      confirmText: 'รับทราบ',
+      variant: 'warning',
+    });
+  };
+
   const handleSelectHelperNetwork = (netName) => {
     setSelectedHelperNetwork(netName);
     if (!netName) return;
@@ -256,6 +282,11 @@ const Login = ({ setCurrentPath, currentPath = '' }) => {
     e.preventDefault();
     setUnregisteredSchool(null);
     setNetworkMismatchAccount(null);
+
+    if (isBlockedByInactiveNetwork) {
+      showInactiveNetworkAlert(activeNetMeta, networkParam, selectedRole);
+      return;
+    }
 
     if (isSchoolNetworkMismatch) {
       const msg = `โรงเรียน${matchedSchool.name} สังกัดกลุ่มเครือข่าย ${matchedSchool.network} ไม่ใช่ ${networkParam} กรุณาเข้าสู่ระบบผ่านเครือข่ายของโรงเรียน`;
@@ -294,6 +325,10 @@ const Login = ({ setCurrentPath, currentPath = '' }) => {
 
   const handleGoogleLogin = async () => {
     if (isGoogleLoading) return;
+    if (isBlockedByInactiveNetwork) {
+      showInactiveNetworkAlert(activeNetMeta, networkParam, selectedRole);
+      return;
+    }
     setNetworkMismatchAccount(null);
     setIsGoogleLoading(true);
     try {
@@ -401,15 +436,29 @@ const Login = ({ setCurrentPath, currentPath = '' }) => {
               {gateNetworkCards.map((c) => {
                 const netTheme = getNetworkTheme(c.netName);
                 const matchedSchools = c.matchedSchools || [];
+                const allowInactiveEntry = selectedRole === 'network';
+                const isBlockedInactive = !c.isActive && !allowInactiveEntry;
                 return (
                   <button
                     key={c.netName}
                     type="button"
-                    onClick={() => setCurrentPath(buildCardTarget(c.netName))}
-                    className={`group text-left rounded-4xl p-4 bg-white/80 hover:bg-white backdrop-blur-xl border-2 transition-all duration-200 flex flex-col justify-between gap-2.5 cursor-pointer hover:-translate-y-0.5 ${
+                    onClick={() => {
+                      if (isBlockedInactive) {
+                        showInactiveNetworkAlert(
+                          { displayName: c.displayName },
+                          c.netName,
+                          selectedRole
+                        );
+                        return;
+                      }
+                      setCurrentPath(buildCardTarget(c.netName));
+                    }}
+                    className={`group text-left rounded-4xl p-4 backdrop-blur-xl border-2 transition-all duration-200 flex flex-col justify-between gap-2.5 cursor-pointer ${
                       c.isActive
-                        ? `${netTheme.cardBorderActive} ${netTheme.cardShadowActive}`
-                        : 'border-slate-200/80 hover:border-blue-300 shadow-xs'
+                        ? `bg-white/80 hover:bg-white ${netTheme.cardBorderActive} ${netTheme.cardShadowActive} hover:-translate-y-0.5`
+                        : isBlockedInactive
+                          ? 'bg-slate-50/75 border-slate-200/80 opacity-75 hover:opacity-90'
+                          : 'bg-white/70 hover:bg-white border-amber-200/90 hover:border-amber-300 shadow-xs hover:-translate-y-0.5'
                     }`}
                   >
                     <div className="space-y-2.5">
@@ -436,11 +485,12 @@ const Login = ({ setCurrentPath, currentPath = '' }) => {
                               : 'bg-slate-100 text-slate-500 border-slate-200'
                           }`}
                         >
-                          {c.isActive ? c.status.stageMeta.label : 'รอเปิด'}
+                          {!c.isActive && <Lock className="w-2.5 h-2.5 shrink-0" />}
+                          <span>{c.isActive ? c.status.stageMeta.label : 'รอเปิด'}</span>
                         </span>
                       </div>
 
-                      <h3 className="text-[15px] sm:text-base font-extrabold font-prompt text-slate-900 leading-snug break-words">
+                      <h3 className={`text-[15px] sm:text-base font-extrabold font-prompt leading-snug break-words ${isBlockedInactive ? 'text-slate-600' : 'text-slate-900'}`}>
                         {c.displayName}
                       </h3>
 
@@ -457,10 +507,22 @@ const Login = ({ setCurrentPath, currentPath = '' }) => {
 
                     <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs font-prompt">
                       <span className="text-slate-500 font-sarabun">{c.schoolCount} โรงเรียน</span>
-                      <span className={`inline-flex items-center gap-1 font-bold ${c.isActive ? netTheme.accentText : 'text-slate-600'} group-hover:underline`}>
-                        <span>เข้าสู่ระบบ</span>
-                        <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
-                      </span>
+                      {isBlockedInactive ? (
+                        <span className="inline-flex items-center gap-1 font-bold text-slate-500">
+                          <Lock className="w-3 h-3 shrink-0" />
+                          <span>ยังไม่เปิดระบบ</span>
+                        </span>
+                      ) : !c.isActive && allowInactiveEntry ? (
+                        <span className="inline-flex items-center gap-1 font-bold text-amber-700 group-hover:underline">
+                          <span>แอดมินเข้าเปิดระบบ</span>
+                          <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
+                        </span>
+                      ) : (
+                        <span className={`inline-flex items-center gap-1 font-bold ${c.isActive ? netTheme.accentText : 'text-slate-600'} group-hover:underline`}>
+                          <span>เข้าสู่ระบบ</span>
+                          <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
+                        </span>
+                      )}
                     </div>
                   </button>
                 );
@@ -699,6 +761,28 @@ const Login = ({ setCurrentPath, currentPath = '' }) => {
               {roleConfig.subtitle}
             </p>
           </div>
+
+          {/* Inactive Network Warning Banner (for direct URL access by School / Scorer) */}
+          {isBlockedByInactiveNetwork && (
+            <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-300 text-amber-900 text-xs font-sarabun flex items-start gap-2.5">
+              <Lock className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <p className="font-bold font-prompt">
+                  กลุ่มเครือข่าย {activeNetMeta.displayName} ยังไม่เปิดการแข่งขัน
+                </p>
+                <p className="leading-relaxed">
+                  ยังอยู่ในสถานะ &quot;รอเปิด&quot; กรุณารอแอดมินกลุ่มเครือข่ายเปิดการแข่งขันก่อน หรือหากท่านเป็นแอดมินเครือข่าย{' '}
+                  <button
+                    type="button"
+                    onClick={() => setCurrentPath(`/login?role=network&network=${encodeURIComponent(networkParam)}`)}
+                    className="font-bold font-prompt text-amber-800 underline cursor-pointer"
+                  >
+                    คลิกเข้าสู่ระบบแอดมินเครือข่ายที่นี่
+                  </button>
+                </p>
+              </div>
+            </div>
+          )}
 
           {/* Login Form */}
           <form onSubmit={handleSubmit} className="space-y-3.5">
