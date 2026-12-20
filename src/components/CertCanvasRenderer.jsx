@@ -126,6 +126,7 @@ const CertCanvasRenderer = ({
           src={background}
           alt="Certificate Background"
           crossOrigin="anonymous"
+          referrerPolicy="no-referrer"
           style={{
             position: 'absolute',
             inset: 0,
@@ -267,6 +268,7 @@ const CertCanvasRenderer = ({
                 src={imgUrl}
                 alt={el.type}
                 crossOrigin="anonymous"
+                referrerPolicy="no-referrer"
                 style={{
                   width: '100%',
                   height: el.height ? '100%' : 'auto',

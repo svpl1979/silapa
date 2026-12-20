@@ -4,10 +4,18 @@ import { useToast } from '../context/ToastContext';
 import { useAuth } from '../context/AuthContext';
 import { isMockFirebase } from '../firebase/config';
 import { syncMasterDataToFirestore } from '../firebase/firestore';
+import {
+  extractDriveFolderId,
+  isStorageUploadEnabled,
+  testGoogleDriveConnection,
+  buildAppsScriptCode,
+  setDriveStorageConfig,
+} from '../firebase/storageService';
 import { 
   ShieldCheck, Save, Settings, Cloud, CheckCircle2, Globe, Server, Zap, Lock,
   Building2, Building, School, Trophy, Calendar, Radio, Sparkles, Award, Clock, ArrowRight, Eye, Check,
-  Volume2, RefreshCw, UserCog, Users, UserCheck, Target
+  Volume2, RefreshCw, UserCog, Users, UserCheck, Target,
+  HardDrive, Copy, CheckCheck, ExternalLink, KeyRound, FolderOpen, Loader2, Code2
 } from 'lucide-react';
 import SystemLocksControl from '../components/SystemLocksControl';
 
@@ -49,6 +57,18 @@ const Admin = ({ setCurrentPath }) => {
   const [districtDate, setDistrictDate] = useState(settings?.districtDate || '๑๔ – ๑๗ พฤศจิกายน ๒๕๖๙');
   const [showStatusBanner, setShowStatusBanner] = useState(settings?.showStatusBanner ?? true);
 
+  // Google Drive Image Storage States (free alternative to Firebase Storage)
+  const [driveEnabled, setDriveEnabled] = useState(Boolean(settings?.driveStorage?.enabled));
+  const [driveWebAppUrl, setDriveWebAppUrl] = useState(settings?.driveStorage?.webAppUrl || '');
+  const [driveFolderId, setDriveFolderId] = useState(settings?.driveStorage?.folderId || '');
+  const [driveSecret, setDriveSecret] = useState(settings?.driveStorage?.uploadToken || '');
+  const [driveFolderName, setDriveFolderName] = useState(settings?.driveStorage?.folderName || '');
+  const [isTestingDrive, setIsTestingDrive] = useState(false);
+  const [isSavingDrive, setIsSavingDrive] = useState(false);
+  const [showScriptGuide, setShowScriptGuide] = useState(false);
+  const [copiedScript, setCopiedScript] = useState(false);
+  const [driveTestResult, setDriveTestResult] = useState(null);
+
   // Sync state when settings update
   useEffect(() => {
     if (settings) {
@@ -63,8 +83,112 @@ const Admin = ({ setCurrentPath }) => {
       setNetworkDate(settings.networkDate || '๑ – ๑๐ พฤศจิกายน ๒๕๖๙');
       setDistrictDate(settings.districtDate || '๑๔ – ๑๗ พฤศจิกายน ๒๕๖๙');
       setShowStatusBanner(settings.showStatusBanner ?? true);
+      if (settings.driveStorage && typeof settings.driveStorage === 'object') {
+        setDriveEnabled(Boolean(settings.driveStorage.enabled));
+        setDriveWebAppUrl(settings.driveStorage.webAppUrl || '');
+        setDriveFolderId(settings.driveStorage.folderId || '');
+        setDriveSecret(settings.driveStorage.uploadToken || '');
+        setDriveFolderName(settings.driveStorage.folderName || '');
+      }
     }
   }, [settings]);
+
+  const handleGenerateDriveSecret = () => {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
+    let token = 'silapa_';
+    for (let i = 0; i < 20; i += 1) {
+      token += chars.charAt(Math.floor(Math.random() * chars.length));
+    }
+    setDriveSecret(token);
+    addToast('สร้างรหัสความปลอดภัยอัปโหลดใหม่แล้ว — อย่าลืมคัดลอกโค้ด Apps Script ใหม่และกดบันทึก', 'info');
+  };
+
+  const handleCopyAppsScript = async () => {
+    const cleanFolder = extractDriveFolderId(driveFolderId);
+    const code = buildAppsScriptCode({
+      folderId: cleanFolder,
+      uploadToken: driveSecret.trim(),
+    });
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopiedScript(true);
+      addToast('คัดลอกโค้ด Apps Script (Code.gs) เรียบร้อยแล้ว นำไปวางที่ script.google.com ได้เลย', 'success');
+      setTimeout(() => setCopiedScript(false), 3000);
+    } catch {
+      addToast('ไม่สามารถคัดลอกอัตโนมัติได้ กรุณากดเปิดดูวิธีตั้งค่าแล้วคัดลอกด้วยตนเอง', 'warning');
+      setShowScriptGuide(true);
+    }
+  };
+
+  const handleTestDrive = async () => {
+    const cleanUrl = driveWebAppUrl.trim();
+    const cleanFolder = extractDriveFolderId(driveFolderId);
+    if (!cleanUrl) {
+      addToast('กรุณากรอก Google Apps Script Web App URL ก่อนทดสอบ', 'warning');
+      return;
+    }
+    if (!cleanFolder) {
+      addToast('กรุณากรอก Google Drive Folder URL หรือ Folder ID ก่อนทดสอบ', 'warning');
+      return;
+    }
+    setIsTestingDrive(true);
+    setDriveTestResult(null);
+    try {
+      const res = await testGoogleDriveConnection({
+        webAppUrl: cleanUrl,
+        folderId: cleanFolder,
+        uploadToken: driveSecret.trim(),
+      });
+      setDriveTestResult(res);
+      if (res.ok) {
+        setDriveFolderId(res.folderId || cleanFolder);
+        setDriveFolderName(res.folderName || '');
+        addToast(`เชื่อมต่อ Google Drive สำเร็จ: โฟลเดอร์ "${res.folderName || res.folderId}"`, 'success');
+      } else {
+        addToast(res.error || 'ไม่สามารถเชื่อมต่อ Google Drive ได้', 'error');
+      }
+    } finally {
+      setIsTestingDrive(false);
+    }
+  };
+
+  const handleSaveDriveSettings = async (e) => {
+    e.preventDefault();
+    const cleanUrl = driveWebAppUrl.trim();
+    const cleanFolder = extractDriveFolderId(driveFolderId);
+    if (driveEnabled && !cleanUrl) {
+      addToast('กรุณากรอก Google Apps Script Web App URL ก่อนเปิดใช้งาน', 'warning');
+      return;
+    }
+    if (driveEnabled && !cleanFolder) {
+      addToast('กรุณากรอก Google Drive Folder URL หรือ Folder ID ก่อนเปิดใช้งาน', 'warning');
+      return;
+    }
+    setIsSavingDrive(true);
+    try {
+      const nextDriveCfg = {
+        enabled: driveEnabled,
+        webAppUrl: cleanUrl,
+        folderId: cleanFolder,
+        uploadToken: driveSecret.trim(),
+        folderName: driveFolderName.trim(),
+        updatedAt: new Date().toISOString(),
+      };
+      await updateSettings({ driveStorage: nextDriveCfg });
+      setDriveStorageConfig(nextDriveCfg);
+      setDriveFolderId(cleanFolder);
+      addToast(
+        driveEnabled
+          ? 'บันทึกและเปิดใช้งานจัดเก็บรูปภาพบน Google Drive เรียบร้อยแล้ว'
+          : 'บันทึกการตั้งค่า Google Drive เรียบร้อยแล้ว (ปิดใช้งานชั่วคราว — ใช้โหมดบีบอัดสำรอง)',
+        'success'
+      );
+    } catch (err) {
+      addToast(err?.message || 'ไม่สามารถบันทึกการตั้งค่า Google Drive ได้', 'error');
+    } finally {
+      setIsSavingDrive(false);
+    }
+  };
 
   const handleApplyPreset = async (targetStage, targetStatus, defaultNote) => {
     setStage(targetStage);
@@ -818,8 +942,10 @@ const Admin = ({ setCurrentPath }) => {
                 <span>silapa.firebaseapp.com</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-400">Storage Bucket:</span>
-                <span>silapa.firebasestorage.app</span>
+                <span className="text-slate-400">จัดเก็บภาพ:</span>
+                <span className={isStorageUploadEnabled() ? 'text-emerald-600 font-bold' : 'text-amber-600 font-bold'}>
+                  {isStorageUploadEnabled() ? 'Google Drive (เชื่อมต่อแล้ว)' : 'Google Drive (ไม่ใช้ Firebase Storage)'}
+                </span>
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-400">Measurement ID:</span>
@@ -841,6 +967,215 @@ const Admin = ({ setCurrentPath }) => {
               <span>{isSyncingFirestore ? 'กำลังซิงค์ข้อมูลขึ้น Firestore...' : 'ซิงค์ข้อมูลโรงเรียน & รายการแข่งขันขึ้น Firestore'}</span>
             </button>
           </div>
+
+          {/* Google Drive Image Storage Card (Free replacement for Firebase Storage) */}
+          <form onSubmit={handleSaveDriveSettings} className="glass-panel p-6 rounded-3xl space-y-4 text-xs border border-emerald-200/90 bg-white/95">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+              <div className="flex items-center gap-2">
+                <HardDrive className="w-4 h-4 text-emerald-600" />
+                <div>
+                  <h3 className="font-bold text-slate-800 text-sm font-prompt leading-tight">
+                    จัดเก็บรูปภาพบน Google Drive (ฟรี 0 บาท)
+                  </h3>
+                  <p className="text-[11px] text-slate-500 font-sarabun">
+                    แทนที่ Firebase Storage — ไม่ต้องอัปเกรด Blaze และไม่ต้องผูกบัตรเครดิต
+                  </p>
+                </div>
+              </div>
+              <span
+                className={`px-2.5 py-0.5 rounded-full border text-[10px] font-bold font-prompt ${
+                  isStorageUploadEnabled()
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    : 'bg-amber-50 text-amber-700 border-amber-200'
+                }`}
+              >
+                {isStorageUploadEnabled() ? 'เชื่อมต่อแล้ว' : 'ยังไม่เชื่อมต่อ — ใช้โหมดบีบอัดสำรอง'}
+              </span>
+            </div>
+
+            <label className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-emerald-50/70 border border-emerald-200/70 cursor-pointer">
+              <div className="min-w-0">
+                <div className="font-bold text-slate-800 font-prompt text-xs">
+                  เปิดใช้งานจัดเก็บรูปภาพบน Google Drive
+                </div>
+                <div className="text-[11px] text-slate-600 font-sarabun">
+                  เมื่อเปิดใช้งาน รูปบัตรประจำตัว รูปคณะทำงาน และไฟล์เกียรติบัตรจะถูกอัปโหลดขึ้น Drive อัตโนมัติ
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={driveEnabled}
+                onChange={(e) => setDriveEnabled(e.target.checked)}
+                className="w-4 h-4 accent-emerald-600 shrink-0 cursor-pointer"
+              />
+            </label>
+
+            <div className="space-y-3">
+              <div>
+                <label className="flex items-center gap-1.5 text-slate-700 font-bold mb-1 font-prompt">
+                  <FolderOpen className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>ลิงก์โฟลเดอร์ Google Drive หรือ Folder ID</span>
+                </label>
+                <input
+                  type="text"
+                  value={driveFolderId}
+                  onChange={(e) => setDriveFolderId(e.target.value)}
+                  onBlur={() => {
+                    const cleaned = extractDriveFolderId(driveFolderId);
+                    if (cleaned) setDriveFolderId(cleaned);
+                  }}
+                  placeholder="วางลิงก์ https://drive.google.com/drive/folders/... หรือรหัสโฟลเดอร์"
+                  className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-slate-800 focus:outline-none focus:border-emerald-500 font-mono text-[11px]"
+                />
+                {driveFolderId && (
+                  <p className="mt-1 text-[10.5px] font-sarabun text-slate-500">
+                    Folder ID ที่ตรวจพบ:{' '}
+                    <span className="font-mono font-bold text-emerald-700">
+                      {extractDriveFolderId(driveFolderId) || 'รูปแบบไม่ถูกต้อง'}
+                    </span>
+                    {driveFolderName ? ` (${driveFolderName})` : ''}
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <label className="flex items-center gap-1.5 text-slate-700 font-bold mb-1 font-prompt">
+                  <Code2 className="w-3.5 h-3.5 text-blue-600" />
+                  <span>Google Apps Script Web App URL</span>
+                </label>
+                <input
+                  type="url"
+                  value={driveWebAppUrl}
+                  onChange={(e) => setDriveWebAppUrl(e.target.value)}
+                  placeholder="https://script.google.com/macros/s/XXXXXXXX/exec"
+                  className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-slate-800 focus:outline-none focus:border-emerald-500 font-mono text-[11px]"
+                />
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label className="flex items-center gap-1.5 text-slate-700 font-bold font-prompt">
+                    <KeyRound className="w-3.5 h-3.5 text-amber-600" />
+                    <span>รหัสความปลอดภัยอัปโหลด (Secret Token — ไม่บังคับ)</span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={handleGenerateDriveSecret}
+                    className="text-[10.5px] font-bold text-blue-600 hover:text-blue-700 cursor-pointer font-prompt"
+                  >
+                    สุ่มรหัสอัตโนมัติ
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  value={driveSecret}
+                  onChange={(e) => setDriveSecret(e.target.value)}
+                  placeholder="เว้นว่างได้ หรือสุ่มรหัสเพื่อป้องกันผู้อื่นส่งไฟล์เข้าโฟลเดอร์"
+                  className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-slate-800 focus:outline-none focus:border-emerald-500 font-mono text-[11px]"
+                />
+              </div>
+            </div>
+
+            {driveTestResult && (
+              <div
+                className={`p-3 rounded-2xl border text-[11.5px] font-sarabun ${
+                  driveTestResult.ok
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                    : 'bg-rose-50 border-rose-200 text-rose-800'
+                }`}
+              >
+                {driveTestResult.ok ? (
+                  <span>
+                    เชื่อมต่อสำเร็จ! พบโฟลเดอร์ Google Drive:{' '}
+                    <strong>{driveTestResult.folderName || driveTestResult.folderId}</strong>
+                  </span>
+                ) : (
+                  <span>เชื่อมต่อไม่สำเร็จ: {driveTestResult.error}</span>
+                )}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={handleCopyAppsScript}
+                className="py-2 px-3 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+              >
+                {copiedScript ? <CheckCheck className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                <span>{copiedScript ? 'คัดลอกโค้ดแล้ว!' : 'คัดลอกโค้ด Apps Script (Code.gs)'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowScriptGuide((v) => !v)}
+                className="py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <Code2 className="w-3.5 h-3.5" />
+                <span>{showScriptGuide ? 'ซ่อนวิธีตั้งค่า' : 'ดูวิธีตั้งค่า 4 ขั้นตอน (3 นาที)'}</span>
+              </button>
+            </div>
+
+            {showScriptGuide && (
+              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5 text-[11.5px] font-sarabun text-slate-700 leading-relaxed">
+                <div className="font-bold text-slate-800 font-prompt text-xs">
+                  ขั้นตอนเชื่อมต่อ Google Drive (ทำครั้งเดียว ฟรี 100%)
+                </div>
+                <ol className="list-decimal pl-5 space-y-1.5">
+                  <li>
+                    เปิด{' '}
+                    <a
+                      href="https://drive.google.com"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-blue-600 font-bold underline inline-flex items-center gap-0.5"
+                    >
+                      Google Drive <ExternalLink className="w-3 h-3" />
+                    </a>{' '}
+                    สร้างโฟลเดอร์ใหม่ เช่น <strong>Silapa-Images</strong> แล้วคัดลอกลิงก์โฟลเดอร์มาวางในช่องด้านบน
+                  </li>
+                  <li>
+                    กดปุ่ม <strong>“คัดลอกโค้ด Apps Script (Code.gs)”</strong> ด้านบน (ระบบจะใส่ Folder ID และ Secret Token ให้ในโค้ดอัตโนมัติ)
+                  </li>
+                  <li>
+                    เปิด{' '}
+                    <a
+                      href="https://script.google.com"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-blue-600 font-bold underline inline-flex items-center gap-0.5"
+                    >
+                      script.google.com <ExternalLink className="w-3 h-3" />
+                    </a>{' '}
+                    → กด <strong>โครงการใหม่ (New project)</strong> → ลบโค้ดเดิมออกแล้ววางโค้ดที่คัดลอกไว้ → กดบันทึก (Ctrl+S)
+                  </li>
+                  <li>
+                    กด <strong>ทำให้ใช้งานได้ (Deploy)</strong> → <strong>การทำให้ใช้งานได้รายการใหม่</strong> → เลือกประเภท <strong>เว็บแอป (Web app)</strong> → ดำเนินการในฐานะ <strong>ฉัน (Me)</strong> → ผู้มีสิทธิ์เข้าถึง <strong>ทุกคน (Anyone)</strong> → กดยืนยันสิทธิ์ → คัดลอก URL ที่ลงท้ายด้วย <code>/exec</code> มาวางในช่องด้านบน แล้วกด <strong>ทดสอบการเชื่อมต่อ</strong> และ <strong>บันทึก</strong>
+                  </li>
+                </ol>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+              <button
+                type="button"
+                onClick={handleTestDrive}
+                disabled={isTestingDrive}
+                className="py-2.5 px-4 rounded-xl bg-white hover:bg-emerald-50 text-emerald-700 border border-emerald-300 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 transition-colors"
+              >
+                {isTestingDrive ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
+                <span>{isTestingDrive ? 'กำลังทดสอบ...' : 'ทดสอบการเชื่อมต่อ'}</span>
+              </button>
+
+              <button
+                type="submit"
+                disabled={isSavingDrive}
+                className="py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white font-bold text-xs shadow-sm flex items-center justify-center gap-1.5 cursor-pointer disabled:cursor-not-allowed transition-colors"
+              >
+                {isSavingDrive ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+                <span>{isSavingDrive ? 'กำลังบันทึก...' : 'บันทึกการตั้งค่า Google Drive'}</span>
+              </button>
+            </div>
+          </form>
 
           {/* Cloudflare Connection Status Card */}
           <div className="glass-panel p-6 rounded-3xl space-y-3.5 text-xs">

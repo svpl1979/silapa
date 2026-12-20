@@ -372,6 +372,7 @@ const SchoolPhotosHub = ({ setCurrentPath }) => {
                     <img
                       src={card.member.photo}
                       alt={card.member.name}
+                      referrerPolicy="no-referrer"
                       className="w-full h-full object-cover"
                     />
                   ) : (

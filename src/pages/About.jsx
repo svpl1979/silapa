@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { useAuth } from '../context/AuthContext';
 import { useCompetition } from '../context/CompetitionContext';
 import { useToast } from '../context/ToastContext';
-import { compressIdPhoto } from '../utils/memberUtils';
+import { uploadTeamAvatar, normalizeDriveImageUrl } from '../firebase/storageService';
 import emblemImg from '../assets/emblem.png';
 import {
   ABOUT_TEAM_GROUPS,
@@ -118,7 +118,7 @@ const MemberCard = ({ member, theme, isSuperAdmin, onEdit, onDelete }) => {
           <div className="w-full h-full rounded-full bg-white p-0.5 overflow-hidden flex items-center justify-center">
             {hasValidPhoto ? (
               <img
-                src={member.photoUrl}
+                src={normalizeDriveImageUrl(member.photoUrl, 512)}
                 alt={member.name}
                 referrerPolicy="no-referrer"
                 onError={() => setImgError(true)}
@@ -354,13 +354,14 @@ const About = ({ setCurrentPath }) => {
     const file = e.target.files?.[0];
     if (!file) return;
     try {
-      const compressed = await compressIdPhoto(file, {
-        maxWidth: 256,
-        maxHeight: 256,
-        quality: 0.78,
-      });
-      setFormState((prev) => ({ ...prev, photoUrl: compressed }));
-      addToast('อัปโหลดและปรับขนาดรูปภาพเรียบร้อยแล้ว กดบันทึกเพื่อยืนยัน', 'success');
+      const { url, mode } = await uploadTeamAvatar(file, { memberId: formState.id });
+      setFormState((prev) => ({ ...prev, photoUrl: url }));
+      addToast(
+        mode === 'google_drive'
+          ? 'อัปโหลดรูปภาพขึ้น Google Drive เรียบร้อยแล้ว กดบันทึกเพื่อยืนยัน'
+          : 'อัปโหลดและปรับขนาดรูปภาพเรียบร้อยแล้ว กดบันทึกเพื่อยืนยัน',
+        'success'
+      );
     } catch (err) {
       addToast(err?.message || 'ไม่สามารถอ่านไฟล์รูปภาพได้', 'error');
     } finally {
@@ -432,7 +433,7 @@ const About = ({ setCurrentPath }) => {
       contactEmail: (formState.contactEmail || '').trim(),
       lineId: (formState.lineId || '').trim(),
       phone: (formState.phone || '').trim(),
-      photoUrl: (formState.photoUrl || '').trim(),
+      photoUrl: normalizeDriveImageUrl((formState.photoUrl || '').trim(), 512),
     };
 
     const nextTeam = isNewMember

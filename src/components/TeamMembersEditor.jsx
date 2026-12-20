@@ -68,7 +68,7 @@ const PhotoUploadBox = ({
           <Loader2 className={`w-5 h-5 animate-spin ${iconColor}`} />
         ) : photo ? (
           <>
-            <img src={photo} alt="รูปถ่ายบัตรประจำตัว" className="w-full h-full object-cover" />
+            <img src={photo} alt="รูปถ่ายบัตรประจำตัว" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
             <span className="absolute inset-x-0 bottom-0 bg-slate-900/60 text-white text-[9px] font-bold py-0.5 text-center font-sarabun">
               เปลี่ยนรูป
             </span>

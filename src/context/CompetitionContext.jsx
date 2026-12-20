@@ -4,6 +4,7 @@ import { getEffectiveLocks } from '../data/mockData';
 import { flattenMembersForLegacyFields } from '../utils/memberUtils';
 import { useAuth } from './AuthContext';
 import { applyThemeToDocument, getStoredTheme } from '../utils/themeConfig';
+import { setDriveStorageConfig } from '../firebase/storageService';
 
 export const getWorkflowKey = (stage, competitionId, network = '') =>
   stage === 'network'
@@ -141,6 +142,11 @@ export const CompetitionProvider = ({ children }) => {
     applyThemeToDocument(settings?.themeColor || getStoredTheme());
   }, [settings?.themeColor]);
 
+  // Keep Google Drive image storage config in sync with Firestore settings.driveStorage
+  useEffect(() => {
+    setDriveStorageConfig(settings?.driveStorage || null);
+  }, [settings?.driveStorage]);
+
   const enqueueWrite = useCallback((fn) => {
     const run = writeQueueRef.current.then(() => fn());
     writeQueueRef.current = run.catch(() => {});
@@ -161,6 +167,7 @@ export const CompetitionProvider = ({ children }) => {
       if (seq !== reloadSeqRef.current) return;
 
       setSettings(sets);
+      setDriveStorageConfig(sets?.driveStorage || null);
       setCompetitions(comps);
       setSchools(schs);
       setNetworkGroups(nets);

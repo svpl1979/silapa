@@ -3,6 +3,7 @@ import {
   X, Printer, Download, CreditCard, Users, User, CheckSquare, Square, Scissors, MapPin, Camera
 } from 'lucide-react';
 import { normalizeEntryMembers } from '../utils/memberUtils';
+import { withInlineDriveImages } from '../firebase/storageService';
 import {
   splitEventTitle,
   STUDENT_TOP_WAVE_SVG,
@@ -333,6 +334,8 @@ const IdCardDesign = ({
                 <img
                   src={card.photo}
                   alt={card.name}
+                  crossOrigin="anonymous"
+                  referrerPolicy="no-referrer"
                   style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
                 />
               ) : (
@@ -678,7 +681,7 @@ const IdCardPrintModal = ({
     const venueLine = showVenueDate && venueParts.length > 0 ? venueParts.join(' • ') : '';
 
     const photoInner = card.photo
-      ? `<img src="${card.photo}" alt="" style="width:100%;height:100%;object-fit:cover;display:block;" />`
+      ? `<img src="${card.photo}" alt="" referrerpolicy="no-referrer" crossorigin="anonymous" style="width:100%;height:100%;object-fit:cover;display:block;" />`
       : `<div style="width:100%;height:100%;line-height:0;">${PHOTO_SILHOUETTE_SVG}</div>`;
 
     const rolePillText = isStudent
@@ -1128,7 +1131,9 @@ const IdCardPrintModal = ({
         pagebreak: { mode: ['css', 'legacy'] },
       };
       const { default: html2pdf } = await import('html2pdf.js');
-      await html2pdf().set(opt).from(previewRef.current).save();
+      await withInlineDriveImages(previewRef.current, () =>
+        html2pdf().set(opt).from(previewRef.current).save()
+      );
     } catch (err) {
       console.error('PDF export error:', err);
       setPdfError('ไม่สามารถสร้างไฟล์ PDF ได้ กรุณาลองใช้ปุ่ม "สั่งพิมพ์บัตรประจำตัว (A4)" แทน');

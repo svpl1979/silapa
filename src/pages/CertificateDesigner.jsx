@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useCompetition } from '../context/CompetitionContext';
 import { useToast } from '../context/ToastContext';
 import { useAuth } from '../context/AuthContext';
+import { withInlineDriveImages } from '../firebase/storageService';
 import CertCanvasEditor from '../components/CertCanvasEditor';
 import CertCanvasRenderer, { printCertificateViaIframe } from '../components/CertCanvasRenderer';
 import {
@@ -995,7 +996,7 @@ const CertificateDesigner = ({ setCurrentPath, currentPath }) => {
         html2canvas: { scale: 2, useCORS: true },
         jsPDF: { unit: 'mm', format: 'a4', orientation: 'landscape' },
       };
-      await html2pdf().set(opt).from(el).save();
+      await withInlineDriveImages(el, () => html2pdf().set(opt).from(el).save());
       addToast('ดาวน์โหลด PDF เรียบร้อยแล้ว', 'success');
     } catch {
       addToast('ไม่สามารถดาวน์โหลด PDF ได้', 'error');
@@ -1010,7 +1011,9 @@ const CertificateDesigner = ({ setCurrentPath, currentPath }) => {
     setIsExporting(true);
     try {
       const { default: html2canvas } = await import('html2canvas-pro');
-      const canvas = await html2canvas(el, { scale: 2, useCORS: true, backgroundColor: '#ffffff' });
+      const canvas = await withInlineDriveImages(el, () =>
+        html2canvas(el, { scale: 2, useCORS: true, backgroundColor: '#ffffff' })
+      );
       const link = document.createElement('a');
       link.download = `Certificate-${previewCert.certNumber || 'Preview'}.png`;
       link.href = canvas.toDataURL('image/png');

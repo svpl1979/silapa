@@ -71,6 +71,7 @@ const CertificateTemplate = ({
           alt=""
           aria-hidden="true"
           crossOrigin="anonymous"
+          referrerPolicy="no-referrer"
           onError={() => setBgFailed(true)}
           className="absolute inset-0 w-full h-full object-cover pointer-events-none"
         />
@@ -135,6 +136,7 @@ const CertificateTemplate = ({
             src={logoSrc}
             alt="Watermark"
             crossOrigin="anonymous"
+            referrerPolicy="no-referrer"
             className="w-96 h-96 object-contain"
           />
         </div>
@@ -148,6 +150,7 @@ const CertificateTemplate = ({
               src={logoSrc}
               alt="Logo"
               crossOrigin="anonymous"
+              referrerPolicy="no-referrer"
               onError={() => setLogoFailed(true)}
               className="w-20 h-20 object-contain drop-shadow-md"
             />
@@ -248,6 +251,7 @@ const CertificateTemplate = ({
                 src={sigSrc}
                 alt="Signature"
                 crossOrigin="anonymous"
+                referrerPolicy="no-referrer"
                 onError={() => setSigFailed(true)}
                 className="h-14 object-contain"
               />

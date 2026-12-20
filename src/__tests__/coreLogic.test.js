@@ -8,6 +8,17 @@ vi.mock('../firebase/config', () => ({
 import { getTopScoreTieInfo, sortAndRankResults } from '../context/CompetitionContext';
 import { computeAwardLevel, buildPublishedResultDocId } from '../firebase/firestore';
 import {
+  extractDriveFolderId,
+  extractGoogleDriveFileId,
+  normalizeDriveImageUrl,
+  isGoogleDriveImageUrl,
+  setDriveStorageConfig,
+  isStorageUploadEnabled,
+  buildAppsScriptCode,
+  testGoogleDriveConnection,
+  deleteStorageAsset,
+} from '../firebase/storageService';
+import {
   toCanonicalAuthEmail,
   hashPasswordSha256,
   verifyPasswordHash,
@@ -815,5 +826,137 @@ describe('Firebase Auth Helpers & Published Results Projection (Batch 2)', () =>
         schools,
       }).ok
     ).toBe(true);
+  });
+});
+
+describe('Google Drive image storage service', () => {
+  it('extracts Google Drive folder IDs from URLs and raw IDs', () => {
+    const rawId = '1AbCdEfGhIjKlMnOpQrStUvWxYz12345';
+    expect(extractDriveFolderId(rawId)).toBe(rawId);
+    expect(
+      extractDriveFolderId(`https://drive.google.com/drive/folders/${rawId}?usp=sharing`)
+    ).toBe(rawId);
+    expect(
+      extractDriveFolderId(`https://drive.google.com/drive/u/0/folders/${rawId}`)
+    ).toBe(rawId);
+    expect(extractDriveFolderId('https://example.com/not-a-drive-folder')).toBe('');
+  });
+
+  it('extracts file IDs and normalizes Google Drive image links', () => {
+    const fileId = '1ZyXwVuTsRqPoNmLkJiHgFeDcBa98765';
+    expect(extractGoogleDriveFileId(`gdrive:${fileId}`)).toBe(fileId);
+    expect(
+      extractGoogleDriveFileId(`https://lh3.googleusercontent.com/d/${fileId}=w800`)
+    ).toBe(fileId);
+    expect(
+      extractGoogleDriveFileId(`https://drive.google.com/file/d/${fileId}/view?usp=drivesdk`)
+    ).toBe(fileId);
+    expect(
+      extractGoogleDriveFileId(`https://drive.google.com/thumbnail?id=${fileId}&sz=w600`)
+    ).toBe(fileId);
+
+    expect(
+      normalizeDriveImageUrl(`https://drive.google.com/file/d/${fileId}/view`, 512)
+    ).toBe(`https://lh3.googleusercontent.com/d/${fileId}=w512`);
+    expect(normalizeDriveImageUrl('data:image/jpeg;base64,abc123', 512)).toBe(
+      'data:image/jpeg;base64,abc123'
+    );
+    expect(normalizeDriveImageUrl('https://example.com/avatar.png', 512)).toBe(
+      'https://example.com/avatar.png'
+    );
+    expect(isGoogleDriveImageUrl(`https://lh3.googleusercontent.com/d/${fileId}=w800`)).toBe(true);
+    expect(isGoogleDriveImageUrl('data:image/png;base64,xyz')).toBe(false);
+  });
+
+  it('enables storage only when enabled and Apps Script Web App URL is valid', () => {
+    setDriveStorageConfig({
+      enabled: false,
+      webAppUrl: 'https://script.google.com/macros/s/AKfycb123456/exec',
+      folderId: '1AbCdEfGhIjKlMnOpQrStUvWxYz12345',
+    });
+    expect(isStorageUploadEnabled()).toBe(false);
+
+    setDriveStorageConfig({
+      enabled: true,
+      webAppUrl: 'https://example.com/not-apps-script',
+      folderId: '1AbCdEfGhIjKlMnOpQrStUvWxYz12345',
+    });
+    expect(isStorageUploadEnabled()).toBe(false);
+
+    setDriveStorageConfig({
+      enabled: true,
+      webAppUrl: 'https://script.google.com/macros/s/AKfycb123456/exec',
+      folderId: '1AbCdEfGhIjKlMnOpQrStUvWxYz12345',
+    });
+    expect(isStorageUploadEnabled()).toBe(true);
+
+    setDriveStorageConfig(null);
+  });
+
+  it('embeds folderId and uploadToken in generated Apps Script code', () => {
+    const code = buildAppsScriptCode({
+      folderId: 'https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOpQrStUvWxYz12345',
+      uploadToken: 'silapa_secret_99',
+    });
+    expect(code).toContain('DEFAULT_FOLDER_ID: "1AbCdEfGhIjKlMnOpQrStUvWxYz12345"');
+    expect(code).toContain('UPLOAD_SECRET: "silapa_secret_99"');
+    expect(code).toContain('isFileInsideRootFolder');
+    expect(code).toContain("action === 'get_data_url'");
+  });
+
+  it('tests connection and deletes assets through the Apps Script bridge', async () => {
+    const originalFetch = globalThis.fetch;
+    const calls = [];
+    globalThis.fetch = vi.fn(async (url, init) => {
+      calls.push({ url, init, body: JSON.parse(init.body) });
+      if (JSON.parse(init.body).action === 'ping') {
+        return {
+          ok: true,
+          status: 200,
+          text: async () =>
+            JSON.stringify({
+              ok: true,
+              folderId: '1AbCdEfGhIjKlMnOpQrStUvWxYz12345',
+              folderName: 'Silapa-Images',
+            }),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({ ok: true }),
+      };
+    });
+
+    try {
+      setDriveStorageConfig({
+        enabled: true,
+        webAppUrl: 'https://script.google.com/macros/s/AKfycbTestBridge/exec',
+        folderId: '1AbCdEfGhIjKlMnOpQrStUvWxYz12345',
+        uploadToken: 'tok123',
+      });
+
+      const pingRes = await testGoogleDriveConnection();
+      expect(pingRes).toEqual({
+        ok: true,
+        folderId: '1AbCdEfGhIjKlMnOpQrStUvWxYz12345',
+        folderName: 'Silapa-Images',
+        error: '',
+      });
+      expect(calls[0].init.headers['Content-Type']).toBe('text/plain;charset=utf-8');
+      expect(calls[0].body.secret).toBe('tok123');
+
+      const delRes = await deleteStorageAsset('gdrive:1ZyXwVuTsRqPoNmLkJiHgFeDcBa98765');
+      expect(delRes).toBe(true);
+      expect(calls[1].body).toMatchObject({
+        action: 'delete',
+        fileId: '1ZyXwVuTsRqPoNmLkJiHgFeDcBa98765',
+        folderId: '1AbCdEfGhIjKlMnOpQrStUvWxYz12345',
+        secret: 'tok123',
+      });
+    } finally {
+      globalThis.fetch = originalFetch;
+      setDriveStorageConfig(null);
+    }
   });
 });

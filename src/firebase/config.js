@@ -6,7 +6,6 @@ import {
   persistentMultipleTabManager,
 } from 'firebase/firestore';
 import { getAuth, GoogleAuthProvider, browserLocalPersistence, setPersistence } from 'firebase/auth';
-import { getStorage } from 'firebase/storage';
 import { getAnalytics, isSupported } from 'firebase/analytics';
 
 // Firebase configuration loaded from environment variables (.env)
@@ -30,7 +29,7 @@ export const isMockFirebase =
 let app;
 let db = null;
 let auth = null;
-let storage = null;
+const storage = null;
 let googleProvider = null;
 let analytics = null;
 
@@ -45,11 +44,6 @@ if (!isMockFirebase) {
       });
     } catch {
       db = getFirestore(app);
-    }
-    try {
-      storage = getStorage(app);
-    } catch {
-      storage = null;
     }
     auth = getAuth(app);
     setPersistence(auth, browserLocalPersistence).catch(() => {});
