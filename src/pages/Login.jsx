@@ -4,12 +4,20 @@ import { useCompetition } from '../context/CompetitionContext';
 import { useToast } from '../context/ToastContext';
 import { SCHOOLS_LIST } from '../data/schoolsData.js';
 import { getDistrictScheduleStatus, getNetworkScheduleStatus } from '../utils/scheduleUtils';
-import { getNetworkTheme, parseNetworkLabel } from '../utils/networkHubUtils';
+import {
+  buildNetworkDirectoryData,
+  filterAndSortNetworkCards,
+  buildNetworkHubLinks,
+  getNetworkTheme,
+  parseNetworkLabel,
+  validateAccountNetworkMatch,
+} from '../utils/networkHubUtils';
 import silapaEmblem from '../assets/silapa74-emblem.png';
 import {
   LogIn, Key, Award, School, Building2, Building, CheckCircle2,
-  Trophy, Calendar, Clock, Layers, ArrowRight, ShieldCheck,
-  Eye, EyeOff, Sparkles, ClipboardCheck, AlertCircle, Lock, MapPin
+  Trophy, Calendar, Clock, Layers, ArrowRight, ArrowLeft, ShieldCheck,
+  Eye, EyeOff, Sparkles, ClipboardCheck, AlertCircle, Lock, MapPin,
+  Search, X
 } from 'lucide-react';
 
 const GoogleLogo = () => (
@@ -75,9 +83,14 @@ const ROLE_LOGIN_CONFIG = {
 };
 
 const Login = ({ setCurrentPath, currentPath = '' }) => {
-  const { login, loginWithGoogle, allUsers } = useAuth();
-  const { settings, systemLocks, networkGroups, networkSchedules } = useCompetition();
+  const { login, loginWithGoogle, logout, allUsers } = useAuth();
+  const { settings, systemLocks, networkGroups, networkSchedules, schools, networkRegistrations } = useCompetition();
   const { addToast } = useToast();
+
+  const allSchools = useMemo(
+    () => (Array.isArray(schools) && schools.length > 0 ? schools : SCHOOLS_LIST),
+    [schools]
+  );
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -85,6 +98,8 @@ const Login = ({ setCurrentPath, currentPath = '' }) => {
   const [selectedHelperNetwork, setSelectedHelperNetwork] = useState('');
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
   const [unregisteredSchool, setUnregisteredSchool] = useState(null);
+  const [networkMismatchAccount, setNetworkMismatchAccount] = useState(null);
+  const [gateSearch, setGateSearch] = useState('');
 
   const queryParams = useMemo(() => {
     const queryStr = currentPath.includes('?') ? currentPath.split('?')[1] : window.location.search;
@@ -93,13 +108,36 @@ const Login = ({ setCurrentPath, currentPath = '' }) => {
 
   const selectedRole = queryParams.get('role') || '';
   const networkParam = (queryParams.get('network') || '').trim();
+  const requiresNetworkSelection =
+    !networkParam && selectedRole !== 'district' && selectedRole !== 'super_admin';
+
+  useEffect(() => {
+    setNetworkMismatchAccount(null);
+    setUnregisteredSchool(null);
+  }, [networkParam, selectedRole]);
 
   const schoolsInNetworkParam = useMemo(() => {
     if (!networkParam) return [];
-    return SCHOOLS_LIST.filter((s) => s.network === networkParam).sort((a, b) =>
-      String(a.name || '').localeCompare(String(b.name || ''), 'th')
-    );
-  }, [networkParam]);
+    return allSchools
+      .filter((s) => s.network === networkParam)
+      .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'th'));
+  }, [allSchools, networkParam]);
+
+  const gateNetworkCards = useMemo(() => {
+    if (!requiresNetworkSelection) return [];
+    const built = buildNetworkDirectoryData({
+      networkGroups,
+      schools: allSchools,
+      networkSchedules,
+      systemLocks,
+      networkRegistrations,
+    });
+    return filterAndSortNetworkCards(built, {
+      query: gateSearch,
+      filter: 'all',
+      sortMode: 'number',
+    });
+  }, [requiresNetworkSelection, networkGroups, allSchools, networkSchedules, systemLocks, networkRegistrations, gateSearch]);
 
   useEffect(() => {
     if (selectedRole !== 'network') {
@@ -177,9 +215,9 @@ const Login = ({ setCurrentPath, currentPath = '' }) => {
   const activeNetSchoolCount = useMemo(
     () =>
       activeNetworkName
-        ? SCHOOLS_LIST.filter((s) => s.network === activeNetworkName).length
+        ? allSchools.filter((s) => s.network === activeNetworkName).length
         : 0,
-    [activeNetworkName]
+    [allSchools, activeNetworkName]
   );
 
   const handleSelectHelperNetwork = (netName) => {
@@ -201,19 +239,48 @@ const Login = ({ setCurrentPath, currentPath = '' }) => {
   const matchedSchool = useMemo(() => {
     const trimmed = (email || '').trim();
     if (!trimmed) return null;
-    return SCHOOLS_LIST.find(s => s.id === trimmed || s.code === trimmed || s.name === trimmed);
-  }, [email]);
+    return allSchools.find(s => s.id === trimmed || s.code === trimmed || s.name === trimmed);
+  }, [allSchools, email]);
+
+  const isSchoolNetworkMismatch = Boolean(
+    networkParam && matchedSchool && matchedSchool.network && matchedSchool.network !== networkParam
+  );
 
   const handleSchoolIdChange = (val) => {
     setEmail(val);
     setUnregisteredSchool(null);
+    setNetworkMismatchAccount(null);
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setUnregisteredSchool(null);
+    setNetworkMismatchAccount(null);
+
+    if (isSchoolNetworkMismatch) {
+      const msg = `โรงเรียน${matchedSchool.name} สังกัดกลุ่มเครือข่าย ${matchedSchool.network} ไม่ใช่ ${networkParam} กรุณาเข้าสู่ระบบผ่านเครือข่ายของโรงเรียน`;
+      addToast(msg, 'error');
+      return;
+    }
+
     const res = await login(email, password);
     if (res.success) {
+      if (networkParam) {
+        const netCheck = validateAccountNetworkMatch({
+          user: res.user,
+          expectedNetwork: networkParam,
+          schools: allSchools,
+        });
+        if (!netCheck.ok) {
+          logout();
+          setNetworkMismatchAccount({
+            displayName: res.user?.displayName || res.user?.schoolName || res.user?.email || '',
+            actualNetwork: netCheck.actualNetwork,
+          });
+          addToast(netCheck.message, 'error');
+          return;
+        }
+      }
       addToast(`เข้าสู่ระบบสำเร็จ: ${res.user?.displayName || ''}`, 'success');
       const target = getDefaultLanding(res.user);
       setCurrentPath(target);
@@ -227,10 +294,27 @@ const Login = ({ setCurrentPath, currentPath = '' }) => {
 
   const handleGoogleLogin = async () => {
     if (isGoogleLoading) return;
+    setNetworkMismatchAccount(null);
     setIsGoogleLoading(true);
     try {
       const res = await loginWithGoogle();
       if (res.success) {
+        if (networkParam) {
+          const netCheck = validateAccountNetworkMatch({
+            user: res.user,
+            expectedNetwork: networkParam,
+            schools: allSchools,
+          });
+          if (!netCheck.ok) {
+            logout();
+            setNetworkMismatchAccount({
+              displayName: res.user?.displayName || res.user?.schoolName || res.user?.email || '',
+              actualNetwork: netCheck.actualNetwork,
+            });
+            addToast(netCheck.message, 'error');
+            return;
+          }
+        }
         addToast(`เข้าสู่ระบบด้วย Gmail สำเร็จ: ${res.user?.displayName || ''}`, 'success');
         setCurrentPath(getDefaultLanding(res.user));
       } else if (res.message) {
@@ -240,6 +324,178 @@ const Login = ({ setCurrentPath, currentPath = '' }) => {
       setIsGoogleLoading(false);
     }
   };
+
+  // GATE 1: Require picking a network card before School / Network / Scorer login
+  if (requiresNetworkSelection) {
+    const rolePathSuffix = selectedRole ? `role=${selectedRole}&` : '';
+    const buildCardTarget = (netName) =>
+      selectedRole
+        ? `/login?${rolePathSuffix}network=${encodeURIComponent(netName)}`
+        : buildNetworkHubLinks(netName).hub;
+
+    return (
+      <div className="w-full py-2 sm:py-4 space-y-5 font-trirong">
+        <section className="rounded-4xl bg-white/75 backdrop-blur-2xl border border-white/85 ring-1 ring-inset ring-white/60 shadow-[0_22px_55px_-20px_rgba(15,44,103,0.18)] p-5 sm:p-7 space-y-5">
+          {/* Header */}
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCurrentPath('/')}
+                  className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-white/90 hover:bg-blue-50 text-slate-700 border border-slate-200/90 text-xs font-bold font-prompt cursor-pointer transition-colors"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>กลับหน้าแรก</span>
+                </button>
+                <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[10.5px] font-extrabold font-prompt ${roleConfig.badgeClass}`}>
+                  <RoleFieldIcon className="w-3.5 h-3.5 shrink-0" />
+                  <span>{selectedRole ? roleConfig.title : 'เลือกกลุ่มเครือข่ายก่อนเข้าสู่ระบบ'}</span>
+                </span>
+              </div>
+              <h1 className="text-xl sm:text-2xl md:text-3xl font-black font-prompt text-slate-900">
+                เลือกกลุ่มเครือข่ายของท่านก่อนเข้าสู่ระบบ
+              </h1>
+              <p className="text-xs sm:text-sm text-slate-600 font-sarabun">
+                ระบบล็อกโรงเรียนและบัญชีเจ้าหน้าที่ไว้ตามสังกัดเครือข่าย กรุณาเลือกการ์ดกลุ่มเครือข่ายที่ถูกต้องเพื่อป้องกันการเข้าผิดกลุ่ม
+              </p>
+            </div>
+
+            {/* Smart Search */}
+            <div className="relative w-full lg:w-80 shrink-0">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={gateSearch}
+                onChange={(e) => setGateSearch(e.target.value)}
+                placeholder="ค้นหาชื่อโรงเรียน / รหัส 10 หลัก / เครือข่าย..."
+                className="w-full pl-10 pr-9 py-2.5 rounded-full bg-white/95 border border-slate-200/90 text-xs sm:text-sm font-sarabun text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-400 shadow-xs"
+              />
+              {gateSearch && (
+                <button
+                  type="button"
+                  onClick={() => setGateSearch('')}
+                  aria-label="ล้างคำค้นหา"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-full text-slate-400 hover:text-slate-700 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* 18 Network Cards Grid */}
+          {gateNetworkCards.length === 0 ? (
+            <div className="rounded-4xl border border-dashed border-slate-300 bg-white/60 p-8 text-center text-sm text-slate-500 font-sarabun space-y-2">
+              <p>ไม่พบโรงเรียนหรือกลุ่มเครือข่ายที่ตรงกับ &quot;{gateSearch}&quot;</p>
+              <button
+                type="button"
+                onClick={() => setGateSearch('')}
+                className="px-4 py-1.5 rounded-full bg-white border border-slate-200 text-xs font-bold font-prompt text-blue-700 hover:bg-blue-50 cursor-pointer"
+              >
+                แสดงทั้ง 18 เครือข่าย
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5 sm:gap-4">
+              {gateNetworkCards.map((c) => {
+                const netTheme = getNetworkTheme(c.netName);
+                const matchedSchools = c.matchedSchools || [];
+                return (
+                  <button
+                    key={c.netName}
+                    type="button"
+                    onClick={() => setCurrentPath(buildCardTarget(c.netName))}
+                    className={`group text-left rounded-4xl p-4 bg-white/80 hover:bg-white backdrop-blur-xl border-2 transition-all duration-200 flex flex-col justify-between gap-2.5 cursor-pointer hover:-translate-y-0.5 ${
+                      c.isActive
+                        ? `${netTheme.cardBorderActive} ${netTheme.cardShadowActive}`
+                        : 'border-slate-200/80 hover:border-blue-300 shadow-xs'
+                    }`}
+                  >
+                    <div className="space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5">
+                          <div
+                            className={`w-10 h-10 rounded-2xl font-extrabold font-prompt text-sm flex items-center justify-center shrink-0 ${
+                              c.isActive
+                                ? `bg-gradient-to-br ${netTheme.emblemGradient} text-white shadow-sm`
+                                : 'bg-slate-200/90 text-slate-600'
+                            }`}
+                          >
+                            {c.numberBadge || <Building2 className="w-4 h-4" />}
+                          </div>
+                          <span className={`text-xs font-bold font-prompt ${c.isActive ? netTheme.accentText : 'text-slate-500'}`}>
+                            เครือข่ายที่ {c.numberBadge || '-'}
+                          </span>
+                        </div>
+
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold font-prompt border ${
+                            c.isActive
+                              ? c.status.stageMeta.badgeClass
+                              : 'bg-slate-100 text-slate-500 border-slate-200'
+                          }`}
+                        >
+                          {c.isActive ? c.status.stageMeta.label : 'รอเปิด'}
+                        </span>
+                      </div>
+
+                      <h3 className="text-[15px] sm:text-base font-extrabold font-prompt text-slate-900 leading-snug break-words">
+                        {c.displayName}
+                      </h3>
+
+                      {matchedSchools.length > 0 && gateSearch.trim() && (
+                        <div className="px-2.5 py-1.5 rounded-2xl bg-blue-50/90 border border-blue-200 text-[11px] font-sarabun text-blue-900 flex items-center gap-1.5">
+                          <School className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                          <span className="break-words font-semibold">
+                            พบ: {matchedSchools[0].name}
+                            {matchedSchools.length > 1 ? ` (+${matchedSchools.length - 1})` : ''}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs font-prompt">
+                      <span className="text-slate-500 font-sarabun">{c.schoolCount} โรงเรียน</span>
+                      <span className={`inline-flex items-center gap-1 font-bold ${c.isActive ? netTheme.accentText : 'text-slate-600'} group-hover:underline`}>
+                        <span>เข้าสู่ระบบ</span>
+                        <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Discreet District & Super Admin Entry Bar */}
+          <div className="pt-3 border-t border-slate-200/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs font-prompt">
+            <span className="text-slate-500 font-sarabun">
+              สำหรับผู้ดูแลระดับเขตพื้นที่การศึกษา / ผู้ดูแลระบบสูงสุด:
+            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setCurrentPath('/login?role=district')}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 font-bold cursor-pointer transition-colors"
+              >
+                <Building className="w-3.5 h-3.5" />
+                <span>เข้าสู่ระบบแอดมินเขตพื้นที่</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setCurrentPath('/login?role=super_admin')}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-bold cursor-pointer transition-colors"
+              >
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span>Super Admin</span>
+              </button>
+            </div>
+          </div>
+        </section>
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-[960px] mx-auto min-h-[calc(100vh-110px)] flex items-center justify-center py-2 px-3 sm:px-4">
@@ -537,17 +793,66 @@ const Login = ({ setCurrentPath, currentPath = '' }) => {
                 />
               </div>
 
-              {/* Datalist for autocomplete */}
+              {/* Datalist for autocomplete (strictly scoped to selected network when set) */}
               <datalist id="schools-login-list">
-                {SCHOOLS_LIST.map((sch) => (
+                {(networkParam ? schoolsInNetworkParam : allSchools).map((sch) => (
                   <option key={sch.id} value={sch.id}>
                     {sch.name} ({sch.network}) — รหัส {sch.id}
                   </option>
                 ))}
               </datalist>
 
-              {/* Live Matched School Preview */}
-              {matchedSchool && (
+              {/* Mismatched Authenticated Account Banner */}
+              {networkMismatchAccount && (
+                <div className="mt-2 p-3 rounded-2xl bg-rose-50 border border-rose-200 space-y-2 text-xs font-sarabun">
+                  <div className="flex items-start gap-2 text-rose-900">
+                    <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                    <p className="leading-relaxed">
+                      บัญชี <strong>{networkMismatchAccount.displayName}</strong> สังกัดกลุ่มเครือข่าย{' '}
+                      <strong>{networkMismatchAccount.actualNetwork}</strong> ไม่ใช่ <strong>{networkParam}</strong>
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCurrentPath(
+                        `/login?role=${selectedRole || 'school'}&network=${encodeURIComponent(networkMismatchAccount.actualNetwork)}`
+                      )
+                    }
+                    className="w-full py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold font-prompt text-xs cursor-pointer transition-colors"
+                  >
+                    ไปหน้าเข้าสู่ระบบเครือข่าย {networkMismatchAccount.actualNetwork} →
+                  </button>
+                </div>
+              )}
+
+              {/* Live Matched School Preview / Mismatch Warning */}
+              {matchedSchool && isSchoolNetworkMismatch ? (
+                <div className="mt-1.5 px-3 py-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-900 space-y-2">
+                  <div className="flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                    <div className="min-w-0">
+                      <span className="font-bold font-prompt block">
+                        โรงเรียน{matchedSchool.name} ไม่อยู่ในเครือข่าย {networkParam}
+                      </span>
+                      <span className="text-[11px] block mt-0.5">
+                        โรงเรียนนี้สังกัดกลุ่มเครือข่าย <strong>{matchedSchool.network}</strong> กรุณาเข้าสู่ระบบผ่านเครือข่ายที่ถูกต้อง
+                      </span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCurrentPath(
+                        `/login?role=${selectedRole || 'school'}&network=${encodeURIComponent(matchedSchool.network)}`
+                      )
+                    }
+                    className="w-full py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold font-prompt text-[11.5px] cursor-pointer transition-colors"
+                  >
+                    ไปหน้าเข้าสู่ระบบเครือข่าย {matchedSchool.network} →
+                  </button>
+                </div>
+              ) : matchedSchool ? (
                 <div className="mt-1.5 px-3 py-2 rounded-xl bg-blue-50/90 border border-blue-200 text-xs text-blue-900 space-y-1.5 animate-fadeIn">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
@@ -565,14 +870,18 @@ const Login = ({ setCurrentPath, currentPath = '' }) => {
                     <span className="text-slate-600">เข้าใช้งานครั้งแรก?</span>
                     <button
                       type="button"
-                      onClick={() => setCurrentPath(`/register-admin?schoolId=${matchedSchool.id}`)}
+                      onClick={() =>
+                        setCurrentPath(
+                          `/register-admin?schoolId=${matchedSchool.id}&network=${encodeURIComponent(matchedSchool.network)}`
+                        )
+                      }
                       className="font-bold text-blue-700 hover:underline font-prompt cursor-pointer"
                     >
                       สมัครแอดมินโรงเรียน →
                     </button>
                   </div>
                 </div>
-              )}
+              ) : null}
             </div>
 
             {unregisteredSchool && (
@@ -585,7 +894,13 @@ const Login = ({ setCurrentPath, currentPath = '' }) => {
                 </div>
                 <button
                   type="button"
-                  onClick={() => setCurrentPath(`/register-admin?schoolId=${unregisteredSchool.id}`)}
+                  onClick={() =>
+                    setCurrentPath(
+                      `/register-admin?schoolId=${unregisteredSchool.id}${
+                        unregisteredSchool.network ? `&network=${encodeURIComponent(unregisteredSchool.network)}` : ''
+                      }`
+                    )
+                  }
                   className="w-full py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold font-prompt text-xs cursor-pointer transition-colors"
                 >
                   สมัครแอดมินโรงเรียน {unregisteredSchool.name} ({unregisteredSchool.id}) →
@@ -664,11 +979,14 @@ const Login = ({ setCurrentPath, currentPath = '' }) => {
               โรงเรียนเข้าใช้งานครั้งแรก?{' '}
               <button
                 type="button"
-                onClick={() =>
-                  setCurrentPath(
-                    matchedSchool ? `/register-admin?schoolId=${matchedSchool.id}` : '/register-admin'
-                  )
-                }
+                onClick={() => {
+                  const params = new URLSearchParams();
+                  if (matchedSchool?.id && !isSchoolNetworkMismatch) params.set('schoolId', matchedSchool.id);
+                  const regNet = matchedSchool && !isSchoolNetworkMismatch ? matchedSchool.network : networkParam;
+                  if (regNet) params.set('network', regNet);
+                  const qs = params.toString();
+                  setCurrentPath(qs ? `/register-admin?${qs}` : '/register-admin');
+                }}
                 className="text-blue-700 font-bold hover:underline cursor-pointer font-prompt"
               >
                 สมัครแอดมินโรงเรียน (ใช้รหัสโรงเรียน 10 หลัก)

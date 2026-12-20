@@ -139,9 +139,9 @@ const PublicRegistration = ({ setCurrentPath, currentPath = '' }) => {
   // Sync school & network by role
   useEffect(() => {
     if (isSchoolAdminOnly && user?.schoolName) {
-      setCustomSchoolName(user.schoolName);
-      setNetworkName(user.network || '');
-      const found = schools.find(s => s.name === user.schoolName || s.id === user.schoolId);
+      const found = schools.find(s => s.id === user.schoolId || s.name === user.schoolName);
+      setCustomSchoolName(found?.name || user.schoolName);
+      setNetworkName(found?.network || user.network || '');
       if (found) setSelectedSchoolId(found.id);
       return;
     }

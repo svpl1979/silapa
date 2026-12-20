@@ -241,3 +241,57 @@ export const buildNetworkHubLinks = (netName = '') => {
     competitions: '/competitions',
   };
 };
+
+/**
+ * Verify that an authenticated account belongs to the selected network card.
+ * Privileged roles (district_admin / central_admin / super_admin) may enter any network.
+ */
+export const validateAccountNetworkMatch = ({
+  user,
+  expectedNetwork = '',
+  schools = [],
+} = {}) => {
+  const expected = String(expectedNetwork || '').trim();
+  if (!expected || !user) return { ok: true, actualNetwork: '' };
+
+  const roles = Array.isArray(user.roles) && user.roles.length > 0
+    ? user.roles
+    : [user.role].filter(Boolean);
+  const isPrivileged = roles.some((r) =>
+    ['super_admin', 'district_admin', 'central_admin'].includes(r)
+  );
+  if (isPrivileged) {
+    return {
+      ok: true,
+      isPrivileged: true,
+      actualNetwork: String(user.network || '').trim(),
+    };
+  }
+
+  let actualNetwork = '';
+  if (Array.isArray(schools) && schools.length > 0 && (user.schoolId || user.code || user.schoolName)) {
+    const matched = schools.find(
+      (s) =>
+        ((user.schoolId || user.code) &&
+          (s.id === (user.schoolId || user.code) || s.code === (user.schoolId || user.code))) ||
+        (user.schoolName && s.name === user.schoolName)
+    );
+    if (matched?.network) {
+      actualNetwork = String(matched.network).trim();
+    }
+  }
+  if (!actualNetwork) {
+    actualNetwork = String(user.network || '').trim();
+  }
+
+  if (actualNetwork && actualNetwork !== expected) {
+    return {
+      ok: false,
+      actualNetwork,
+      expectedNetwork: expected,
+      message: `บัญชีนี้สังกัดกลุ่มเครือข่าย ${actualNetwork} ไม่ใช่ ${expected} กรุณาเข้าสู่ระบบผ่านการ์ดกลุ่มเครือข่ายของท่าน`,
+    };
+  }
+
+  return { ok: true, actualNetwork };
+};

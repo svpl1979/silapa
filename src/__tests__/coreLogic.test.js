@@ -53,6 +53,7 @@ import {
   buildNetworkHubLinks,
   getNetworkTheme,
   parseNetworkLabel,
+  validateAccountNetworkMatch,
 } from '../utils/networkHubUtils';
 
 describe('computeAwardLevel (เกณฑ์เหรียญรางวัลระดับ สพฐ.)', () => {
@@ -777,5 +778,42 @@ describe('Firebase Auth Helpers & Published Results Projection (Batch 2)', () =>
     expect(getNetworkTheme('2 ยศบดินทร์').id).toBe('indigo_violet');
     expect(getNetworkTheme('10 พระธาตุกู่จาน').id).toBe('ocean_cyan');
     expect(getNetworkTheme('10 พระธาตุกู่จาน').id).not.toBe(getNetworkTheme('1 ไตรมิตรสัมพันธ์').id);
+
+    // strict school/network account match guard
+    expect(
+      validateAccountNetworkMatch({
+        user: { role: 'school_admin', schoolId: '1035430001', network: groups[2] },
+        expectedNetwork: groups[2],
+        schools,
+      }).ok
+    ).toBe(true);
+    expect(
+      validateAccountNetworkMatch({
+        user: { role: 'school_admin', schoolId: '1035430001', network: '' },
+        expectedNetwork: groups[0],
+        schools,
+      })
+    ).toMatchObject({ ok: false, actualNetwork: groups[2] });
+    expect(
+      validateAccountNetworkMatch({
+        user: { role: 'network_admin', network: groups[1] },
+        expectedNetwork: groups[0],
+        schools,
+      })
+    ).toMatchObject({ ok: false, actualNetwork: groups[1] });
+    expect(
+      validateAccountNetworkMatch({
+        user: { roles: ['district_admin'], network: '' },
+        expectedNetwork: groups[0],
+        schools,
+      }).ok
+    ).toBe(true);
+    expect(
+      validateAccountNetworkMatch({
+        user: { roles: ['super_admin'], network: '' },
+        expectedNetwork: groups[0],
+        schools,
+      }).ok
+    ).toBe(true);
   });
 });

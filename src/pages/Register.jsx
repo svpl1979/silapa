@@ -28,10 +28,22 @@ const Register = ({ setCurrentPath, currentPath = '' }) => {
     [schools]
   );
 
-  const initialSchoolId = useMemo(() => {
+  const queryParams = useMemo(() => {
     const queryStr = currentPath.includes('?') ? currentPath.split('?')[1] : window.location.search;
-    return (new URLSearchParams(queryStr).get('schoolId') || '').trim();
+    return new URLSearchParams(queryStr);
   }, [currentPath]);
+
+  const initialSchoolId = (queryParams.get('schoolId') || '').trim();
+  const networkParam = (queryParams.get('network') || '').trim();
+
+  const selectableSchools = useMemo(
+    () => (networkParam ? allSchools.filter((s) => s.network === networkParam) : allSchools),
+    [allSchools, networkParam]
+  );
+
+  const loginBackPath = networkParam
+    ? `/login?role=school&network=${encodeURIComponent(networkParam)}`
+    : '/login?role=school';
 
   const [schoolIdInput, setSchoolIdInput] = useState(initialSchoolId);
   const [form, setForm] = useState({
@@ -58,6 +70,10 @@ const Register = ({ setCurrentPath, currentPath = '' }) => {
     return allSchools.find((s) => s.id === clean || s.code === clean) || null;
   }, [allSchools, schoolIdInput]);
 
+  const isSchoolNetworkMismatch = Boolean(
+    networkParam && matchedSchool && matchedSchool.network && matchedSchool.network !== networkParam
+  );
+
   const gmailInputTrimmed = (form.requestedGmail || '').trim();
   const gmailValid = useMemo(
     () => !gmailInputTrimmed || isGmailAddress(gmailInputTrimmed),
@@ -78,6 +94,13 @@ const Register = ({ setCurrentPath, currentPath = '' }) => {
 
     if (!matchedSchool) {
       addToast('กรุณาระบุรหัสสถานศึกษา 10 หลักให้ถูกต้องตามรายชื่อโรงเรียนในสังกัดก่อน', 'error');
+      return;
+    }
+    if (isSchoolNetworkMismatch) {
+      addToast(
+        `โรงเรียน${matchedSchool.name} สังกัดกลุ่มเครือข่าย ${matchedSchool.network} ไม่ใช่ ${networkParam}`,
+        'error'
+      );
       return;
     }
     if (!form.displayName.trim()) {
@@ -180,7 +203,7 @@ const Register = ({ setCurrentPath, currentPath = '' }) => {
 
           <button
             type="button"
-            onClick={() => setCurrentPath('/login?role=school')}
+            onClick={() => setCurrentPath(loginBackPath)}
             className="w-full py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold font-prompt transition-all shadow-md cursor-pointer"
           >
             กลับไปหน้าเข้าสู่ระบบ
@@ -194,10 +217,10 @@ const Register = ({ setCurrentPath, currentPath = '' }) => {
     <div className="max-w-2xl mx-auto py-4 px-3">
       <button
         type="button"
-        onClick={() => setCurrentPath('/login?role=school')}
+        onClick={() => setCurrentPath(loginBackPath)}
         className="flex items-center gap-2 text-slate-500 hover:text-blue-600 text-sm font-bold mb-4 transition-colors cursor-pointer font-prompt"
       >
-        <ArrowLeft className="w-4 h-4" /> กลับหน้าเข้าสู่ระบบ
+        <ArrowLeft className="w-4 h-4" /> กลับหน้าเข้าสู่ระบบ{networkParam ? ` (${networkParam})` : ''}
       </button>
 
       <div className="rounded-[30px] bg-white p-6 sm:p-8 space-y-5 shadow-[0_24px_60px_-20px_rgba(15,44,103,0.18)] border border-slate-200/80">
@@ -208,6 +231,14 @@ const Register = ({ setCurrentPath, currentPath = '' }) => {
           <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 font-prompt">
             สมัครแอดมินโรงเรียน
           </h2>
+          {networkParam && (
+            <div className="flex justify-center">
+              <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-blue-50 border border-blue-200 text-blue-800 text-xs sm:text-sm font-extrabold font-prompt">
+                <Building2 className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                <span>กลุ่มเครือข่าย: {networkParam}</span>
+              </span>
+            </div>
+          )}
           <p className="text-sm text-slate-500 font-sarabun">
             กรอกรหัสสถานศึกษา 10 หลัก และตั้งรหัสผ่านใหม่ เพื่อให้แอดมินเครือข่าย / เขตพื้นที่ ตรวจสอบและอนุมัติ (ระบุ Gmail ตอนสมัคร หรือค่อยกดผูกหลังล็อกอินก็ได้)
           </p>
@@ -245,7 +276,9 @@ const Register = ({ setCurrentPath, currentPath = '' }) => {
                 </span>
                 <span>ยืนยันรหัสสถานศึกษา 10 หลัก *</span>
               </span>
-              <span className="text-xs text-blue-600 font-semibold">{allSchools.length} โรงเรียนในสังกัด</span>
+              <span className="text-xs text-blue-600 font-semibold">
+                {selectableSchools.length} โรงเรียน{networkParam ? ` ในเครือข่ายนี้` : 'ในสังกัด'}
+              </span>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -269,7 +302,7 @@ const Register = ({ setCurrentPath, currentPath = '' }) => {
                   />
                 </div>
                 <datalist id="register-schools-id-list">
-                  {allSchools.map((sch) => (
+                  {selectableSchools.map((sch) => (
                     <option key={sch.id} value={sch.id}>
                       {sch.name} ({sch.network})
                     </option>
@@ -284,14 +317,16 @@ const Register = ({ setCurrentPath, currentPath = '' }) => {
                 <div className="relative">
                   <Building2 className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
                   <select
-                    value={matchedSchool?.id || ''}
+                    value={matchedSchool && !isSchoolNetworkMismatch ? matchedSchool.id : ''}
                     onChange={(e) => setSchoolIdInput(e.target.value)}
                     className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-white border border-slate-300 text-slate-800 text-sm focus:outline-none focus:border-blue-500 cursor-pointer"
                   >
-                    <option value="">-- ค้นหา / เลือกชื่อโรงเรียน --</option>
-                    {allSchools.map((sch) => (
+                    <option value="">
+                      {networkParam ? `-- เลือกโรงเรียนใน ${networkParam} --` : '-- ค้นหา / เลือกชื่อโรงเรียน --'}
+                    </option>
+                    {selectableSchools.map((sch) => (
                       <option key={sch.id} value={sch.id}>
-                        {sch.name} ({sch.id}) — {sch.network}
+                        {sch.name} ({sch.id}){networkParam ? '' : ` — ${sch.network}`}
                       </option>
                     ))}
                   </select>
@@ -299,7 +334,32 @@ const Register = ({ setCurrentPath, currentPath = '' }) => {
               </div>
             </div>
 
-            {matchedSchool ? (
+            {isSchoolNetworkMismatch ? (
+              <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+                <div className="flex items-start gap-2.5 text-rose-900">
+                  <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="font-extrabold font-prompt text-sm">
+                      โรงเรียน{matchedSchool.name} ไม่อยู่ในเครือข่าย {networkParam}
+                    </p>
+                    <p className="mt-0.5">
+                      โรงเรียนนี้สังกัดกลุ่มเครือข่าย <strong>{matchedSchool.network}</strong> กรุณาสลับไปยังหน้าสมัครของเครือข่ายที่ถูกต้อง
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCurrentPath(
+                      `/register-admin?schoolId=${matchedSchool.id}&network=${encodeURIComponent(matchedSchool.network)}`
+                    )
+                  }
+                  className="px-3.5 py-2 rounded-full bg-rose-600 hover:bg-rose-700 text-white font-bold font-prompt shrink-0 cursor-pointer transition-colors"
+                >
+                  ไปสมัครในเครือข่าย {matchedSchool.network} →
+                </button>
+              </div>
+            ) : matchedSchool ? (
               <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div className="flex items-start gap-2.5">
                   <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
