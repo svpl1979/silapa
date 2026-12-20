@@ -7,7 +7,11 @@ import {
   flattenMembersForLegacyFields,
   estimatePayloadKB,
 } from '../utils/memberUtils';
-import { uploadMemberPhoto } from '../firebase/storageService';
+import {
+  uploadMemberPhoto,
+  deleteStorageAsset,
+  isGoogleDriveImageUrl,
+} from '../firebase/storageService';
 import {
   Camera,
   CheckCircle2,
@@ -145,13 +149,18 @@ const SchoolPhotosHub = ({ setCurrentPath }) => {
       });
       const nextStudents = target.norm.students.map((s) => ({ ...s }));
       const nextTeachers = target.norm.teachers.map((t) => ({ ...t }));
+      let oldPhotoRef = '';
 
       if (target.type === 'students' && nextStudents[target.memberIndex]) {
+        oldPhotoRef =
+          nextStudents[target.memberIndex].photoPath || nextStudents[target.memberIndex].photo || '';
         nextStudents[target.memberIndex].photo = url;
-        if (storagePath) nextStudents[target.memberIndex].photoPath = storagePath;
+        nextStudents[target.memberIndex].photoPath = storagePath || '';
       } else if (target.type === 'teachers' && nextTeachers[target.memberIndex]) {
+        oldPhotoRef =
+          nextTeachers[target.memberIndex].photoPath || nextTeachers[target.memberIndex].photo || '';
         nextTeachers[target.memberIndex].photo = url;
-        if (storagePath) nextTeachers[target.memberIndex].photoPath = storagePath;
+        nextTeachers[target.memberIndex].photoPath = storagePath || '';
       }
 
       const flattened = flattenMembersForLegacyFields(nextStudents, nextTeachers);
@@ -164,6 +173,14 @@ const SchoolPhotosHub = ({ setCurrentPath }) => {
         await updateNetworkRegistration(target.entry.id, flattened);
       } else {
         await updateParticipant(target.entry.id, flattened);
+      }
+      if (
+        oldPhotoRef &&
+        oldPhotoRef !== url &&
+        oldPhotoRef !== storagePath &&
+        (oldPhotoRef.startsWith('gdrive:') || isGoogleDriveImageUrl(oldPhotoRef))
+      ) {
+        deleteStorageAsset(oldPhotoRef).catch(() => {});
       }
       addToast(`อัปโหลดรูปถ่าย "${target.member.name}" เรียบร้อยแล้ว`, 'success');
     } catch (err) {

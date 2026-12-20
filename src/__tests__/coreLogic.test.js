@@ -6,13 +6,18 @@ vi.mock('../firebase/config', () => ({
 }));
 
 import { getTopScoreTieInfo, sortAndRankResults } from '../context/CompetitionContext';
-import { computeAwardLevel, buildPublishedResultDocId } from '../firebase/firestore';
+import {
+  computeAwardLevel,
+  buildPublishedResultDocId,
+  serializeFirestoreValue,
+} from '../firebase/firestore';
 import {
   extractDriveFolderId,
   extractGoogleDriveFileId,
   normalizeDriveImageUrl,
   isGoogleDriveImageUrl,
   setDriveStorageConfig,
+  getDriveStorageConfig,
   isStorageUploadEnabled,
   buildAppsScriptCode,
   testGoogleDriveConnection,
@@ -958,5 +963,54 @@ describe('Google Drive image storage service', () => {
       globalThis.fetch = originalFetch;
       setDriveStorageConfig(null);
     }
+  });
+
+  it('never reads uploadToken from localStorage cache', () => {
+    const prevStorage = globalThis.localStorage;
+    const store = {
+      silapa_settings: JSON.stringify({
+        driveStorage: {
+          enabled: true,
+          webAppUrl: 'https://script.google.com/macros/s/AKfycbCached/exec',
+          folderId: '1AbCdEfGhIjKlMnOpQrStUvWxYz12345',
+          uploadToken: 'SHOULD_NOT_LOAD_FROM_LS',
+          folderName: 'Silapa-Images',
+        },
+      }),
+    };
+    globalThis.localStorage = {
+      getItem: (k) => (k in store ? store[k] : null),
+      setItem: (k, v) => {
+        store[k] = String(v);
+      },
+      removeItem: (k) => {
+        delete store[k];
+      },
+    };
+    try {
+      setDriveStorageConfig(null);
+      const cfg = getDriveStorageConfig();
+      expect(cfg.enabled).toBe(true);
+      expect(cfg.folderId).toBe('1AbCdEfGhIjKlMnOpQrStUvWxYz12345');
+      expect(cfg.folderName).toBe('Silapa-Images');
+      expect(cfg.uploadToken).toBe('');
+    } finally {
+      globalThis.localStorage = prevStorage;
+      setDriveStorageConfig(null);
+    }
+  });
+
+  it('serializes Firestore Timestamp-like values for JSON backup', () => {
+    const ts = { toDate: () => new Date('2026-12-20T12:00:00.000Z') };
+    const serialized = serializeFirestoreValue({
+      title: 'Silapa 74',
+      updatedAt: ts,
+      items: [{ createdAt: ts, count: 3, fn: () => 'ignored' }],
+    });
+    expect(serialized).toEqual({
+      title: 'Silapa 74',
+      updatedAt: '2026-12-20T12:00:00.000Z',
+      items: [{ createdAt: '2026-12-20T12:00:00.000Z', count: 3 }],
+    });
   });
 });

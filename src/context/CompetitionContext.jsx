@@ -121,6 +121,7 @@ export const CompetitionProvider = ({ children }) => {
   const [certTemplates, setCertTemplates] = useState({});
   const [issuedCertificates, setIssuedCertificates] = useState([]);
   const [certStaffRoster, setCertStaffRoster] = useState([]);
+  const [driveSecretToken, setDriveSecretToken] = useState('');
   const [loading, setLoading] = useState(true);
 
   // Refs & sequential write queue to prevent stale-closure race conditions on rapid score/workflow updates (P8/P9)
@@ -142,10 +143,17 @@ export const CompetitionProvider = ({ children }) => {
     applyThemeToDocument(settings?.themeColor || getStoredTheme());
   }, [settings?.themeColor]);
 
-  // Keep Google Drive image storage config in sync with Firestore settings.driveStorage
+  // Keep Google Drive image storage config in sync with Firestore settings.driveStorage + private driveSecretToken
   useEffect(() => {
-    setDriveStorageConfig(settings?.driveStorage || null);
-  }, [settings?.driveStorage]);
+    if (!settings?.driveStorage) {
+      setDriveStorageConfig(null);
+      return;
+    }
+    setDriveStorageConfig({
+      ...settings.driveStorage,
+      uploadToken: driveSecretToken || settings.driveStorage.uploadToken || '',
+    });
+  }, [settings?.driveStorage, driveSecretToken]);
 
   const enqueueWrite = useCallback((fn) => {
     const run = writeQueueRef.current.then(() => fn());
@@ -181,7 +189,7 @@ export const CompetitionProvider = ({ children }) => {
       const isLoggedIn = Boolean(user);
       const isStaff = isLoggedIn && (tier >= 2 || (effectiveRoles || []).includes('scorer'));
 
-      const [parts, res, comms, netRegs, netRes, schedMap, wfMap, reqList, netCertMap, certTmplMap, issuedCertList, staffRosterList] =
+      const [parts, res, comms, netRegs, netRes, schedMap, wfMap, reqList, netCertMap, certTmplMap, issuedCertList, staffRosterList, driveSecretsDoc] =
         await Promise.all([
           firestoreService.getParticipants(partScope),
           isStaff
@@ -199,9 +207,31 @@ export const CompetitionProvider = ({ children }) => {
           firestoreService.getCertTemplates(),
           firestoreService.getIssuedCertificates(partScope),
           isLoggedIn ? firestoreService.getCertStaffRoster(networkScope) : Promise.resolve([]),
+          isLoggedIn ? firestoreService.getDriveSecrets() : Promise.resolve({ uploadToken: '' }),
         ]);
 
       if (seq !== reloadSeqRef.current) return;
+
+      const legacyPublicToken = String(sets?.driveStorage?.uploadToken || '').trim();
+      const effectiveToken = String(driveSecretsDoc?.uploadToken || legacyPublicToken || '').trim();
+      setDriveSecretToken(effectiveToken);
+      if (sets?.driveStorage) {
+        setDriveStorageConfig({ ...sets.driveStorage, uploadToken: effectiveToken });
+      }
+
+      // One-time auto-migration for Super Admin: move legacy public uploadToken into settings/drive_secrets
+      if (tier >= 4 && legacyPublicToken) {
+        try {
+          await firestoreService.saveDriveSecrets({ uploadToken: effectiveToken });
+          await firestoreService.stripLegacyDriveTokenFromSettings();
+          const { uploadToken: _removed, ...cleanPublicDrive } = sets.driveStorage;
+          setSettings((prev) =>
+            prev ? { ...prev, driveStorage: cleanPublicDrive } : prev
+          );
+        } catch (migErr) {
+          console.warn('Auto-migration of Drive secret token skipped:', migErr?.message);
+        }
+      }
 
       setParticipants(parts);
       setResults(res);
@@ -1530,6 +1560,10 @@ export const CompetitionProvider = ({ children }) => {
         certStaffRoster,
         addCertStaffMember: addCertStaffMemberState,
         deleteCertStaffMember: deleteCertStaffMemberState,
+
+        // Private Google Drive upload secret (in-memory only, authenticated users)
+        driveSecretToken,
+        setDriveSecretToken,
       }}
     >
       {children}

@@ -20,7 +20,16 @@ const readCachedDriveConfig = () => {
     const raw = localStorage.getItem(SETTINGS_CACHE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' ? parsed.driveStorage || null : null;
+    const ds = parsed && typeof parsed === 'object' ? parsed.driveStorage : null;
+    if (!ds || typeof ds !== 'object') return null;
+    // Never load uploadToken from public localStorage cache; it lives in memory via settings/drive_secrets
+    return {
+      enabled: ds.enabled,
+      webAppUrl: ds.webAppUrl,
+      folderId: ds.folderId,
+      folderName: ds.folderName,
+      updatedAt: ds.updatedAt,
+    };
   } catch {
     return null;
   }

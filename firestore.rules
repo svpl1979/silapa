@@ -481,9 +481,13 @@ service cloud.firestore {
     // SYSTEM SETTINGS, WORKFLOWS, SCHEDULES & CHANGE REQUESTS
     // ===============================================================
     match /settings/{docId} {
-      allow read: if true;
-      allow write: if isBootstrapSuperAdmin() ||
-        (hasAuthProfile() && profCanWriteSettings(authProfile(), docId));
+      allow read: if docId == 'drive_secrets'
+        ? (isBootstrapSuperAdmin() || isActiveProfile())
+        : true;
+      allow write: if docId == 'drive_secrets'
+        ? isSuperAdmin()
+        : (isBootstrapSuperAdmin() ||
+            (hasAuthProfile() && profCanWriteSettings(authProfile(), docId)));
     }
 
     function profCanWriteSettings(p, docId) {

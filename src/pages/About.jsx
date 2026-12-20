@@ -3,7 +3,12 @@ import { createPortal } from 'react-dom';
 import { useAuth } from '../context/AuthContext';
 import { useCompetition } from '../context/CompetitionContext';
 import { useToast } from '../context/ToastContext';
-import { uploadTeamAvatar, normalizeDriveImageUrl } from '../firebase/storageService';
+import {
+  uploadTeamAvatar,
+  normalizeDriveImageUrl,
+  deleteStorageAsset,
+  isGoogleDriveImageUrl,
+} from '../firebase/storageService';
 import emblemImg from '../assets/emblem.png';
 import {
   ABOUT_TEAM_GROUPS,
@@ -436,6 +441,7 @@ const About = ({ setCurrentPath }) => {
       photoUrl: normalizeDriveImageUrl((formState.photoUrl || '').trim(), 512),
     };
 
+    const prevPhotoUrl = !isNewMember ? editingMember?.photoUrl || '' : '';
     const nextTeam = isNewMember
       ? [...teamMembers, nextEntry]
       : teamMembers.map((m) => (m.id === editingMember.id ? nextEntry : m));
@@ -443,6 +449,9 @@ const About = ({ setCurrentPath }) => {
     setIsSaving(true);
     try {
       await updateSettings({ aboutTeam: nextTeam });
+      if (prevPhotoUrl && prevPhotoUrl !== nextEntry.photoUrl && isGoogleDriveImageUrl(prevPhotoUrl)) {
+        deleteStorageAsset(prevPhotoUrl).catch(() => {});
+      }
       addToast('บันทึกข้อมูลทีมงานเรียบร้อยแล้ว', 'success');
       setEditingMember(null);
     } catch {
@@ -465,6 +474,9 @@ const About = ({ setCurrentPath }) => {
     const filtered = teamMembers.filter((m) => m.id !== member.id);
     try {
       await updateSettings({ aboutTeam: filtered });
+      if (member?.photoUrl && isGoogleDriveImageUrl(member.photoUrl)) {
+        deleteStorageAsset(member.photoUrl).catch(() => {});
+      }
       addToast(`ลบ "${member.name}" เรียบร้อยแล้ว`, 'success');
     } catch {
       addToast('ไม่สามารถลบรายชื่อได้ กรุณาลองใหม่อีกครั้ง', 'error');

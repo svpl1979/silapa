@@ -9,7 +9,11 @@ import {
   resizeMemberSlots,
   estimatePayloadKB,
 } from '../utils/memberUtils';
-import { uploadMemberPhoto } from '../firebase/storageService';
+import {
+  uploadMemberPhoto,
+  deleteStorageAsset,
+  isGoogleDriveImageUrl,
+} from '../firebase/storageService';
 
 const PhotoUploadBox = ({
   photo,
@@ -28,8 +32,12 @@ const PhotoUploadBox = ({
     if (!file) return;
     setProcessing(true);
     try {
+      const prevPhoto = photo;
       const { url } = await uploadMemberPhoto(file, { memberType });
       onUpload(url);
+      if (prevPhoto && prevPhoto !== url && isGoogleDriveImageUrl(prevPhoto)) {
+        deleteStorageAsset(prevPhoto).catch(() => {});
+      }
     } catch (err) {
       addToast(err.message || 'ไม่สามารถอัปโหลดรูปภาพได้', 'error');
     } finally {
@@ -86,6 +94,9 @@ const PhotoUploadBox = ({
           type="button"
           onClick={(e) => {
             e.stopPropagation();
+            if (photo && isGoogleDriveImageUrl(photo)) {
+              deleteStorageAsset(photo).catch(() => {});
+            }
             onRemove();
           }}
           title="ลบรูปถ่าย"

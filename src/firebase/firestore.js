@@ -136,13 +136,43 @@ export const getSettings = async () => {
 // Writes ONLY the changed keys (`data`) to Firestore so role-scoped security rules can verify
 // exactly what changed (e.g. Network Admin may only touch networkSchedules[their network]).
 // `base` = current in-memory settings used to rebuild the full local copy.
+// Never persists `driveStorage.uploadToken` into public `settings/config` or localStorage.
 export const saveSettings = async (data, base = null) => {
-  const patch = data || {};
+  const patch = { ...(data || {}) };
+  let firestorePatch = { ...patch };
+
+  if (patch.driveStorage && typeof patch.driveStorage === 'object') {
+    const { uploadToken: _omitted, ...publicDrive } = patch.driveStorage;
+    patch.driveStorage = publicDrive;
+    firestorePatch.driveStorage = {
+      ...publicDrive,
+      uploadToken: deleteField(),
+    };
+  }
+
   const current = getLS(LS_KEYS.SETTINGS, DEFAULT_SETTINGS);
-  const merged = { ...DEFAULT_SETTINGS, ...current, ...(base || {}), ...patch };
+  const sanitizedCurrent =
+    current?.driveStorage && typeof current.driveStorage === 'object'
+      ? {
+          ...current,
+          driveStorage: Object.fromEntries(
+            Object.entries(current.driveStorage).filter(([k]) => k !== 'uploadToken')
+          ),
+        }
+      : current;
+  const sanitizedBase =
+    base?.driveStorage && typeof base.driveStorage === 'object'
+      ? {
+          ...base,
+          driveStorage: Object.fromEntries(
+            Object.entries(base.driveStorage).filter(([k]) => k !== 'uploadToken')
+          ),
+        }
+      : base;
+  const merged = { ...DEFAULT_SETTINGS, ...sanitizedCurrent, ...(sanitizedBase || {}), ...patch };
   if (!isMockFirebase && db) {
     try {
-      await setDoc(doc(db, 'settings', 'config'), { ...patch, updatedAt: serverTimestamp() }, { merge: true });
+      await setDoc(doc(db, 'settings', 'config'), { ...firestorePatch, updatedAt: serverTimestamp() }, { merge: true });
     } catch (e) {
       console.warn("Firestore error saving settings:", e);
       throw e;
@@ -150,6 +180,48 @@ export const saveSettings = async (data, base = null) => {
   }
   setLS(LS_KEYS.SETTINGS, merged);
   return merged;
+};
+
+// ─── DRIVE SECRETS (Authenticated-read / Super-Admin-write) ──────────────────
+export const getDriveSecrets = async () => {
+  if (isMockFirebase || !db) {
+    return { uploadToken: '' };
+  }
+  try {
+    const snap = await getDoc(doc(db, 'settings', 'drive_secrets'));
+    if (!snap.exists()) return { uploadToken: '' };
+    return { uploadToken: String(snap.data()?.uploadToken || '').trim() };
+  } catch {
+    return { uploadToken: '' };
+  }
+};
+
+export const saveDriveSecrets = async ({ uploadToken = '' } = {}) => {
+  const cleanToken = String(uploadToken || '').trim();
+  if (!isMockFirebase && db) {
+    await setDoc(
+      doc(db, 'settings', 'drive_secrets'),
+      { uploadToken: cleanToken, updatedAt: serverTimestamp() },
+      { merge: true }
+    );
+  }
+  return { uploadToken: cleanToken };
+};
+
+export const stripLegacyDriveTokenFromSettings = async () => {
+  const current = getLS(LS_KEYS.SETTINGS, DEFAULT_SETTINGS);
+  if (current?.driveStorage && typeof current.driveStorage === 'object' && 'uploadToken' in current.driveStorage) {
+    const { uploadToken: _omitted, ...publicDrive } = current.driveStorage;
+    setLS(LS_KEYS.SETTINGS, { ...current, driveStorage: publicDrive });
+  }
+  if (!isMockFirebase && db) {
+    await setDoc(
+      doc(db, 'settings', 'config'),
+      { driveStorage: { uploadToken: deleteField() }, updatedAt: serverTimestamp() },
+      { merge: true }
+    );
+  }
+  return true;
 };
 
 // Atomic per-network schedule/service toggle (entry = null removes that network's override)
@@ -1787,5 +1859,123 @@ export const unpublishResultsForCompetition = async (
     console.error('Firestore error unpublishing publishedResults:', e);
     throw e;
   }
+};
+
+// ─── FULL DATABASE JSON BACKUP (Super Admin) ─────────────────────────────────
+export const serializeFirestoreValue = (value) => {
+  if (value === null || value === undefined) return value;
+  if (typeof value === 'object' && typeof value.toDate === 'function') {
+    try {
+      return value.toDate().toISOString();
+    } catch {
+      return String(value);
+    }
+  }
+  if (value instanceof Date) return value.toISOString();
+  if (Array.isArray(value)) return value.map((item) => serializeFirestoreValue(item));
+  if (typeof value === 'object') {
+    const out = {};
+    Object.entries(value).forEach(([k, v]) => {
+      if (typeof v !== 'function') out[k] = serializeFirestoreValue(v);
+    });
+    return out;
+  }
+  return value;
+};
+
+const BACKUP_SETTINGS_DOCS = [
+  'config',
+  'scoring_workflows',
+  'competition_schedules',
+  'network_cert_templates',
+];
+
+const BACKUP_COLLECTIONS = [
+  'schools',
+  'competitions',
+  'networkGroups',
+  'users',
+  'committees',
+  'networkRegistrations',
+  'networkResults',
+  'participants',
+  'results',
+  'publishedResults',
+  'changeRequests',
+  'certTemplates',
+  'issuedCertificates',
+  'certStaffRoster',
+];
+
+export const exportFullDatabaseBackup = async () => {
+  const data = { settings: {} };
+  const counts = {};
+
+  if (isMockFirebase || !db) {
+    data.settings.config = serializeFirestoreValue(getLS(LS_KEYS.SETTINGS, DEFAULT_SETTINGS));
+    const localMap = {
+      schools: LS_KEYS.SCHOOLS,
+      competitions: LS_KEYS.COMPETITIONS,
+      committees: LS_KEYS.COMMITTEES,
+      networkRegistrations: LS_KEYS.NETWORK_REGISTRATIONS,
+      networkResults: LS_KEYS.NETWORK_RESULTS,
+      participants: LS_KEYS.PARTICIPANTS,
+      results: LS_KEYS.RESULTS,
+      publishedResults: LS_KEYS.PUBLISHED_RESULTS,
+      users: LS_KEYS.USERS,
+    };
+    BACKUP_COLLECTIONS.forEach((colName) => {
+      const items = localMap[colName] ? getLS(localMap[colName], []) : [];
+      data[colName] = serializeFirestoreValue(Array.isArray(items) ? items : []);
+      counts[colName] = data[colName].length;
+    });
+  } else {
+    const [settingsSnaps, collectionSnaps] = await Promise.all([
+      Promise.all(
+        BACKUP_SETTINGS_DOCS.map((docId) =>
+          getDoc(doc(db, 'settings', docId))
+            .then((snap) => ({ docId, snap }))
+            .catch(() => ({ docId, snap: null }))
+        )
+      ),
+      Promise.all(
+        BACKUP_COLLECTIONS.map((colName) =>
+          getDocs(collection(db, colName))
+            .then((snap) => ({ colName, snap }))
+            .catch(() => ({ colName, snap: null }))
+        )
+      ),
+    ]);
+
+    settingsSnaps.forEach(({ docId, snap }) => {
+      if (snap?.exists()) {
+        const raw = serializeFirestoreValue(snap.data());
+        if (docId === 'config' && raw?.driveStorage && typeof raw.driveStorage === 'object') {
+          delete raw.driveStorage.uploadToken;
+        }
+        data.settings[docId] = raw;
+      }
+    });
+    counts.settings = Object.keys(data.settings).length;
+
+    collectionSnaps.forEach(({ colName, snap }) => {
+      const docs = snap
+        ? snap.docs.map((d) => ({ id: d.id, ...serializeFirestoreValue(d.data()) }))
+        : [];
+      data[colName] = docs;
+      counts[colName] = docs.length;
+    });
+  }
+
+  const totalDocuments = Object.values(counts).reduce((sum, n) => sum + Number(n || 0), 0);
+  return {
+    schemaVersion: 'silapa-backup-v1',
+    exportedAt: new Date().toISOString(),
+    projectId: 'silapa',
+    note: 'Excludes settings/drive_secrets (uploadToken) for security.',
+    totalDocuments,
+    counts,
+    data,
+  };
 };
 

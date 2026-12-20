@@ -3,7 +3,12 @@ import { useCompetition } from '../context/CompetitionContext';
 import { useToast } from '../context/ToastContext';
 import { useAuth } from '../context/AuthContext';
 import { isMockFirebase } from '../firebase/config';
-import { syncMasterDataToFirestore } from '../firebase/firestore';
+import {
+  syncMasterDataToFirestore,
+  saveDriveSecrets,
+  stripLegacyDriveTokenFromSettings,
+  exportFullDatabaseBackup,
+} from '../firebase/firestore';
 import {
   extractDriveFolderId,
   isStorageUploadEnabled,
@@ -15,7 +20,8 @@ import {
   ShieldCheck, Save, Settings, Cloud, CheckCircle2, Globe, Server, Zap, Lock,
   Building2, Building, School, Trophy, Calendar, Radio, Sparkles, Award, Clock, ArrowRight, Eye, Check,
   Volume2, RefreshCw, UserCog, Users, UserCheck, Target,
-  HardDrive, Copy, CheckCheck, ExternalLink, KeyRound, FolderOpen, Loader2, Code2
+  HardDrive, Copy, CheckCheck, ExternalLink, KeyRound, FolderOpen, Loader2, Code2,
+  Database, Download
 } from 'lucide-react';
 import SystemLocksControl from '../components/SystemLocksControl';
 
@@ -23,7 +29,7 @@ const Admin = ({ setCurrentPath }) => {
   const {
     settings, updateSettings, competitions, enabledCompetitions, schools,
     networkGroups, networkRegistrations, participants, results, committees,
-    reloadData
+    reloadData, driveSecretToken, setDriveSecretToken
   } = useCompetition();
   const { addToast } = useToast();
   const { isSuperAdmin, user, allUsers } = useAuth();
@@ -61,13 +67,17 @@ const Admin = ({ setCurrentPath }) => {
   const [driveEnabled, setDriveEnabled] = useState(Boolean(settings?.driveStorage?.enabled));
   const [driveWebAppUrl, setDriveWebAppUrl] = useState(settings?.driveStorage?.webAppUrl || '');
   const [driveFolderId, setDriveFolderId] = useState(settings?.driveStorage?.folderId || '');
-  const [driveSecret, setDriveSecret] = useState(settings?.driveStorage?.uploadToken || '');
+  const [driveSecret, setDriveSecret] = useState(
+    driveSecretToken || settings?.driveStorage?.uploadToken || ''
+  );
   const [driveFolderName, setDriveFolderName] = useState(settings?.driveStorage?.folderName || '');
   const [isTestingDrive, setIsTestingDrive] = useState(false);
   const [isSavingDrive, setIsSavingDrive] = useState(false);
   const [showScriptGuide, setShowScriptGuide] = useState(false);
   const [copiedScript, setCopiedScript] = useState(false);
   const [driveTestResult, setDriveTestResult] = useState(null);
+  const [isExportingBackup, setIsExportingBackup] = useState(false);
+  const [lastBackupInfo, setLastBackupInfo] = useState(null);
 
   // Sync state when settings update
   useEffect(() => {
@@ -87,11 +97,17 @@ const Admin = ({ setCurrentPath }) => {
         setDriveEnabled(Boolean(settings.driveStorage.enabled));
         setDriveWebAppUrl(settings.driveStorage.webAppUrl || '');
         setDriveFolderId(settings.driveStorage.folderId || '');
-        setDriveSecret(settings.driveStorage.uploadToken || '');
         setDriveFolderName(settings.driveStorage.folderName || '');
       }
     }
   }, [settings]);
+
+  useEffect(() => {
+    const resolvedSecret = driveSecretToken || settings?.driveStorage?.uploadToken || '';
+    if (resolvedSecret) {
+      setDriveSecret(resolvedSecret);
+    }
+  }, [driveSecretToken, settings?.driveStorage?.uploadToken]);
 
   const handleGenerateDriveSecret = () => {
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
@@ -166,20 +182,25 @@ const Admin = ({ setCurrentPath }) => {
     }
     setIsSavingDrive(true);
     try {
-      const nextDriveCfg = {
+      const cleanToken = driveSecret.trim();
+      const publicDriveCfg = {
         enabled: driveEnabled,
         webAppUrl: cleanUrl,
         folderId: cleanFolder,
-        uploadToken: driveSecret.trim(),
         folderName: driveFolderName.trim(),
         updatedAt: new Date().toISOString(),
       };
-      await updateSettings({ driveStorage: nextDriveCfg });
-      setDriveStorageConfig(nextDriveCfg);
+      await saveDriveSecrets({ uploadToken: cleanToken });
+      await updateSettings({ driveStorage: publicDriveCfg });
+      await stripLegacyDriveTokenFromSettings();
+      if (typeof setDriveSecretToken === 'function') {
+        setDriveSecretToken(cleanToken);
+      }
+      setDriveStorageConfig({ ...publicDriveCfg, uploadToken: cleanToken });
       setDriveFolderId(cleanFolder);
       addToast(
         driveEnabled
-          ? 'บันทึกและเปิดใช้งานจัดเก็บรูปภาพบน Google Drive เรียบร้อยแล้ว'
+          ? 'บันทึกและเปิดใช้งานจัดเก็บรูปภาพบน Google Drive เรียบร้อยแล้ว (แยกรหัสความปลอดภัยแล้ว)'
           : 'บันทึกการตั้งค่า Google Drive เรียบร้อยแล้ว (ปิดใช้งานชั่วคราว — ใช้โหมดบีบอัดสำรอง)',
         'success'
       );
@@ -187,6 +208,38 @@ const Admin = ({ setCurrentPath }) => {
       addToast(err?.message || 'ไม่สามารถบันทึกการตั้งค่า Google Drive ได้', 'error');
     } finally {
       setIsSavingDrive(false);
+    }
+  };
+
+  const handleExportFullBackup = async () => {
+    setIsExportingBackup(true);
+    try {
+      const backup = await exportFullDatabaseBackup();
+      const jsonText = JSON.stringify(backup, null, 2);
+      const blob = new Blob([jsonText], { type: 'application/json;charset=utf-8' });
+      const now = new Date();
+      const pad = (n) => String(n).padStart(2, '0');
+      const fileName = `silapa-backup-${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}.json`;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+
+      setLastBackupInfo({
+        fileName,
+        exportedAt: now.toLocaleString('th-TH'),
+        totalDocuments: backup.totalDocuments,
+        sizeKB: Math.max(1, Math.round(blob.size / 1024)),
+      });
+      addToast(`ดาวน์โหลดไฟล์สำรองฐานข้อมูลเรียบร้อยแล้ว (${backup.totalDocuments} รายการ)`, 'success');
+    } catch (err) {
+      addToast(err?.message || 'ไม่สามารถสำรองฐานข้อมูลได้', 'error');
+    } finally {
+      setIsExportingBackup(false);
     }
   };
 
@@ -270,7 +323,7 @@ const Admin = ({ setCurrentPath }) => {
         <div className="text-center space-y-1">
           <h2 className="text-slate-800 font-bold font-prompt text-lg">สงวนสิทธิ์เฉพาะแอดมินสูงสุด (Super Admin)</h2>
           <p className="text-slate-500 text-xs font-sarabun max-w-md">
-            หน้านี้สำหรับการตั้งค่าแม่ข่าย (Server, Database, Cloudflare) ซึ่งสงวนสิทธิ์เฉพาะแอดมินสูงสุด (ระดับ 4) เท่านั้น
+            หน้านี้สำหรับการตั้งค่าแม่ข่าย (Server, Database, Google Drive) ซึ่งสงวนสิทธิ์เฉพาะแอดมินสูงสุด (ระดับ 4) เท่านั้น
           </p>
         </div>
         <div className="flex items-center gap-2 pt-2">
@@ -1073,6 +1126,10 @@ const Admin = ({ setCurrentPath }) => {
                   placeholder="เว้นว่างได้ หรือสุ่มรหัสเพื่อป้องกันผู้อื่นส่งไฟล์เข้าโฟลเดอร์"
                   className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-slate-800 focus:outline-none focus:border-emerald-500 font-mono text-[11px]"
                 />
+                <p className="mt-1 text-[10.5px] font-sarabun text-emerald-700 flex items-center gap-1">
+                  <Lock className="w-3 h-3 shrink-0" />
+                  <span>จัดเก็บแยกในเอกสารเฉพาะผู้ใช้ที่ล็อกอิน (settings/drive_secrets) — ไม่เปิดเผยสาธารณะ</span>
+                </p>
               </div>
             </div>
 
@@ -1177,40 +1234,51 @@ const Admin = ({ setCurrentPath }) => {
             </div>
           </form>
 
-          {/* Cloudflare Connection Status Card */}
-          <div className="glass-panel p-6 rounded-3xl space-y-3.5 text-xs">
-            <h3 className="font-bold text-slate-800 text-sm font-prompt border-b border-slate-100 pb-2 flex items-center justify-between">
+          {/* Full Firestore Backup Card (1-Click JSON) */}
+          <div className="glass-panel p-6 rounded-3xl space-y-3.5 text-xs border border-indigo-200/90 bg-white/95">
+            <h3 className="font-bold text-slate-800 text-sm font-prompt border-b border-slate-100 pb-2 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <Globe className="w-4 h-4 text-orange-500" />
-                <span>สถานะการเชื่อมต่อ Cloudflare Services</span>
+                <Database className="w-4 h-4 text-indigo-600" />
+                <span>สำรองฐานข้อมูลทั้งหมด (1-Click JSON Backup)</span>
               </div>
-              <span className="px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-600 border border-amber-200 text-[10px] font-bold">
-                พร้อมรับการตั้งค่า
+              <span className="px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-bold font-prompt">
+                Super Admin
               </span>
             </h3>
 
-            <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200 space-y-2 text-[11px] font-mono text-slate-700">
-              <div className="flex justify-between">
-                <span className="text-slate-400">Zone / Domain:</span>
-                <span className="font-bold text-orange-600">silapa.edu.go.th</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-400">R2 Storage Bucket:</span>
-                <span className="text-slate-600">silapa-certificates-r2</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-400">CDN & Cache Status:</span>
-                <span className="text-emerald-600 font-semibold">Active / Encrypted</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-400">Worker API Endpoint:</span>
-                <span className="text-slate-600">https://api.silapa.workers.dev</span>
-              </div>
-            </div>
-
-            <p className="text-[11px] text-slate-500 font-sarabun italic">
-              * ส่วนนี้สร้างเตรียมไว้พร้อมอัปเดตค่า Cloudflare API Token, Zone ID, Account ID หรือ R2 Bucket ตามที่คุณส่งให้อีกครั้งครับ
+            <p className="text-[11.5px] text-slate-600 font-sarabun leading-relaxed">
+              ดาวน์โหลดข้อมูลทั้งหมดใน Firestore เป็นไฟล์ <code>.json</code> สำหรับเก็บสำรองก่อนวันแข่งจริงหรือก่อนล้างข้อมูลปีการศึกษาถัดไป (ครอบคลุม โรงเรียน, รายการแข่งขัน, เครือข่าย, ผู้ใช้, ผู้สมัคร, คะแนน, ผลประกาศ, คณะกรรมการ, เกียรติบัตร, คำร้อง และการตั้งค่า — <strong>ไม่รวม Secret Token เพื่อความปลอดภัย</strong>)
             </p>
+
+            {lastBackupInfo && (
+              <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-[11px] font-sarabun text-emerald-800 space-y-0.5">
+                <div className="font-bold font-prompt">สำรองข้อมูลล่าสุดเรียบร้อยแล้ว</div>
+                <div>
+                  ไฟล์: <span className="font-mono">{lastBackupInfo.fileName}</span> ({lastBackupInfo.sizeKB.toLocaleString()} KB)
+                </div>
+                <div>
+                  รวม {lastBackupInfo.totalDocuments.toLocaleString()} เอกสาร • เมื่อ {lastBackupInfo.exportedAt}
+                </div>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={handleExportFullBackup}
+              disabled={isExportingBackup}
+              className="w-full py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 text-white font-bold text-xs shadow-sm flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed transition-colors"
+            >
+              {isExportingBackup ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Download className="w-3.5 h-3.5" />
+              )}
+              <span>
+                {isExportingBackup
+                  ? 'กำลังรวบรวมและสร้างไฟล์สำรอง...'
+                  : 'ดาวน์โหลดไฟล์สำรองฐานข้อมูล (.json)'}
+              </span>
+            </button>
           </div>
 
         </div>
