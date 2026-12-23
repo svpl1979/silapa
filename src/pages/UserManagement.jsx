@@ -11,11 +11,12 @@ import {
 import { useCompetition } from '../context/CompetitionContext';
 import { useToast } from '../context/ToastContext';
 import { COMPETITION_GROUPS } from '../data/mockData';
+import { groupUsersByRole } from '../utils/userGroupUtils';
 import {
   Search, Shield, ShieldCheck, Building2, School,
-  ChevronDown, UserCog, Lock, CheckCircle2, AlertCircle, Filter,
+  ChevronDown, ChevronRight, UserCog, Lock, CheckCircle2, AlertCircle, Filter,
   Plus, Edit3, Trash2, Ban, UserCheck, X, Save, Eye, EyeOff, Key, RotateCcw, ClipboardCheck,
-  Layers, Globe
+  Layers, Globe, LayoutList, FolderKanban, ChevronsUpDown
 } from 'lucide-react';
 import RoleIcon from '../components/RoleIcon';
 
@@ -78,6 +79,8 @@ const UserManagement = ({ setCurrentPath }) => {
   const [filterRole, setFilterRole] = useState('all');
   const [filterStatus, setFilterStatus] = useState('all');
   const [filterNetwork, setFilterNetwork] = useState('all');
+  const [viewMode, setViewMode] = useState('grouped'); // 'grouped' | 'flat'
+  const [collapsedGroups, setCollapsedGroups] = useState({});
 
   // Add / Edit Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -153,6 +156,39 @@ const UserManagement = ({ setCurrentPath }) => {
       return matchSearch && matchRole && matchStatus && matchNet;
     });
   }, [allUsers, searchQuery, filterRole, filterStatus, filterNetwork]);
+
+  const hasActiveFilters = Boolean(
+    searchQuery || filterRole !== 'all' || filterStatus !== 'all' || filterNetwork !== 'all'
+  );
+
+  const groupedSections = useMemo(
+    () =>
+      groupUsersByRole(filtered, {
+        filterRole,
+        includeEmpty: !hasActiveFilters,
+        getRolesFn: getUserRoles,
+      }),
+    [filtered, filterRole, hasActiveFilters]
+  );
+
+  const allGroupsCollapsed =
+    groupedSections.length > 0 && groupedSections.every((g) => Boolean(collapsedGroups[g.role]));
+
+  const toggleGroupCollapse = (role) => {
+    setCollapsedGroups((prev) => ({ ...prev, [role]: !prev[role] }));
+  };
+
+  const handleToggleAllGroups = () => {
+    if (allGroupsCollapsed) {
+      setCollapsedGroups({});
+    } else {
+      const next = {};
+      groupedSections.forEach((g) => {
+        next[g.role] = true;
+      });
+      setCollapsedGroups(next);
+    }
+  };
 
   const openCreateModal = (defaultRole = ROLES.NETWORK_ADMIN, defaultStage = 'network') => {
     const isDistrictScorer = defaultRole === ROLES.SCORER && defaultStage === 'district';
@@ -572,211 +608,417 @@ const UserManagement = ({ setCurrentPath }) => {
             </button>
           )}
         </div>
-        <div className="text-[11px] text-slate-500 font-sarabun px-1">
-          แสดงผล <strong className="text-slate-800">{filtered.length}</strong> จาก {allUsers.length} บัญชี
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-1 pt-0.5">
+          <div className="flex items-center gap-2 flex-wrap text-[11.5px] text-slate-500 font-sarabun">
+            <span>
+              แสดงผล <strong className="text-slate-800">{filtered.length}</strong> จาก {allUsers.length} บัญชี
+            </span>
+            {filterRole !== 'all' && ROLE_META[filterRole] && (
+              <button
+                type="button"
+                onClick={() => setFilterRole('all')}
+                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold font-prompt border cursor-pointer ${ROLE_META[filterRole].colorBg} ${ROLE_META[filterRole].colorText} ${ROLE_META[filterRole].colorBorder}`}
+              >
+                <span>กำลังกรอง: {ROLE_META[filterRole].label}</span>
+                <X className="w-3 h-3" />
+              </button>
+            )}
+            {viewMode === 'grouped' && (
+              <span className="text-slate-400">
+                • แบ่งเป็น {groupedSections.length} กลุ่มระดับแอดมิน (บัญชีหลายบทบาทจะแสดงในระดับสูงสุด)
+              </span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2 flex-wrap shrink-0">
+            {viewMode === 'grouped' && groupedSections.length > 1 && (
+              <button
+                type="button"
+                onClick={handleToggleAllGroups}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-white hover:bg-slate-50 text-slate-600 border border-slate-200 text-[11px] font-bold font-prompt cursor-pointer transition-colors"
+              >
+                <ChevronsUpDown className="w-3.5 h-3.5" />
+                <span>{allGroupsCollapsed ? 'ขยายทั้งหมด' : 'ยุบทั้งหมด'}</span>
+              </button>
+            )}
+
+            <div className="inline-flex items-center p-0.5 rounded-xl bg-slate-100 border border-slate-200">
+              <button
+                type="button"
+                onClick={() => setViewMode('grouped')}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold font-prompt cursor-pointer transition-all ${
+                  viewMode === 'grouped'
+                    ? 'bg-white text-blue-700 shadow-xs'
+                    : 'text-slate-500 hover:text-slate-700'
+                }`}
+              >
+                <FolderKanban className="w-3.5 h-3.5" />
+                <span>จัดกลุ่มตามระดับ</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('flat')}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold font-prompt cursor-pointer transition-all ${
+                  viewMode === 'flat'
+                    ? 'bg-white text-blue-700 shadow-xs'
+                    : 'text-slate-500 hover:text-slate-700'
+                }`}
+              >
+                <LayoutList className="w-3.5 h-3.5" />
+                <span>ตารางรวม</span>
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 
-      {/* Users Table */}
-      <div className="glass-panel rounded-3xl overflow-hidden border border-slate-200 shadow-xs">
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm sm:text-base">
-            <thead>
-              <tr className="border-b border-slate-200 bg-blue-50/80 text-xs sm:text-sm">
-                <th className="text-left px-5 py-3.5 text-slate-700 font-bold uppercase tracking-wider">ชื่อ-นามสกุล / บัญชีผู้ใช้</th>
-                <th className="text-left px-5 py-3.5 text-slate-700 font-bold uppercase tracking-wider">บทบาท (Role)</th>
-                <th className="text-left px-5 py-3.5 text-slate-700 font-bold uppercase tracking-wider hidden md:table-cell">สังกัด / เครือข่าย</th>
-                <th className="text-left px-5 py-3.5 text-slate-700 font-bold uppercase tracking-wider">สถานะ</th>
-                <th className="text-left px-5 py-3.5 text-slate-700 font-bold uppercase tracking-wider">จัดการ</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 font-sarabun">
-              {filtered.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="py-12 text-center text-slate-400 font-sarabun text-sm sm:text-base">
-                    ไม่พบผู้ใช้งานที่ตรงตามเงื่อนไข
-                  </td>
-                </tr>
-              ) : filtered.map(u => {
-                const isSelf = u.uid === user?.uid;
-                const isTargetSuper = getUserRoles(u).includes(ROLES.SUPER_ADMIN);
-                const canModifyRow = isActorSuperAdmin || !isTargetSuper;
-                return (
-                  <tr key={u.uid} className={`hover:bg-slate-50/60 transition-colors ${u.status === 'pending' ? 'bg-amber-50/35' : ''}`}>
-                    {/* Name + LoginId + Email + Linked/Requested Gmail */}
-                    <td className="px-5 py-4">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <p className="font-bold text-slate-900 font-prompt text-base">{u.displayName}</p>
-                        {isSelf && (
-                          <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-bold font-prompt">
-                            บัญชีของคุณ
-                          </span>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-2 flex-wrap mt-0.5">
-                        {u.loginId && (
-                          <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-xs border border-slate-200 font-semibold">
-                            ID: {u.loginId}
-                          </span>
-                        )}
-                        {u.phone && (
-                          <span className="text-slate-500 text-xs">โทร: {u.phone}</span>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-1.5 flex-wrap mt-1">
-                        {u.linkedGmail ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold">
-                            <span>Gmail ที่ผูก: {u.linkedGmail}</span>
-                          </span>
-                        ) : u.requestedGmail ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-bold">
-                            <span>ขอผูก Gmail: {u.requestedGmail}</span>
-                          </span>
+      {/* Users Display: Grouped by Role (default) or Unified Flat Table */}
+      {(() => {
+        const tableHead = (
+          <thead>
+            <tr className="border-b border-slate-200 bg-slate-50/90 text-xs sm:text-sm">
+              <th className="text-left px-5 py-3 text-slate-600 font-bold uppercase tracking-wider">ชื่อ-นามสกุล / บัญชีผู้ใช้</th>
+              <th className="text-left px-5 py-3 text-slate-600 font-bold uppercase tracking-wider">บทบาท (Role)</th>
+              <th className="text-left px-5 py-3 text-slate-600 font-bold uppercase tracking-wider hidden md:table-cell">สังกัด / เครือข่าย</th>
+              <th className="text-left px-5 py-3 text-slate-600 font-bold uppercase tracking-wider">สถานะ</th>
+              <th className="text-left px-5 py-3 text-slate-600 font-bold uppercase tracking-wider">จัดการ</th>
+            </tr>
+          </thead>
+        );
+
+        const renderUserRow = (u) => {
+          const isSelf = u.uid === user?.uid;
+          const isTargetSuper = getUserRoles(u).includes(ROLES.SUPER_ADMIN);
+          const canModifyRow = isActorSuperAdmin || !isTargetSuper;
+          return (
+            <tr key={u.uid} className={`hover:bg-slate-50/70 transition-colors ${u.status === 'pending' ? 'bg-amber-50/40' : 'bg-white/60'}`}>
+              {/* Name + LoginId + Email + Linked/Requested Gmail */}
+              <td className="px-5 py-3.5">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <p className="font-bold text-slate-900 font-prompt text-sm sm:text-base">{u.displayName}</p>
+                  {isSelf && (
+                    <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-bold font-prompt">
+                      บัญชีของคุณ
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-2 flex-wrap mt-0.5">
+                  {u.loginId && (
+                    <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-xs border border-slate-200 font-semibold">
+                      ID: {u.loginId}
+                    </span>
+                  )}
+                  {u.phone && (
+                    <span className="text-slate-500 text-xs">โทร: {u.phone}</span>
+                  )}
+                </div>
+                <div className="flex items-center gap-1.5 flex-wrap mt-1">
+                  {u.linkedGmail ? (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold">
+                      <span>Gmail ที่ผูก: {u.linkedGmail}</span>
+                    </span>
+                  ) : u.requestedGmail ? (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-bold">
+                      <span>ขอผูก Gmail: {u.requestedGmail}</span>
+                    </span>
+                  ) : (
+                    <span className="text-slate-400 text-xs">{u.email || 'ยังไม่ผูก Gmail'}</span>
+                  )}
+                </div>
+              </td>
+
+              {/* Role */}
+              <td className="px-5 py-3.5">
+                <div className="flex flex-wrap gap-1">
+                  {getUserRoles(u).map(r => (
+                    <RoleBadge key={r} role={r} />
+                  ))}
+                </div>
+              </td>
+
+              {/* Affiliation */}
+              <td className="px-5 py-3.5 hidden md:table-cell">
+                {(() => {
+                  const hasGroups = Array.isArray(u.assignedGroups) && u.assignedGroups.length > 0;
+                  const isScorer = getUserRoles(u).includes(ROLES.SCORER);
+                  const stageLabel =
+                    u.assignedStage === 'district'
+                      ? 'บันทึกคะแนนระดับเขตพื้นที่'
+                      : u.assignedStage === 'both'
+                      ? 'บันทึกคะแนนเครือข่าย + เขตพื้นที่'
+                      : 'บันทึกคะแนนระดับเครือข่าย';
+                  return (
+                    <div className="flex flex-col items-start gap-1 text-sm">
+                      {isScorer && (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-purple-50 text-purple-800 border border-purple-200 text-[11px] font-bold font-prompt">
+                          <ClipboardCheck className="w-3 h-3 text-purple-600 shrink-0" />
+                          <span>{stageLabel}</span>
+                        </span>
+                      )}
+                      {u.schoolName && (
+                        <p className="inline-flex items-center gap-1.5 text-slate-800 font-medium">
+                          <School className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                          <span>{u.schoolName}</span>
+                        </p>
+                      )}
+                      {u.network && (
+                        <p className="inline-flex items-center gap-1.5 text-slate-600">
+                          <Building2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                          <span>{u.network}</span>
+                        </p>
+                      )}
+                      {hasGroups && (
+                        <p className="inline-flex items-center gap-1.5 text-blue-700 font-medium">
+                          <Layers className="w-3.5 h-3.5 text-purple-600 shrink-0" />
+                          <span>{u.assignedGroups.join(', ')}</span>
+                        </p>
+                      )}
+                      {!isScorer && !u.schoolName && !u.network && !hasGroups && (
+                        <p className="inline-flex items-center gap-1.5 text-slate-400 italic">
+                          <Globe className="w-3.5 h-3.5 shrink-0" />
+                          <span>ทั้งเขตพื้นที่ฯ</span>
+                        </p>
+                      )}
+                    </div>
+                  );
+                })()}
+              </td>
+
+              {/* Status */}
+              <td className="px-5 py-3.5">
+                <StatusBadge status={u.status} />
+              </td>
+
+              {/* Actions */}
+              <td className="px-5 py-3.5">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  {u.status === 'pending' && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => handleApprove(u)}
+                        className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-bold text-xs hover:bg-emerald-700 cursor-pointer transition-colors shadow-xs"
+                      >
+                        อนุมัติ{u.requestedGmail ? ' + ผูก Gmail' : ''}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleReject(u)}
+                        className="px-3 py-1.5 rounded-lg bg-red-50 text-red-600 font-bold text-xs hover:bg-red-100 border border-red-200 cursor-pointer transition-colors"
+                      >
+                        ปฏิเสธ
+                      </button>
+                    </>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => openEditModal(u)}
+                    disabled={!canModifyRow}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 font-bold text-xs hover:bg-blue-100 cursor-pointer transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                    title="แก้ไขข้อมูล / ผูก Gmail / เปลี่ยนสิทธิ์ / รีเซ็ตรหัสผ่าน"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                    <span>แก้ไข / ผูก Gmail</span>
+                  </button>
+
+                  {u.status !== 'pending' && (
+                    <button
+                      type="button"
+                      onClick={() => handleToggleSuspend(u)}
+                      disabled={isSelf || !canModifyRow}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-bold cursor-pointer transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+                        u.status === 'active'
+                          ? 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-amber-50 hover:text-amber-700 hover:border-amber-200'
+                          : 'bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100'
+                      }`}
+                      title={u.status === 'active' ? 'ระงับบัญชีชั่วคราว' : 'เปิดใช้งานบัญชีอีกครั้ง'}
+                    >
+                      {u.status === 'active' ? (
+                        <>
+                          <Ban className="w-3.5 h-3.5" />
+                          <span>ระงับ</span>
+                        </>
+                      ) : (
+                        <>
+                          <UserCheck className="w-3.5 h-3.5" />
+                          <span>เปิดใช้</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteUser(u)}
+                    disabled={isSelf || !canModifyRow}
+                    className="p-1.5 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 border border-red-200 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                    title="ลบบัญชี"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </td>
+            </tr>
+          );
+        };
+
+        if (filtered.length === 0) {
+          return (
+            <div className="glass-panel rounded-3xl py-14 px-6 text-center border border-slate-200 bg-white/90">
+              <p className="text-slate-500 font-prompt font-bold text-sm sm:text-base">
+                ไม่พบผู้ใช้งานที่ตรงตามเงื่อนไข
+              </p>
+              <p className="text-slate-400 font-sarabun text-xs mt-1">
+                ลองเปลี่ยนคำค้นหาหรือกด &quot;ล้างตัวกรอง&quot; เพื่อดูบัญชีทั้งหมด
+              </p>
+            </div>
+          );
+        }
+
+        if (viewMode === 'flat') {
+          return (
+            <div className="glass-panel rounded-3xl overflow-hidden border border-slate-200 shadow-xs bg-white/90">
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm sm:text-base">
+                  {tableHead}
+                  <tbody className="divide-y divide-slate-100 font-sarabun">
+                    {filtered.map((u) => renderUserRow(u))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          );
+        }
+
+        return (
+          <div className="space-y-4">
+            {groupedSections.map((group) => {
+              const meta = ROLE_META[group.role];
+              if (!meta) return null;
+              const isCollapsed = Boolean(collapsedGroups[group.role]);
+              const canQuickAdd = isActorSuperAdmin || group.role !== ROLES.SUPER_ADMIN;
+              const isDistrictScorerAdd = group.role === ROLES.SCORER;
+              const quickAddDisabled = isDistrictScorerAdd && isDistrictScorerFull;
+
+              return (
+                <section
+                  key={group.role}
+                  className={`glass-panel rounded-3xl overflow-hidden border shadow-xs bg-white/92 transition-all ${meta.colorBorder}`}
+                >
+                  {/* Group Section Header */}
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => toggleGroupCollapse(group.role)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        toggleGroupCollapse(group.role);
+                      }
+                    }}
+                    className={`w-full px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer select-none transition-colors ${meta.colorBg} ${!isCollapsed ? 'border-b ' + meta.colorBorder : ''}`}
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span className="w-7 h-7 rounded-full bg-white/80 border border-white flex items-center justify-center text-slate-600 shrink-0 shadow-2xs">
+                        {isCollapsed ? (
+                          <ChevronRight className="w-4 h-4" />
                         ) : (
-                          <span className="text-slate-400 text-xs">{u.email || 'ยังไม่ผูก Gmail'}</span>
+                          <ChevronDown className="w-4 h-4" />
                         )}
+                      </span>
+                      <div className="w-10 h-10 rounded-2xl bg-white/90 border border-white shadow-xs flex items-center justify-center shrink-0">
+                        <RoleIcon role={group.role} className={`w-5 h-5 ${meta.colorText}`} />
                       </div>
-                    </td>
-
-                    {/* Role */}
-                    <td className="px-5 py-4">
-                      <div className="flex flex-wrap gap-1">
-                        {getUserRoles(u).map(r => (
-                          <RoleBadge key={r} role={r} />
-                        ))}
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h2 className={`text-base sm:text-lg font-extrabold font-prompt ${meta.colorText}`}>
+                            {meta.label}
+                          </h2>
+                          <span className="px-2.5 py-0.5 rounded-full bg-white/90 text-slate-700 border border-slate-200/80 text-xs font-bold font-prompt">
+                            {group.totalCount} บัญชี
+                          </span>
+                          {group.pendingCount > 0 && (
+                            <span className="px-2.5 py-0.5 rounded-full bg-amber-500 text-white text-[11px] font-bold font-prompt animate-pulse">
+                              รออนุมัติ {group.pendingCount}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[11.5px] text-slate-600 font-sarabun truncate">
+                          ระดับ {meta.tier} • {meta.description}
+                        </p>
                       </div>
-                    </td>
+                    </div>
 
-                    {/* Affiliation */}
-                    <td className="px-5 py-4 hidden md:table-cell">
-                      {(() => {
-                        const hasGroups = Array.isArray(u.assignedGroups) && u.assignedGroups.length > 0;
-                        const isScorer = getUserRoles(u).includes(ROLES.SCORER);
-                        const stageLabel =
-                          u.assignedStage === 'district'
-                            ? 'บันทึกคะแนนระดับเขตพื้นที่'
-                            : u.assignedStage === 'both'
-                            ? 'บันทึกคะแนนเครือข่าย + เขตพื้นที่'
-                            : 'บันทึกคะแนนระดับเครือข่าย';
-                        return (
-                          <div className="flex flex-col items-start gap-1 text-sm">
-                            {isScorer && (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-purple-50 text-purple-800 border border-purple-200 text-[11px] font-bold font-prompt">
-                                <ClipboardCheck className="w-3 h-3 text-purple-600 shrink-0" />
-                                <span>{stageLabel}</span>
-                              </span>
-                            )}
-                            {u.schoolName && (
-                              <p className="inline-flex items-center gap-1.5 text-slate-800 font-medium">
-                                <School className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                                <span>{u.schoolName}</span>
-                              </p>
-                            )}
-                            {u.network && (
-                              <p className="inline-flex items-center gap-1.5 text-slate-600">
-                                <Building2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                                <span>{u.network}</span>
-                              </p>
-                            )}
-                            {hasGroups && (
-                              <p className="inline-flex items-center gap-1.5 text-blue-700 font-medium">
-                                <Layers className="w-3.5 h-3.5 text-purple-600 shrink-0" />
-                                <span>{u.assignedGroups.join(', ')}</span>
-                              </p>
-                            )}
-                            {!isScorer && !u.schoolName && !u.network && !hasGroups && (
-                              <p className="inline-flex items-center gap-1.5 text-slate-400 italic">
-                                <Globe className="w-3.5 h-3.5 shrink-0" />
-                                <span>ทั้งเขตพื้นที่ฯ</span>
-                              </p>
-                            )}
-                          </div>
-                        );
-                      })()}
-                    </td>
+                    {canQuickAdd && (
+                      <button
+                        type="button"
+                        disabled={quickAddDisabled}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openCreateModal(group.role, isDistrictScorerAdd ? 'district' : 'network');
+                        }}
+                        className="inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white hover:bg-slate-50 disabled:opacity-50 text-slate-700 border border-slate-200/90 text-xs font-bold font-prompt shadow-2xs cursor-pointer disabled:cursor-not-allowed shrink-0 self-start sm:self-auto whitespace-nowrap transition-colors"
+                      >
+                        <Plus className={`w-3.5 h-3.5 ${meta.colorText}`} />
+                        <span>
+                          {group.role === ROLES.SCORER
+                            ? quickAddDisabled
+                              ? `โควตาเขตเต็ม (${activeDistrictScorers}/${SCORER_QUOTA.district})`
+                              : 'แต่งตั้งเจ้าหน้าที่คะแนนเขต'
+                            : `เพิ่ม${meta.label}`}
+                        </span>
+                      </button>
+                    )}
+                  </div>
 
-                    {/* Status */}
-                    <td className="px-5 py-4">
-                      <StatusBadge status={u.status} />
-                    </td>
-
-                    {/* Actions */}
-                    <td className="px-5 py-4">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        {u.status === 'pending' && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => handleApprove(u)}
-                              className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-bold text-xs hover:bg-emerald-700 cursor-pointer transition-colors shadow-xs"
-                            >
-                              อนุมัติ{u.requestedGmail ? ' + ผูก Gmail' : ''}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleReject(u)}
-                              className="px-3 py-1.5 rounded-lg bg-red-50 text-red-600 font-bold text-xs hover:bg-red-100 border border-red-200 cursor-pointer transition-colors"
-                            >
-                              ปฏิเสธ
-                            </button>
-                          </>
-                        )}
-
-                        <button
-                          type="button"
-                          onClick={() => openEditModal(u)}
-                          disabled={!canModifyRow}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 font-bold text-xs hover:bg-blue-100 cursor-pointer transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                          title="แก้ไขข้อมูล / ผูก Gmail / เปลี่ยนสิทธิ์ / รีเซ็ตรหัสผ่าน"
-                        >
-                          <Edit3 className="w-3.5 h-3.5" />
-                          <span>แก้ไข / ผูก Gmail</span>
-                        </button>
-
-                        {u.status !== 'pending' && (
-                          <button
-                            type="button"
-                            onClick={() => handleToggleSuspend(u)}
-                            disabled={isSelf || !canModifyRow}
-                            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-bold cursor-pointer transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
-                              u.status === 'active'
-                                ? 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-amber-50 hover:text-amber-700 hover:border-amber-200'
-                                : 'bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100'
-                            }`}
-                            title={u.status === 'active' ? 'ระงับบัญชีชั่วคราว' : 'เปิดใช้งานบัญชีอีกครั้ง'}
-                          >
-                            {u.status === 'active' ? (
-                              <>
-                                <Ban className="w-3.5 h-3.5" />
-                                <span>ระงับ</span>
-                              </>
-                            ) : (
-                              <>
-                                <UserCheck className="w-3.5 h-3.5" />
-                                <span>เปิดใช้</span>
-                              </>
-                            )}
-                          </button>
-                        )}
-
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteUser(u)}
-                          disabled={isSelf || !canModifyRow}
-                          className="p-1.5 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 border border-red-200 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-                          title="ลบบัญชี"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                  {/* Expanded Body */}
+                  {!isCollapsed && (
+                    group.totalCount === 0 ? (
+                      <div className="px-5 py-6 text-center text-xs sm:text-sm text-slate-400 font-sarabun bg-white/80">
+                        ยังไม่มีบัญชีในกลุ่ม <strong className="text-slate-600">{meta.label}</strong>
+                        {canQuickAdd ? ' — กดปุ่ม “+ เพิ่ม...” ด้านขวาบนเพื่อสร้างบัญชีแรกได้เลย' : ''}
                       </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </div>
+                    ) : (
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-sm sm:text-base">
+                          {tableHead}
+                          <tbody className="divide-y divide-slate-100 font-sarabun">
+                            {group.subGroups
+                              ? group.subGroups.map((sub) => (
+                                  <React.Fragment key={sub.key}>
+                                    <tr className="bg-slate-100/80 border-t border-slate-200/70">
+                                      <td colSpan={5} className="px-5 py-2">
+                                        <div className="flex items-center gap-2 text-xs font-bold font-prompt text-slate-700">
+                                          {sub.type === 'district' ? (
+                                            <Globe className="w-3.5 h-3.5 text-purple-600 shrink-0" />
+                                          ) : sub.type === 'both' ? (
+                                            <Layers className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                                          ) : (
+                                            <Building2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                                          )}
+                                          <span>{sub.label}</span>
+                                          <span className="px-2 py-0.5 rounded-full bg-white text-slate-600 border border-slate-200 text-[10.5px]">
+                                            {sub.users.length} บัญชี
+                                          </span>
+                                        </div>
+                                      </td>
+                                    </tr>
+                                    {sub.users.map((u) => renderUserRow(u))}
+                                  </React.Fragment>
+                                ))
+                              : group.users.map((u) => renderUserRow(u))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )
+                  )}
+                </section>
+              );
+            })}
+          </div>
+        );
+      })()}
 
       {/* Role Description Legend */}
       <div className="glass-panel p-5 rounded-2xl space-y-3.5">

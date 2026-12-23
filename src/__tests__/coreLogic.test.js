@@ -23,6 +23,7 @@ import {
   testGoogleDriveConnection,
   deleteStorageAsset,
 } from '../firebase/storageService';
+import { groupUsersByRole } from '../utils/userGroupUtils';
 import {
   toCanonicalAuthEmail,
   hashPasswordSha256,
@@ -1031,5 +1032,64 @@ describe('Google Drive image storage service', () => {
       updatedAt: '2026-12-20T12:00:00.000Z',
       items: [{ createdAt: '2026-12-20T12:00:00.000Z', count: 3 }],
     });
+  });
+});
+
+describe('User grouping by role and network', () => {
+  const sampleUsers = [
+    { uid: 'u1', displayName: 'ครู ก', role: 'school_admin', status: 'active', network: '10 กุดชุม', schoolName: 'รร.ก' },
+    { uid: 'u2', displayName: 'ครู ข', role: 'school_admin', status: 'pending', network: '3 วารีราชเดช', schoolName: 'รร.ข' },
+    { uid: 'u3', displayName: 'ครู ค', role: 'school_admin', status: 'active', network: '3 วารีราชเดช', schoolName: 'รร.ค' },
+    { uid: 'u4', displayName: 'แอดมินเขต', role: 'district_admin', status: 'active' },
+    { uid: 'u5', displayName: 'แอดมินเครือข่าย+ครู', roles: ['network_admin', 'school_admin'], status: 'active', network: '1 ไตรมิตรสัมพันธ์' },
+    { uid: 'u6', displayName: 'แอดมินสูงสุด', role: 'super_admin', status: 'active' },
+    { uid: 'u7', displayName: 'กรรมการเครือข่าย 5', role: 'scorer', assignedStage: 'network', status: 'active', network: '5 คำเขื่อนแก้ว' },
+    { uid: 'u8', displayName: 'กรรมการเขต', role: 'scorer', assignedStage: 'district', status: 'active' },
+    { uid: 'u9', displayName: 'กรรมการเครือข่าย 2', role: 'scorer', assignedStage: 'network', status: 'active', network: '2 ยศบดินทร์' },
+  ];
+
+  it('orders groups by role hierarchy and deduplicates multi-role users in all-roles view', () => {
+    const groups = groupUsersByRole(sampleUsers, { filterRole: 'all', includeEmpty: false });
+    expect(groups.map((g) => g.role)).toEqual([
+      'super_admin',
+      'district_admin',
+      'network_admin',
+      'school_admin',
+      'scorer',
+    ]);
+    // Multi-role user u5 appears only under network_admin (higher tier than school_admin)
+    expect(groups.find((g) => g.role === 'network_admin').users.map((u) => u.uid)).toEqual(['u5']);
+    expect(groups.find((g) => g.role === 'school_admin').users.map((u) => u.uid)).not.toContain('u5');
+  });
+
+  it('places multi-role user under filtered role when filtering specifically', () => {
+    const groups = groupUsersByRole(
+      sampleUsers.filter((u) => (u.roles || [u.role]).includes('school_admin')),
+      { filterRole: 'school_admin', includeEmpty: false }
+    );
+    expect(groups).toHaveLength(1);
+    expect(groups[0].role).toBe('school_admin');
+    expect(groups[0].users.map((u) => u.uid)).toContain('u5');
+  });
+
+  it('sub-groups school_admin by numeric network order and puts pending users first', () => {
+    const groups = groupUsersByRole(sampleUsers, { filterRole: 'all', includeEmpty: false });
+    const schoolGroup = groups.find((g) => g.role === 'school_admin');
+    expect(schoolGroup.pendingCount).toBe(1);
+    expect(schoolGroup.subGroups.map((s) => s.label)).toEqual([
+      'กลุ่มเครือข่าย 3 วารีราชเดช',
+      'กลุ่มเครือข่าย 10 กุดชุม',
+    ]);
+    expect(schoolGroup.subGroups[0].users[0].uid).toBe('u2'); // pending first
+  });
+
+  it('sub-groups scorer by district first then networks in numeric order', () => {
+    const groups = groupUsersByRole(sampleUsers, { filterRole: 'all', includeEmpty: false });
+    const scorerGroup = groups.find((g) => g.role === 'scorer');
+    expect(scorerGroup.subGroups.map((s) => s.label)).toEqual([
+      'เจ้าหน้าที่บันทึกคะแนนระดับเขตพื้นที่',
+      'กลุ่มเครือข่าย 2 ยศบดินทร์',
+      'กลุ่มเครือข่าย 5 คำเขื่อนแก้ว',
+    ]);
   });
 });
