@@ -28,6 +28,10 @@ import {
 } from '../firebase/storageService';
 import { groupUsersByRole } from '../utils/userGroupUtils';
 import {
+  validateDirectOfflineRep,
+  getCompetitionOfflineRepStatus,
+} from '../utils/offlineRepUtils';
+import {
   toCanonicalAuthEmail,
   hashPasswordSha256,
   verifyPasswordHash,
@@ -1162,5 +1166,103 @@ describe('Safe test-data reset & lazy certificate fonts', () => {
       'network__10 กุดชุม__comp1',
     ]);
     expect(filterNetworkScopedKeys(items, '')).toEqual([]);
+  });
+});
+
+describe('Direct offline representative entry', () => {
+  const baseComp = { id: 'comp-1', name: 'คัดลายมือ', level: 'ป.1-3' };
+  const baseSchool = { id: 'sch-1', name: 'โรงเรียนบ้านทดสอบ', network: '3 วารีราชเดช' };
+  const baseStudents = [{ name: 'เด็กหญิงใจดี เรียนเก่ง' }];
+
+  it('accepts valid entry with blank score (defaults to 80) and explicit score', () => {
+    expect(
+      validateDirectOfflineRep({
+        network: '3 วารีราชเดช',
+        competition: baseComp,
+        school: baseSchool,
+        students: baseStudents,
+        scoreInput: '',
+      })
+    ).toEqual({ ok: true, numericScore: 80, scoreIsDefault: true });
+
+    expect(
+      validateDirectOfflineRep({
+        network: '3 วารีราชเดช',
+        competition: baseComp,
+        school: baseSchool,
+        students: baseStudents,
+        scoreInput: '92.5',
+      })
+    ).toEqual({ ok: true, numericScore: 92.5, scoreIsDefault: false });
+  });
+
+  it('rejects invalid scores, missing students, duplicates, and already-transferred competitions', () => {
+    expect(
+      validateDirectOfflineRep({
+        network: '3 วารีราชเดช',
+        competition: baseComp,
+        school: baseSchool,
+        students: [{ name: '   ' }],
+      }).ok
+    ).toBe(false);
+
+    expect(
+      validateDirectOfflineRep({
+        network: '3 วารีราชเดช',
+        competition: baseComp,
+        school: baseSchool,
+        students: baseStudents,
+        scoreInput: '105',
+      }).ok
+    ).toBe(false);
+
+    expect(
+      validateDirectOfflineRep({
+        network: '3 วารีราชเดช',
+        competition: baseComp,
+        school: baseSchool,
+        students: baseStudents,
+        existingResults: [
+          { network: '3 วารีราชเดช', competitionId: 'comp-1', isTransferredToDistrict: true },
+        ],
+      }).ok
+    ).toBe(false);
+
+    expect(
+      validateDirectOfflineRep({
+        network: '3 วารีราชเดช',
+        competition: baseComp,
+        school: baseSchool,
+        students: baseStudents,
+        existingRegs: [
+          {
+            network: '3 วารีราชเดช',
+            competitionId: 'comp-1',
+            schoolId: 'sch-1',
+            schoolName: 'โรงเรียนบ้านทดสอบ',
+            status: 'approved',
+          },
+        ],
+      }).ok
+    ).toBe(false);
+  });
+
+  it('classifies competition offline representative status accurately', () => {
+    expect(getCompetitionOfflineRepStatus('c1', '3 วารีราชเดช', [])).toBe('available');
+    expect(
+      getCompetitionOfflineRepStatus('c1', '3 วารีราชเดช', [
+        { network: '3 วารีราชเดช', competitionId: 'c1', rank: 2, isSelectedForDistrict: false },
+      ])
+    ).toBe('has_scores');
+    expect(
+      getCompetitionOfflineRepStatus('c1', '3 วารีราชเดช', [
+        { network: '3 วารีราชเดช', competitionId: 'c1', rank: 1, isSelectedForDistrict: true },
+      ])
+    ).toBe('ready');
+    expect(
+      getCompetitionOfflineRepStatus('c1', '3 วารีราชเดช', [
+        { network: '3 วารีราชเดช', competitionId: 'c1', rank: 1, isTransferredToDistrict: true },
+      ])
+    ).toBe('transferred');
   });
 });

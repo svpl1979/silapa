@@ -1,7 +1,8 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import * as firestoreService from '../firebase/firestore';
 import { getEffectiveLocks } from '../data/mockData';
-import { flattenMembersForLegacyFields } from '../utils/memberUtils';
+import { flattenMembersForLegacyFields, estimatePayloadKB } from '../utils/memberUtils';
+import { validateDirectOfflineRep } from '../utils/offlineRepUtils';
 import { useAuth } from './AuthContext';
 import { applyThemeToDocument, getStoredTheme } from '../utils/themeConfig';
 import { setDriveStorageConfig } from '../firebase/storageService';
@@ -1363,6 +1364,154 @@ export const CompetitionProvider = ({ children }) => {
     return { transferredCount, skippedCount };
   };
 
+  // Network Admin: กรอกตัวแทนตรง 1 ขั้นตอน (กรณีแข่งนอกระบบแล้วไม่มีข้อมูลในระบบ)
+  // สร้างรายการสมัครที่อนุมัติแล้ว + ผลคะแนนอันดับ 1 (พร้อมโอน) และโอนเข้าเขตทันทีได้หากเขตเปิดรับโอน
+  const registerDirectNetworkRepresentative = async ({
+    network,
+    competition,
+    school,
+    students = [],
+    teachers = [],
+    teacherPhone = '',
+    scoreInput = '',
+    transferNow = false,
+  }) => {
+    const check = validateDirectOfflineRep({
+      network,
+      competition,
+      school,
+      students,
+      scoreInput,
+      existingResults: networkResultsRef.current,
+      existingRegs: networkRegistrationsRef.current,
+    });
+    if (!check.ok) {
+      throw new Error(check.error);
+    }
+
+    const flattened = flattenMembersForLegacyFields(students, teachers);
+    if (estimatePayloadKB(flattened.students, flattened.teachers) > 850) {
+      throw new Error('ขนาดรูปภาพรวมในทีมเกิน 850 KB กรุณาใช้รูปที่เล็กลง');
+    }
+
+    const compName = competition.name
+      ? `${competition.name}${competition.level ? ` (${competition.level})` : ''}`
+      : 'ไม่ระบุรายการ';
+
+    const createdReg = await firestoreService.addNetworkRegistration({
+      competitionId: competition.id,
+      competitionCode: competition.code || '',
+      competitionName: compName,
+      group: competition.group || '',
+      level: competition.level || '',
+      network,
+      schoolId: school.id || '',
+      schoolName: school.name,
+      teacherPhone: String(teacherPhone || '').trim(),
+      status: 'approved',
+      directOfflineEntry: true,
+      ...flattened,
+    });
+
+    setNetworkRegistrations((prev) => {
+      const next = [createdReg, ...prev.filter((r) => r.id !== createdReg.id)];
+      networkRegistrationsRef.current = next;
+      return next;
+    });
+
+    const createdRes = await firestoreService.saveNetworkResult({
+      id: `netres-${createdReg.id}`,
+      networkRegId: createdReg.id,
+      competitionId: competition.id,
+      competitionName: compName,
+      network,
+      schoolId: school.id || '',
+      schoolName: school.name,
+      studentName: flattened.studentName,
+      teacherName: flattened.teacherName,
+      score: check.numericScore,
+      scoreIsDefault: check.scoreIsDefault,
+      attendanceStatus: 'competed',
+      rank: 1,
+      isSelectedForDistrict: true,
+      isTransferredToDistrict: false,
+      directOfflineEntry: true,
+    });
+
+    setNetworkResults((prev) => {
+      const next = [createdRes, ...prev.filter((r) => r.id !== createdRes.id)];
+      networkResultsRef.current = next;
+      return next;
+    });
+
+    if (!transferNow) {
+      return { registration: createdReg, result: createdRes, transferred: false };
+    }
+
+    const canTransferNow =
+      Boolean(systemLocks?.districtCompetitionOpen) &&
+      Boolean(systemLocks?.allowTransferToDistrict);
+    if (!canTransferNow) {
+      return {
+        registration: createdReg,
+        result: createdRes,
+        transferred: false,
+        transferSkippedBecauseLocked: true,
+      };
+    }
+
+    const transferredAt = new Date().toISOString();
+    await addParticipantState({
+      id: `dist-${createdReg.id}`,
+      competitionId: competition.id,
+      competitionName: compName,
+      competitionCode: competition.code || '',
+      group: competition.group || '',
+      schoolId: school.id || '',
+      schoolName: school.name,
+      network,
+      studentName: flattened.studentName,
+      studentLevel: flattened.studentLevel || competition.level || '',
+      teacherName: flattened.teacherName,
+      teacherPhone: String(teacherPhone || '').trim(),
+      phone: String(teacherPhone || '').trim(),
+      students: flattened.students,
+      teachers: flattened.teachers,
+      status: 'pending',
+      districtApprovalStatus: 'pending',
+      districtRejectReason: '',
+      stage: 'district',
+      sourceNetworkRegId: createdReg.id,
+      sourceNetworkResultId: createdRes.id,
+      networkScore: createdRes.score,
+      networkRank: 1,
+      networkAward: createdRes.awardLevel,
+      transferredFromNetwork: network,
+      transferredAt,
+      directOfflineEntry: true,
+    });
+
+    await firestoreService.updateNetworkResult(createdRes.id, {
+      isTransferredToDistrict: true,
+      transferredAt,
+      districtReturnNote: '',
+    });
+
+    const transferredRes = {
+      ...createdRes,
+      isTransferredToDistrict: true,
+      transferredAt,
+      districtReturnNote: '',
+    };
+    setNetworkResults((prev) => {
+      const next = prev.map((r) => (r.id === createdRes.id ? transferredRes : r));
+      networkResultsRef.current = next;
+      return next;
+    });
+
+    return { registration: createdReg, result: transferredRes, transferred: true };
+  };
+
   // เขตพื้นที่ตรวจสอบอนุมัติตัวแทน / ส่งกลับเครือข่าย (อิสระจากฝั่งเครือข่าย)
   const approveDistrictParticipant = async (participantId, reviewerName = 'แอดมินเขตพื้นที่') => {
     const nowIso = new Date().toISOString();
@@ -1549,6 +1698,7 @@ export const CompetitionProvider = ({ children }) => {
         deleteNetworkResult: deleteNetworkResultState,
         toggleSelectForDistrict,
         transferSelectedToDistrict,
+        registerDirectNetworkRepresentative,
         approveDistrictParticipant,
         approveDistrictCompetitionParticipants,
         returnDistrictParticipantToNetwork,

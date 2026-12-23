@@ -9,6 +9,7 @@ import IdCardPrintModal from '../components/IdCardPrintModal';
 import NetworkScheduleControl from '../components/NetworkScheduleControl';
 import NetworkUsersAndScorers from '../components/NetworkUsersAndScorers';
 import NetworkDashboardOverview from '../components/NetworkDashboardOverview';
+import DirectOfflineRepModal from '../components/DirectOfflineRepModal';
 import networkHeroBg from '../assets/network-hero-bg.webp';
 import { getNetworkScheduleStatus } from '../utils/scheduleUtils';
 import {
@@ -1805,6 +1806,14 @@ const TabResults = ({ selectedNetwork, effectiveRole, onOpenTransfer }) => {
           )}
         </div>
       )}
+
+      <DirectOfflineRepModal
+        isOpen={showOfflineRepModal}
+        onClose={() => setShowOfflineRepModal(false)}
+        selectedNetwork={selectedNetwork}
+        isTransferLocked={isTransferLocked}
+        isDistrictClosed={isDistrictClosed}
+      />
     </div>
   );
 };
@@ -1836,6 +1845,7 @@ const TabTransferToDistrict = ({ selectedNetwork, effectiveRole, onGoToResults }
   const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'ready' | 'needs_selection' | 'transferred' | 'unscored'
   const [transferringCompId, setTransferringCompId] = useState(null);
   const [isTransferringAll, setIsTransferringAll] = useState(false);
+  const [showOfflineRepModal, setShowOfflineRepModal] = useState(false);
 
   // Group approved registrations + results by competitionId
   const competitionCards = useMemo(() => {
@@ -2229,6 +2239,15 @@ const TabTransferToDistrict = ({ selectedNetwork, effectiveRole, onGoToResults }
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
+            onClick={() => setShowOfflineRepModal(true)}
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-bold text-xs shadow-sm shadow-emerald-500/20 cursor-pointer transition-all"
+          >
+            <UserPlus className="w-3.5 h-3.5" />
+            <span>กรอกตัวแทนตรง (แข่งนอกระบบแล้ว)</span>
+          </button>
+
+          <button
+            type="button"
             onClick={handleSelectAllRank1}
             className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-bold text-xs cursor-pointer transition-all"
           >
@@ -2259,10 +2278,20 @@ const TabTransferToDistrict = ({ selectedNetwork, effectiveRole, onGoToResults }
 
       {/* Per-Competition Transfer Cards */}
       {filteredCards.length === 0 ? (
-        <div className="glass-panel p-10 rounded-2xl border border-slate-200 text-center space-y-2 text-xs text-slate-400 font-sarabun">
-          <Trophy className="w-8 h-8 mx-auto text-slate-300" />
-          <p className="font-bold text-slate-600 font-prompt text-sm">ไม่พบรายการแข่งขันตามเงื่อนไขที่เลือก</p>
-          <p>ตรวจสอบว่ามีผู้เข้าแข่งขันที่อนุมัติแล้วในกลุ่ม {selectedNetwork} หรือปรับตัวกรองด้านบน</p>
+        <div className="glass-panel p-10 rounded-2xl border border-slate-200 text-center space-y-3 text-xs text-slate-500">
+          <Trophy className="w-9 h-9 mx-auto text-slate-300" />
+          <div className="space-y-1">
+            <p className="font-bold text-slate-700 text-sm">ไม่พบรายการแข่งขันตามเงื่อนไขที่เลือก</p>
+            <p>หากเครือข่ายจัดการแข่งขันนอกระบบแล้ว สามารถกดปุ่มด้านล่างเพื่อกรอกตัวแทนตรงทีละรายการได้ทันที</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowOfflineRepModal(true)}
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-bold text-xs shadow-sm cursor-pointer transition-all"
+          >
+            <UserPlus className="w-4 h-4" />
+            <span>กรอกตัวแทนตรง (แข่งนอกระบบแล้ว)</span>
+          </button>
         </div>
       ) : (
         <div className="space-y-3.5">
@@ -2387,6 +2416,11 @@ const TabTransferToDistrict = ({ selectedNetwork, effectiveRole, onGoToResults }
                                   ชนะเลิศเครือข่าย
                                 </span>
                               )}
+                              {(reg.directOfflineEntry || res?.directOfflineEntry) && (
+                                <span className="shrink-0 px-2 py-0.5 rounded-full bg-teal-50 text-teal-700 border border-teal-200 text-[10px] font-bold">
+                                  กรอกตัวแทนตรง
+                                </span>
+                              )}
                             </p>
                             <p className="text-slate-600 truncate mt-0.5">
                               {reg.studentName}
@@ -2472,6 +2506,14 @@ const TabTransferToDistrict = ({ selectedNetwork, effectiveRole, onGoToResults }
           })}
         </div>
       )}
+
+      <DirectOfflineRepModal
+        isOpen={showOfflineRepModal}
+        onClose={() => setShowOfflineRepModal(false)}
+        selectedNetwork={selectedNetwork}
+        isTransferLocked={isTransferLocked}
+        isDistrictClosed={isDistrictClosed}
+      />
     </div>
   );
 };
