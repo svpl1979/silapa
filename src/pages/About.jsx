@@ -10,6 +10,7 @@ import {
   isGoogleDriveImageUrl,
 } from '../firebase/storageService';
 import emblemImg from '../assets/emblem.webp';
+import aboutHeroBg from '../assets/about-hero-bg.webp';
 import {
   ABOUT_TEAM_GROUPS,
   buildMemberContacts,
@@ -35,6 +36,7 @@ import {
   RefreshCw,
   RotateCcw,
   Save,
+  Settings,
   ShieldCheck,
   Sparkles,
   Trash2,
@@ -545,29 +547,41 @@ const About = ({ setCurrentPath }) => {
       {/* ========================================================= */}
       {/* HERO: SYSTEM OVERVIEW HEADER                              */}
       {/* ========================================================= */}
-      <section className="relative overflow-hidden rounded-4xl bg-gradient-to-br from-[#0F2C67]/80 via-[#1D4ED8]/75 to-[#0284C7]/75 backdrop-blur-2xl text-white border border-white/35 ring-1 ring-inset ring-white/25 shadow-[0_20px_50px_-15px_rgba(15,44,103,0.28)] px-6 py-7 sm:px-9 sm:py-9">
-        {/* Decorative ambient glow */}
-        <div className="pointer-events-none absolute -top-20 -right-20 w-72 h-72 rounded-full bg-sky-300/20 blur-3xl" />
-        <div className="pointer-events-none absolute -bottom-24 -left-16 w-72 h-72 rounded-full bg-indigo-400/20 blur-3xl" />
+      <section className="relative overflow-hidden rounded-4xl text-white border border-sky-200/80 shadow-[0_20px_50px_-15px_rgba(2,132,199,0.34)] px-6 py-8 sm:px-10 sm:py-10">
+        {/* Full-bleed custom Thai orchid & gold wave background artwork */}
+        <img
+          src={aboutHeroBg}
+          alt=""
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 w-full h-full object-cover object-bottom select-none"
+        />
+        {/* Subtle readability scrim on the left side behind white title text */}
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#0B5ED7]/30 via-[#0284C7]/12 to-transparent" />
 
         <div className="relative flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-          <div className="flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-5">
-            <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-white/95 p-2 shadow-lg ring-2 ring-white/40 shrink-0 flex items-center justify-center">
-              <img
-                src={emblemImg}
-                alt="ตราสัญลักษณ์งานศิลปหัตถกรรมนักเรียน"
-                className="w-full h-full object-contain"
-              />
+          <div className="flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-6 min-w-0">
+            {/* Circular gold-rimmed emblem matching reference */}
+            <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-full p-[3.5px] bg-gradient-to-br from-[#FDE68A] via-[#D97706] to-[#FEF08A] shadow-[0_8px_24px_rgba(15,44,103,0.32)] shrink-0">
+              <div className="w-full h-full rounded-full bg-white p-2 flex items-center justify-center ring-1 ring-white/80">
+                <img
+                  src={emblemImg}
+                  alt="ตราสัญลักษณ์งานศิลปหัตถกรรมนักเรียน"
+                  className="w-full h-full object-contain"
+                />
+              </div>
             </div>
-            <div>
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 backdrop-blur-xs border border-white/25 text-xs font-bold font-prompt text-sky-100 mb-2">
-                <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+
+            <div className="min-w-0 flex-1">
+              <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-[#0A58CA]/65 backdrop-blur-sm border border-white/65 text-xs sm:text-sm font-bold text-white shadow-xs mb-2.5">
+                <Settings className="w-3.5 h-3.5 text-white shrink-0" />
+                <span className="h-3.5 w-px bg-white/45" aria-hidden="true" />
                 <span>เกี่ยวกับระบบและทีมพัฒนา</span>
               </div>
-              <h1 className="text-xl sm:text-3xl font-extrabold font-prompt tracking-tight leading-snug">
+              <h1 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-tight leading-snug text-white drop-shadow-[0_2px_8px_rgba(12,74,110,0.45)]">
                 {systemTitle}
               </h1>
-              <p className="mt-1 text-sm sm:text-base text-blue-100/95 font-trirong">
+              <div className="my-2 h-[1.5px] w-full max-w-xl bg-gradient-to-r from-white/80 via-white/45 to-transparent rounded-full" />
+              <p className="text-sm sm:text-base lg:text-lg font-semibold text-white/95 drop-shadow-[0_1px_4px_rgba(12,74,110,0.35)]">
                 {organizationTitle}
               </p>
             </div>
@@ -577,7 +591,7 @@ const About = ({ setCurrentPath }) => {
             <button
               type="button"
               onClick={() => setCurrentPath('/')}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/15 hover:bg-white/25 text-white border border-white/35 text-xs sm:text-sm font-bold font-prompt backdrop-blur-xs transition-all cursor-pointer"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-white/95 hover:bg-white text-[#0369A1] hover:text-[#075985] border-2 border-[#38BDF8]/80 ring-2 ring-white/50 shadow-[0_8px_22px_rgba(3,105,161,0.28)] hover:-translate-y-0.5 text-xs sm:text-sm font-extrabold transition-all cursor-pointer whitespace-nowrap"
             >
               <ArrowLeft className="w-4 h-4" />
               <span>กลับหน้าหลัก</span>
