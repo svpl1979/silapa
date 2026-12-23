@@ -137,7 +137,7 @@ const Sidebar = ({ currentPath, setCurrentPath, isOpen, onClose }) => {
         { label: 'ผู้ใช้ & เจ้าหน้าที่คะแนน', path: '/network?tab=users', icon: UserCog, phase: 'prepare' },
         { label: 'ตารางและสถานที่แข่ง', path: '/schedule', icon: Calendar, phase: 'prepare' },
         { label: 'กรรมการตัดสิน / รับสมัคร', path: '/committees', icon: UserCheck, phase: 'prepare' },
-        { label: 'ลงทะเบียน/เพิ่มผู้สมัครในกลุ่ม', path: '/register', icon: UserPlus, phase: 'register' },
+        { label: 'อนุมัติ / แก้ไขการสมัคร', path: '/network?tab=registration', icon: ClipboardCheck, phase: 'register' },
         { label: 'รายชื่อในกลุ่มเครือข่าย', path: '/participants', icon: Users, phase: 'register' },
         { label: 'สรุปการลงทะเบียนรายหมวด', path: '/registration-summary', icon: ClipboardCheck, phase: 'register' },
         { label: 'รูปภาพ & ความครบถ้วน', path: '/school-photos', icon: Camera, phase: 'register' },

@@ -3,7 +3,7 @@ import { useCompetition } from '../context/CompetitionContext';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { 
-  Trophy, Search, Filter, Layers, UserCheck, Calendar, MapPin, 
+  Trophy, Search, Filter, Layers, UserCheck, Calendar, MapPin, Users, ClipboardCheck,
   UserPlus, ChevronRight, Plus, Edit3, Trash2, X, Save, Sparkles, AlertCircle, Lock,
   Printer, CheckCircle2, Ban, LayoutGrid, GraduationCap, RotateCcw, ChevronDown, ChevronUp, ArrowRight
 } from 'lucide-react';
@@ -26,6 +26,9 @@ const Competitions = ({ setCurrentPath, defaultViewMode = 'grid' }) => {
   const {
     competitions,
     enabledCompetitions,
+    networkRegistrations,
+    participants,
+    systemLocks,
     settings,
     addCompetition,
     updateCompetition,
@@ -34,8 +37,40 @@ const Competitions = ({ setCurrentPath, defaultViewMode = 'grid' }) => {
     toggleCompetitionDirectDistrictReg,
     bulkToggleCompetitionsEnabled,
   } = useCompetition();
-  const { canManageAll, user, isAdmin } = useAuth();
+  const { canManageAll, user, isAdmin, roleMeta, canRegisterSchool, isScorer } = useAuth();
   const { addToast, confirmDialog } = useToast();
+
+  const userTier = roleMeta?.tier ?? 0;
+  const isSchoolRegistrar = Boolean(user) && Boolean(canRegisterSchool) && userTier === 1;
+  const isNetworkAdmin = Boolean(user) && userTier === 2 && !canManageAll;
+  const isPureScorer = Boolean(user) && Boolean(isScorer) && !canRegisterSchool && userTier < 2;
+
+  const regCountByCompId = useMemo(() => {
+    const counts = new Map();
+    if (isNetworkAdmin) {
+      (networkRegistrations || []).forEach((r) => {
+        if (!r || r.status === 'rejected' || !r.competitionId) return;
+        if (user?.network && r.network !== user.network) return;
+        const key = String(r.competitionId);
+        counts.set(key, (counts.get(key) || 0) + 1);
+      });
+    } else if (canManageAll) {
+      const source = systemLocks?.districtCompetitionOpen ? participants : networkRegistrations;
+      (source || []).forEach((r) => {
+        if (!r || r.status === 'rejected' || !r.competitionId) return;
+        const key = String(r.competitionId);
+        counts.set(key, (counts.get(key) || 0) + 1);
+      });
+    }
+    return counts;
+  }, [
+    isNetworkAdmin,
+    canManageAll,
+    networkRegistrations,
+    participants,
+    systemLocks?.districtCompetitionOpen,
+    user?.network,
+  ]);
 
   const initialParams = useMemo(() => new URLSearchParams(window.location.search), []);
   const [viewMode, setViewMode] = useState(defaultViewMode); // 'grid' | 'grouped' | 'byLevel'
@@ -502,36 +537,114 @@ const Competitions = ({ setCurrentPath, defaultViewMode = 'grid' }) => {
             </div>
           )}
 
-          {/* Bottom Pill CTA Button */}
-          <button
-            type="button"
-            disabled={!isEnabled}
-            onClick={() =>
-              setCurrentPath(
-                isAdmin
-                  ? `/register?competitionId=${comp.id}${comp.allowDirectDistrictReg ? '&stage=district' : ''}`
-                  : '/login'
-              )
+          {/* Bottom Pill CTA Button (Role-Aware) */}
+          {(() => {
+            const teamCount = regCountByCompId.get(String(comp.id)) || 0;
+
+            if (!user) {
+              return (
+                <button
+                  type="button"
+                  disabled={!isEnabled}
+                  onClick={() => setCurrentPath('/login')}
+                  className={`w-full py-2.5 px-4 rounded-full font-bold text-xs sm:text-[13px] font-prompt transition-all flex items-center justify-center gap-2 ${
+                    !isEnabled
+                      ? 'bg-slate-200 text-slate-500 cursor-not-allowed'
+                      : 'bg-gradient-to-r from-[#0EA5E9] to-[#2563EB] hover:from-[#0284C7] hover:to-[#1D4ED8] text-white shadow-sm hover:shadow-md cursor-pointer'
+                  }`}
+                >
+                  <span>{!isEnabled ? 'ปิดรับสมัครชั่วคราว' : 'เข้าสู่ระบบเพื่อสมัคร'}</span>
+                  {isEnabled && <ArrowRight className="w-3.5 h-3.5" />}
+                </button>
+              );
             }
-            className={`w-full py-2.5 px-4 rounded-full font-bold text-xs sm:text-[13px] font-prompt transition-all flex items-center justify-center gap-2 ${
-              !isEnabled
-                ? 'bg-slate-200 text-slate-500 cursor-not-allowed'
-                : comp.allowDirectDistrictReg
-                ? 'bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 hover:from-amber-600 hover:to-rose-600 text-white shadow-sm hover:shadow-md cursor-pointer'
-                : 'bg-gradient-to-r from-[#0EA5E9] to-[#2563EB] hover:from-[#0284C7] hover:to-[#1D4ED8] text-white shadow-sm hover:shadow-md cursor-pointer'
-            }`}
-          >
-            <span>
-              {!isEnabled
-                ? 'ปิดรับสมัครชั่วคราว'
-                : !isAdmin
-                ? 'เข้าสู่ระบบเพื่อสมัคร'
-                : comp.allowDirectDistrictReg
-                ? 'สมัครตรงระดับเขต (ทุก รร.)'
-                : 'สมัครรายการนี้'}
-            </span>
-            {isEnabled && <ArrowRight className="w-3.5 h-3.5" />}
-          </button>
+
+            if (isNetworkAdmin) {
+              if (teamCount > 0) {
+                return (
+                  <button
+                    type="button"
+                    onClick={() => setCurrentPath(`/participants?stage=network&competitionId=${comp.id}`)}
+                    className="w-full py-2.5 px-4 rounded-full font-bold text-xs sm:text-[13px] font-prompt transition-all flex items-center justify-center gap-2 bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white shadow-sm hover:shadow-md cursor-pointer"
+                  >
+                    <Users className="w-3.5 h-3.5 shrink-0" />
+                    <span>ดู / แก้ไขผู้สมัคร ({teamCount} ทีม)</span>
+                    <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                  </button>
+                );
+              }
+              return (
+                <button
+                  type="button"
+                  onClick={() => setCurrentPath('/network?tab=registration')}
+                  className="w-full py-2.5 px-4 rounded-full font-bold text-xs sm:text-[13px] font-prompt transition-all flex items-center justify-center gap-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 cursor-pointer"
+                >
+                  <span className="truncate">ยังไม่มีผู้สมัคร • ไปหน้าจัดการเครือข่าย</span>
+                  <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                </button>
+              );
+            }
+
+            if (canManageAll) {
+              return (
+                <button
+                  type="button"
+                  onClick={() => setCurrentPath(`/participants?competitionId=${comp.id}`)}
+                  className="w-full py-2.5 px-4 rounded-full font-bold text-xs sm:text-[13px] font-prompt transition-all flex items-center justify-center gap-2 bg-sky-50 hover:bg-blue-600 text-blue-700 hover:text-white border border-sky-200 hover:border-blue-600 shadow-2xs transition-colors cursor-pointer"
+                >
+                  <Users className="w-3.5 h-3.5 shrink-0" />
+                  <span>ดูรายชื่อผู้สมัคร ({teamCount} ทีม)</span>
+                  <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                </button>
+              );
+            }
+
+            if (isPureScorer) {
+              return (
+                <button
+                  type="button"
+                  onClick={() => setCurrentPath('/my-tasks')}
+                  className="w-full py-2.5 px-4 rounded-full font-bold text-xs sm:text-[13px] font-prompt transition-all flex items-center justify-center gap-2 bg-purple-50 hover:bg-purple-600 text-purple-700 hover:text-white border border-purple-200 hover:border-purple-600 cursor-pointer"
+                >
+                  <ClipboardCheck className="w-3.5 h-3.5 shrink-0" />
+                  <span>ไปหน้างานกรอกคะแนน</span>
+                  <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                </button>
+              );
+            }
+
+            if (isSchoolRegistrar) {
+              return (
+                <button
+                  type="button"
+                  disabled={!isEnabled}
+                  onClick={() =>
+                    setCurrentPath(
+                      `/register?competitionId=${comp.id}${comp.allowDirectDistrictReg ? '&stage=district' : ''}`
+                    )
+                  }
+                  className={`w-full py-2.5 px-4 rounded-full font-bold text-xs sm:text-[13px] font-prompt transition-all flex items-center justify-center gap-2 ${
+                    !isEnabled
+                      ? 'bg-slate-200 text-slate-500 cursor-not-allowed'
+                      : comp.allowDirectDistrictReg
+                      ? 'bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 hover:from-amber-600 hover:to-rose-600 text-white shadow-sm hover:shadow-md cursor-pointer'
+                      : 'bg-gradient-to-r from-[#0EA5E9] to-[#2563EB] hover:from-[#0284C7] hover:to-[#1D4ED8] text-white shadow-sm hover:shadow-md cursor-pointer'
+                  }`}
+                >
+                  <span>
+                    {!isEnabled
+                      ? 'ปิดรับสมัครชั่วคราว'
+                      : comp.allowDirectDistrictReg
+                      ? 'สมัครตรงระดับเขต (ทุก รร.)'
+                      : 'สมัครรายการนี้'}
+                  </span>
+                  {isEnabled && <ArrowRight className="w-3.5 h-3.5" />}
+                </button>
+              );
+            }
+
+            return null;
+          })()}
         </div>
       </div>
     );
@@ -583,15 +696,7 @@ const Competitions = ({ setCurrentPath, defaultViewMode = 'grid' }) => {
             </button>
           )}
 
-          {isAdmin ? (
-            <button
-              onClick={() => setCurrentPath('/register')}
-              className="px-5 py-2.5 rounded-full bg-gradient-to-r from-blue-600 to-sky-600 hover:from-blue-700 hover:to-sky-700 text-white font-bold text-sm sm:text-base shadow-md shadow-blue-500/20 flex items-center gap-2 transition-all cursor-pointer"
-            >
-              <UserPlus className="w-5 h-5" />
-              <span>สมัครรายการแข่งขัน</span>
-            </button>
-          ) : (
+          {!user ? (
             <button
               onClick={() => setCurrentPath('/login')}
               className="px-4.5 py-2.5 rounded-full bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 font-bold text-xs sm:text-sm flex items-center gap-2 transition-all cursor-pointer shadow-xs"
@@ -600,7 +705,31 @@ const Competitions = ({ setCurrentPath, defaultViewMode = 'grid' }) => {
               <Lock className="w-4 h-4 text-blue-600" />
               <span>เข้าสู่ระบบเพื่อสมัครแข่งขัน</span>
             </button>
-          )}
+          ) : isNetworkAdmin ? (
+            <button
+              onClick={() => setCurrentPath('/network?tab=registration')}
+              className="px-5 py-2.5 rounded-full bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white font-bold text-sm sm:text-base shadow-md shadow-emerald-500/20 flex items-center gap-2 transition-all cursor-pointer"
+            >
+              <Users className="w-5 h-5" />
+              <span>จัดการ / แก้ไขการสมัครในเครือข่าย</span>
+            </button>
+          ) : isPureScorer ? (
+            <button
+              onClick={() => setCurrentPath('/my-tasks')}
+              className="px-5 py-2.5 rounded-full bg-gradient-to-r from-purple-600 to-fuchsia-600 hover:from-purple-700 hover:to-fuchsia-700 text-white font-bold text-sm sm:text-base shadow-md shadow-purple-500/20 flex items-center gap-2 transition-all cursor-pointer"
+            >
+              <ClipboardCheck className="w-5 h-5" />
+              <span>ไปหน้างานกรอกคะแนน</span>
+            </button>
+          ) : isSchoolRegistrar ? (
+            <button
+              onClick={() => setCurrentPath('/register')}
+              className="px-5 py-2.5 rounded-full bg-gradient-to-r from-blue-600 to-sky-600 hover:from-blue-700 hover:to-sky-700 text-white font-bold text-sm sm:text-base shadow-md shadow-blue-500/20 flex items-center gap-2 transition-all cursor-pointer"
+            >
+              <UserPlus className="w-5 h-5" />
+              <span>สมัครรายการแข่งขัน</span>
+            </button>
+          ) : null}
         </div>
       </div>
 
@@ -1031,7 +1160,13 @@ const Competitions = ({ setCurrentPath, defaultViewMode = 'grid' }) => {
                 : `${selectedGroup} (${filteredCompetitions.length} รายการ)`}
             </h2>
             <p className="text-xs sm:text-sm text-slate-500 font-medium font-sarabun mt-0.5">
-              เลือกรายการแข่งขันเพื่อตรวจสอบรายละเอียดและลงทะเบียนเข้าร่วมการแข่งขัน
+              {isNetworkAdmin
+                ? 'ตรวจสอบเกณฑ์ จำนวนนักเรียน–ครู และคลิกดูหรือแก้ไข/ยกเลิกรายชื่อผู้สมัครในเครือข่ายของท่าน'
+                : canManageAll
+                ? 'ตรวจสอบเกณฑ์ เปิด–ปิดรายการ และคลิกดูรายชื่อผู้สมัครในแต่ละรายการแข่งขัน'
+                : isPureScorer
+                ? 'ตรวจสอบเกณฑ์และรายละเอียดรายการแข่งขันที่รับผิดชอบ'
+                : 'เลือกรายการแข่งขันเพื่อตรวจสอบรายละเอียดและลงทะเบียนเข้าร่วมการแข่งขัน'}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">

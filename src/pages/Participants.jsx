@@ -55,8 +55,12 @@ const Participants = ({ setCurrentPath, currentPath = '' }) => {
     if (isNetworkScoped && user?.network) return user.network;
     return (urlQueryParams.get('network') || '').trim() || 'ALL';
   });
+  const [selectedCompId, setSelectedCompId] = useState(
+    () => (urlQueryParams.get('competitionId') || '').trim()
+  );
 
   useEffect(() => {
+    setSelectedCompId((urlQueryParams.get('competitionId') || '').trim());
     if (isNetworkScoped) {
       setStageView('network');
       if (user?.network) setSelectedNetwork(user.network);
@@ -82,6 +86,10 @@ const Participants = ({ setCurrentPath, currentPath = '' }) => {
   const compGroupById = useMemo(
     () => new Map((competitions || []).map((c) => [c.id, c.group || 'อื่นๆ'])),
     [competitions]
+  );
+  const selectedCompMeta = useMemo(
+    () => (selectedCompId ? (competitions || []).find((c) => String(c.id) === selectedCompId) || null : null),
+    [selectedCompId, competitions]
   );
   const getRowGroup = (p) => p?.competitionGroup || compGroupById.get(p?.competitionId) || 'อื่นๆ';
 
@@ -239,13 +247,14 @@ const Participants = ({ setCurrentPath, currentPath = '' }) => {
       const groupMatch = selectedGroup === 'ALL' || getRowGroup(p) === selectedGroup;
       const schoolMatch = selectedSchool === 'ALL' || p.schoolName === selectedSchool;
       const statusMatch = statusFilter === 'ALL' || p.status === statusFilter;
+      const compMatch = !selectedCompId || String(p.competitionId || '') === selectedCompId;
       // Network admin filters by network unless super/district admin; URL/filter dropdown scopes network stage
       const networkMatch = (effectiveRole === ROLES.NETWORK_ADMIN && user?.network && !canManageAll)
         ? (p.network === user.network)
         : (stageView === 'network' && selectedNetwork !== 'ALL' ? p.network === selectedNetwork : true);
-      return textMatch && groupMatch && schoolMatch && statusMatch && networkMatch;
+      return textMatch && groupMatch && schoolMatch && statusMatch && compMatch && networkMatch;
     });
-  }, [activeSourceList, search, selectedGroup, selectedSchool, statusFilter, effectiveRole, user, canManageAll, compGroupById, stageView, selectedNetwork]);
+  }, [activeSourceList, search, selectedGroup, selectedSchool, statusFilter, selectedCompId, effectiveRole, user, canManageAll, compGroupById, stageView, selectedNetwork]);
 
   const groupedParticipants = useMemo(() => {
     const map = new Map();
@@ -596,6 +605,22 @@ const Participants = ({ setCurrentPath, currentPath = '' }) => {
           </div>
 
           <div className="flex items-center gap-2 self-end sm:self-auto flex-wrap">
+            {selectedCompId && (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-blue-50 border border-blue-200 text-blue-800 text-xs font-bold font-prompt max-w-[300px]">
+                <Trophy className="w-3 h-3 shrink-0" />
+                <span className="truncate">
+                  รายการ: {selectedCompMeta ? `${selectedCompMeta.code} ${selectedCompMeta.name}` : selectedCompId}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedCompId('')}
+                  className="hover:text-rose-600 cursor-pointer shrink-0"
+                  title="แสดงทุกรายการ"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </span>
+            )}
             {stageView === 'network' && selectedNetwork !== 'ALL' && !isNetworkScoped && (
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold font-prompt">
                 <Building2 className="w-3 h-3 shrink-0" />
@@ -613,7 +638,7 @@ const Participants = ({ setCurrentPath, currentPath = '' }) => {
             <span className="text-xs text-slate-500 font-sarabun">
               แสดง <strong className="text-slate-800">{filteredParticipants.length}</strong> รายชื่อ
             </span>
-            {(search || selectedGroup !== 'ALL' || selectedSchool !== 'ALL' || statusFilter !== 'ALL' || (!isNetworkScoped && stageView === 'network' && selectedNetwork !== 'ALL')) && (
+            {(search || selectedGroup !== 'ALL' || selectedSchool !== 'ALL' || statusFilter !== 'ALL' || Boolean(selectedCompId) || (!isNetworkScoped && stageView === 'network' && selectedNetwork !== 'ALL')) && (
               <button
                 type="button"
                 onClick={() => {
@@ -621,6 +646,7 @@ const Participants = ({ setCurrentPath, currentPath = '' }) => {
                   setSelectedGroup('ALL');
                   setSelectedSchool('ALL');
                   setStatusFilter('ALL');
+                  setSelectedCompId('');
                   if (!isNetworkScoped) setSelectedNetwork('ALL');
                 }}
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold font-prompt cursor-pointer"
