@@ -337,3 +337,52 @@ export const validateAccountNetworkMatch = ({
 
   return { ok: true, actualNetwork };
 };
+
+/**
+ * Determine whether a logged-in user is strictly locked to their own affiliated network.
+ * Guests (user = null) and District/Super Admins (roleTier >= 3) are NOT locked.
+ */
+export const isUserLockedToOwnNetwork = ({
+  user,
+  roleTier = 0,
+  userNetworkName = '',
+} = {}) => {
+  return Boolean(
+    user &&
+      String(userNetworkName || '').trim() &&
+      Number(roleTier || 0) < 3
+  );
+};
+
+/**
+ * Check whether a user may open a specific network hub/card.
+ */
+export const canUserAccessNetworkHub = ({
+  user,
+  roleTier = 0,
+  targetNetwork = '',
+  userNetworkName = '',
+} = {}) => {
+  if (!isUserLockedToOwnNetwork({ user, roleTier, userNetworkName })) {
+    return true;
+  }
+  const target = String(targetNetwork || '').trim();
+  const mine = String(userNetworkName || '').trim();
+  return Boolean(target) && target === mine;
+};
+
+/**
+ * Filter directory cards down to only the user's own network when locked.
+ */
+export const getVisibleDirectoryCards = ({
+  cards = [],
+  user,
+  roleTier = 0,
+  userNetworkName = '',
+} = {}) => {
+  if (!isUserLockedToOwnNetwork({ user, roleTier, userNetworkName })) {
+    return cards || [];
+  }
+  const mine = String(userNetworkName || '').trim();
+  return (cards || []).filter((c) => c.netName === mine);
+};

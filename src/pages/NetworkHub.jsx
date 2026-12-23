@@ -1,12 +1,15 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
 import { useCompetition } from '../context/CompetitionContext';
-import { useAuth, ROLES } from '../context/AuthContext';
+import { useAuth, ROLES, getDefaultLanding } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { getEffectiveServiceFlag } from '../utils/scheduleUtils';
 import {
   buildNetworkDirectoryData,
   buildNetworkHubLinks,
   getNetworkTheme,
+  isUserLockedToOwnNetwork,
+  canUserAccessNetworkHub,
+  getVisibleDirectoryCards,
 } from '../utils/networkHubUtils';
 import aboutHeroBg from '../assets/about-hero-bg.webp';
 import {
@@ -84,6 +87,39 @@ const NetworkHub = ({ setCurrentPath, currentPath = '' }) => {
     return matched?.network || '';
   }, [user, schools]);
 
+  const isNetworkLockedUser = isUserLockedToOwnNetwork({
+    user,
+    roleTier: userTier,
+    userNetworkName,
+  });
+
+  const isBlockedOtherNetwork =
+    isNetworkLockedUser &&
+    Boolean(selectedNetworkParam) &&
+    !canUserAccessNetworkHub({
+      user,
+      roleTier: userTier,
+      targetNetwork: selectedNetworkParam,
+      userNetworkName,
+    });
+
+  const visibleFallbackCards = useMemo(
+    () =>
+      getVisibleDirectoryCards({
+        cards: allCards,
+        user,
+        roleTier: userTier,
+        userNetworkName,
+      }),
+    [allCards, user, userTier, userNetworkName]
+  );
+
+  useEffect(() => {
+    if (isNetworkLockedUser && !selectedNetworkParam && userNetworkName) {
+      setCurrentPath(buildNetworkHubLinks(userNetworkName).hub);
+    }
+  }, [isNetworkLockedUser, selectedNetworkParam, userNetworkName, setCurrentPath]);
+
   const filteredSchools = useMemo(() => {
     const list = card?.schoolsList || [];
     const q = schoolSearch.trim().toLowerCase();
@@ -95,6 +131,47 @@ const NetworkHub = ({ setCurrentPath, currentPath = '' }) => {
         String(s.district || '').toLowerCase().includes(q)
     );
   }, [card, schoolSearch]);
+
+  // Strict Access Denied guard for locked users attempting to view another network via URL
+  if (isBlockedOtherNetwork) {
+    return (
+      <div className="w-full py-10 px-2 flex items-center justify-center font-trirong">
+        <section className="w-full max-w-xl rounded-4xl bg-white/80 backdrop-blur-xl border border-rose-200/90 ring-1 ring-inset ring-white/70 shadow-[0_20px_50px_-16px_rgba(225,29,72,0.2)] p-7 sm:p-9 text-center space-y-5">
+          <div className="w-16 h-16 mx-auto rounded-3xl bg-gradient-to-br from-rose-500 to-amber-500 text-white shadow-lg shadow-rose-500/25 flex items-center justify-center">
+            <Lock className="w-8 h-8" />
+          </div>
+          <div className="space-y-2">
+            <h1 className="text-xl sm:text-2xl font-extrabold font-prompt text-slate-900">
+              ไม่อนุญาตให้เข้าดูข้อมูลกลุ่มเครือข่ายอื่น
+            </h1>
+            <p className="text-sm text-slate-600 font-sarabun leading-relaxed">
+              บัญชีของท่านสังกัดกลุ่มเครือข่าย{' '}
+              <strong className="text-slate-900 font-prompt">"{userNetworkName}"</strong>{' '}
+              ระบบจำกัดสิทธิ์การเข้าถึงเฉพาะเครือข่ายในสังกัดเท่านั้นเพื่อความปลอดภัยของข้อมูล
+            </p>
+          </div>
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-1">
+            <button
+              type="button"
+              onClick={() => setCurrentPath(buildNetworkHubLinks(userNetworkName).hub)}
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white text-xs sm:text-sm font-bold font-prompt shadow-md shadow-emerald-500/20 transition-all cursor-pointer"
+            >
+              <Building2 className="w-4 h-4 shrink-0" />
+              <span>ไปหน้าเครือข่ายของฉัน ({userNetworkName})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setCurrentPath(getDefaultLanding(user))}
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs sm:text-sm font-bold font-prompt shadow-xs transition-colors cursor-pointer"
+            >
+              <ArrowRight className="w-4 h-4 shrink-0" />
+              <span>ไปพื้นที่ทำงานของฉัน</span>
+            </button>
+          </div>
+        </section>
+      </div>
+    );
+  }
 
   // Fallback directory when ?network= is missing or not found
   if (!card) {
@@ -123,7 +200,7 @@ const NetworkHub = ({ setCurrentPath, currentPath = '' }) => {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5">
-            {allCards.map((c) => (
+            {visibleFallbackCards.map((c) => (
               <button
                 key={c.netName}
                 type="button"
@@ -177,8 +254,6 @@ const NetworkHub = ({ setCurrentPath, currentPath = '' }) => {
   const links = buildNetworkHubLinks(netName);
   const netTheme = getNetworkTheme(netName);
   const isMyNetwork = Boolean(user) && userNetworkName === netName;
-  const isDifferentNetwork =
-    Boolean(user) && Boolean(userNetworkName) && userNetworkName !== netName && userTier < 3;
   const canOpenWorkspace = userTier >= 3 || (userTier === 2 && isMyNetwork);
   const isSchoolInThisNet = userTier === 1 && canRegisterSchool && isMyNetwork;
 
@@ -277,7 +352,7 @@ const NetworkHub = ({ setCurrentPath, currentPath = '' }) => {
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-white/95 hover:bg-white text-[#0369A1] hover:text-[#075985] border-2 border-[#38BDF8]/80 ring-2 ring-white/50 shadow-[0_8px_22px_rgba(3,105,161,0.28)] hover:-translate-y-0.5 text-xs sm:text-sm font-extrabold transition-all cursor-pointer whitespace-nowrap"
             >
               <ArrowLeft className="w-4 h-4" />
-              <span>เลือกกลุ่มเครือข่ายอื่น</span>
+              <span>{isNetworkLockedUser ? 'กลับหน้าหลัก' : 'เลือกกลุ่มเครือข่ายอื่น'}</span>
             </button>
           </div>
         </div>
@@ -340,25 +415,6 @@ const NetworkHub = ({ setCurrentPath, currentPath = '' }) => {
             </span>
           )}
         </div>
-
-        {/* Mismatched Network Notice for logged-in lower-tier users */}
-        {isDifferentNetwork && (
-          <div className="rounded-3xl bg-amber-50/90 border border-amber-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-start gap-2.5 text-xs sm:text-sm text-amber-900 font-sarabun">
-              <Building2 className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
-              <p>
-                บัญชีของท่านสังกัดกลุ่มเครือข่าย <strong>{userNetworkName}</strong> (ขณะนี้กำลังเปิดดูข้อมูลของเครือข่าย <strong>{netName}</strong>)
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setCurrentPath(buildNetworkHubLinks(userNetworkName).hub)}
-              className="px-4 py-2 rounded-full bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold font-prompt shadow-xs transition-colors cursor-pointer shrink-0"
-            >
-              กลับไปเครือข่ายของฉัน →
-            </button>
-          </div>
-        )}
 
         {user ? (
           <div className="flex flex-wrap items-center gap-3">

@@ -80,6 +80,9 @@ import {
   getNetworkTheme,
   parseNetworkLabel,
   validateAccountNetworkMatch,
+  isUserLockedToOwnNetwork,
+  canUserAccessNetworkHub,
+  getVisibleDirectoryCards,
 } from '../utils/networkHubUtils';
 
 describe('computeAwardLevel (เกณฑ์เหรียญรางวัลระดับ สพฐ.)', () => {
@@ -860,6 +863,96 @@ describe('Firebase Auth Helpers & Published Results Projection (Batch 2)', () =>
         schools,
       }).ok
     ).toBe(true);
+  });
+
+  it('strictly locks network-scoped logged-in users to their own network directory & hub', () => {
+    const sampleCards = [
+      { netName: '1 ไตรมิตรสัมพันธ์' },
+      { netName: '2 ยศบดินทร์' },
+      { netName: '3 วารีราชเดช' },
+    ];
+    const netAdmin = { roles: ['network_admin'], network: '3 วารีราชเดช' };
+    const schoolAdmin = { roles: ['school_admin'], network: '3 วารีราชเดช' };
+    const districtAdmin = { roles: ['district_admin'], network: '' };
+    const superAdmin = { roles: ['super_admin'], network: '' };
+    const districtScorer = { roles: ['scorer'], network: '' };
+
+    // Guest (not logged in)
+    expect(isUserLockedToOwnNetwork({ user: null, roleTier: 0, userNetworkName: '' })).toBe(false);
+    expect(
+      canUserAccessNetworkHub({
+        user: null,
+        roleTier: 0,
+        targetNetwork: '1 ไตรมิตรสัมพันธ์',
+        userNetworkName: '',
+      })
+    ).toBe(true);
+    expect(
+      getVisibleDirectoryCards({ cards: sampleCards, user: null, roleTier: 0, userNetworkName: '' })
+    ).toHaveLength(3);
+
+    // Network admin (tier 2)
+    expect(
+      isUserLockedToOwnNetwork({ user: netAdmin, roleTier: 2, userNetworkName: '3 วารีราชเดช' })
+    ).toBe(true);
+    expect(
+      canUserAccessNetworkHub({
+        user: netAdmin,
+        roleTier: 2,
+        targetNetwork: '3 วารีราชเดช',
+        userNetworkName: '3 วารีราชเดช',
+      })
+    ).toBe(true);
+    expect(
+      canUserAccessNetworkHub({
+        user: netAdmin,
+        roleTier: 2,
+        targetNetwork: '1 ไตรมิตรสัมพันธ์',
+        userNetworkName: '3 วารีราชเดช',
+      })
+    ).toBe(false);
+    expect(
+      getVisibleDirectoryCards({
+        cards: sampleCards,
+        user: netAdmin,
+        roleTier: 2,
+        userNetworkName: '3 วารีราชเดช',
+      })
+    ).toEqual([{ netName: '3 วารีราชเดช' }]);
+
+    // School admin (tier 1)
+    expect(
+      isUserLockedToOwnNetwork({ user: schoolAdmin, roleTier: 1, userNetworkName: '3 วารีราชเดช' })
+    ).toBe(true);
+    expect(
+      getVisibleDirectoryCards({
+        cards: sampleCards,
+        user: schoolAdmin,
+        roleTier: 1,
+        userNetworkName: '3 วารีราชเดช',
+      })
+    ).toEqual([{ netName: '3 วารีราชเดช' }]);
+
+    // District & Super Admins (tier 3 & 4)
+    expect(
+      isUserLockedToOwnNetwork({ user: districtAdmin, roleTier: 3, userNetworkName: '3 วารีราชเดช' })
+    ).toBe(false);
+    expect(
+      isUserLockedToOwnNetwork({ user: superAdmin, roleTier: 4, userNetworkName: '3 วารีราชเดช' })
+    ).toBe(false);
+    expect(
+      getVisibleDirectoryCards({
+        cards: sampleCards,
+        user: districtAdmin,
+        roleTier: 3,
+        userNetworkName: '3 วารีราชเดช',
+      })
+    ).toHaveLength(3);
+
+    // District scorer (tier 1, no network)
+    expect(
+      isUserLockedToOwnNetwork({ user: districtScorer, roleTier: 1, userNetworkName: '' })
+    ).toBe(false);
   });
 });
 
