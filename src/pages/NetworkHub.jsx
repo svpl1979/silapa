@@ -84,6 +84,18 @@ const NetworkHub = ({ setCurrentPath, currentPath = '' }) => {
     return matched?.network || '';
   }, [user, schools]);
 
+  const filteredSchools = useMemo(() => {
+    const list = card?.schoolsList || [];
+    const q = schoolSearch.trim().toLowerCase();
+    if (!q) return list;
+    return list.filter(
+      (s) =>
+        String(s.name || '').toLowerCase().includes(q) ||
+        String(s.id || '').toLowerCase().includes(q) ||
+        String(s.district || '').toLowerCase().includes(q)
+    );
+  }, [card, schoolSearch]);
+
   // Fallback directory when ?network= is missing or not found
   if (!card) {
     return (
@@ -189,17 +201,6 @@ const NetworkHub = ({ setCurrentPath, currentPath = '' }) => {
   const dateDisplay = status.competitionDateText || 'รอเครือข่ายกำหนดวันแข่งขัน';
   const timeDisplay = status.competitionTimeText || (isActive ? '๐๘.๓๐ – ๑๖.๓๐ น.' : 'รอระบุเวลา');
   const venueDisplay = status.venueName || (isActive ? 'สนามแข่งประจำกลุ่มเครือข่าย' : 'รอระบุสนามแข่ง');
-
-  const filteredSchools = useMemo(() => {
-    const q = schoolSearch.trim().toLowerCase();
-    if (!q) return schoolsList;
-    return schoolsList.filter(
-      (s) =>
-        String(s.name || '').toLowerCase().includes(q) ||
-        String(s.id || '').toLowerCase().includes(q) ||
-        String(s.district || '').toLowerCase().includes(q)
-    );
-  }, [schoolsList, schoolSearch]);
 
   return (
     <div className="w-full py-2 sm:py-4 px-1 sm:px-2 space-y-6 font-trirong">
