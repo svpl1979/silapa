@@ -14,6 +14,7 @@ import {
 import CompetitionPrintModal from '../components/CompetitionPrintModal';
 import SystemLocksControl from '../components/SystemLocksControl';
 import { getNetworkScheduleStatus } from '../utils/scheduleUtils';
+import { clearNetworkTestData } from '../firebase/firestore';
 import {
   COMPETITION_GROUPS,
   GROUP_VENUE_MAP,
@@ -35,6 +36,7 @@ const DistrictManagement = ({ setCurrentPath, currentPath }) => {
     addNetworkGroup, deleteNetworkGroup,
     addCompetition, updateCompetition, deleteCompetition,
     toggleCompetitionEnabled, toggleCompetitionDirectDistrictReg, bulkToggleCompetitionsEnabled,
+    reloadData,
   } = useCompetition();
 
   const {
@@ -287,6 +289,56 @@ const DistrictManagement = ({ setCurrentPath, currentPath }) => {
       addToast(`ล้างค่าสถานะกลุ่มเครือข่าย "${net}" กลับเป็น "รอเปิด" เรียบร้อยแล้ว`, 'info');
     } catch (err) {
       addToast(err?.message || 'ไม่สามารถล้างค่าสถานะกลุ่มเครือข่ายได้', 'error');
+    } finally {
+      setTogglingNetwork('');
+    }
+  };
+
+  const handleClearNetworkTestData = async (net, netRegCount = 0, netDistrictCount = 0) => {
+    if (!isSuperAdmin) return;
+    const confirmPhrase = 'ล้างข้อมูลเครือข่าย';
+    const firstOk = await confirmDialog({
+      title: `ล้างข้อมูลทดสอบเฉพาะ "${net}"`,
+      message: [
+        `ระบบจะลบข้อมูลทดสอบทั้งหมดของกลุ่มเครือข่าย "${net}" เท่านั้น:`,
+        `• รายชื่อผู้สมัคร/นักเรียน-ครูระดับเครือข่าย (${netRegCount} ทีม)`,
+        `• ตัวแทนที่โอนไประดับเขตฯ (${netDistrictCount} ทีม)`,
+        '• ผลคะแนน ผลประกาศ คำร้อง เกียรติบัตรที่ออกแล้ว และตารางแข่งของเครือข่ายนี้',
+        '• รีเซ็ตสถานะและกรอบเวลาของเครือข่ายนี้กลับเป็นค่าเริ่มต้น "รอเปิด"',
+        '',
+        'ไม่กระทบกลุ่มเครือข่ายอื่น และเก็บข้อมูลโรงเรียน, บัญชีแอดมิน, รายการแข่งขัน, แม่แบบเกียรติบัตร และ Google Drive ไว้ครบทั้งหมดครับ',
+      ].join('\n'),
+      confirmText: 'ไปขั้นยืนยันรหัสคำสั่ง',
+      variant: 'danger',
+    });
+    if (!firstOk) return;
+
+    const typed = await promptDialog({
+      title: `ยืนยันความปลอดภัยชั้นที่ 2 (${net})`,
+      message: `พิมพ์คำว่า "${confirmPhrase}" ให้ตรงทุกตัวอักษรเพื่อยืนยันการล้างข้อมูลทดสอบของกลุ่มเครือข่าย "${net}"`,
+      placeholder: confirmPhrase,
+      confirmText: 'ยืนยันล้างข้อมูลทดสอบ',
+      cancelText: 'ยกเลิก',
+    });
+    if (typed === null) return;
+    if (String(typed).trim() !== confirmPhrase) {
+      addToast(`ข้อความยืนยันไม่ตรงกับ "${confirmPhrase}" จึงยกเลิกการล้างข้อมูล`, 'warning');
+      return;
+    }
+
+    setTogglingNetwork(net);
+    try {
+      const res = await clearNetworkTestData(net, {
+        resetSchedule: true,
+        currentSettings: settings,
+      });
+      await reloadData();
+      addToast(
+        `ล้างข้อมูลทดสอบของกลุ่มเครือข่าย "${net}" เรียบร้อยแล้ว (${res.totalDeleted.toLocaleString()} รายการ) และรีเซ็ตเป็น "รอเปิด"`,
+        'success'
+      );
+    } catch (err) {
+      addToast(err?.message || `ไม่สามารถล้างข้อมูลทดสอบของกลุ่มเครือข่าย "${net}" ได้`, 'error');
     } finally {
       setTogglingNetwork('');
     }
@@ -1287,10 +1339,22 @@ const DistrictManagement = ({ setCurrentPath, currentPath }) => {
                             disabled={togglingNetwork === net || togglingNetwork === 'ALL'}
                             onClick={() => handleResetNetworkScheduleCard(net)}
                             className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-slate-100 text-slate-600 border border-slate-200 text-[11px] font-bold font-prompt disabled:opacity-60 cursor-pointer transition-colors"
-                            title="ล้างค่ากรอบเวลาและกลับเป็นค่าเริ่มต้น รอเปิด"
+                            title="ล้างค่ากรอบเวลาและกลับเป็นค่าเริ่มต้น รอเปิด (ไม่ลบรายชื่อ)"
                           >
                             <RotateCcw className="w-3 h-3" />
                             <span>ล้างค่า</span>
+                          </button>
+                        )}
+                        {isSuperAdmin && (
+                          <button
+                            type="button"
+                            disabled={togglingNetwork === net || togglingNetwork === 'ALL'}
+                            onClick={() => handleClearNetworkTestData(net, netRegCount, netDistrictCount)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold font-prompt disabled:opacity-60 cursor-pointer transition-colors"
+                            title="ล้างรายชื่อผู้สมัคร นักเรียน คะแนน และผลทดสอบเฉพาะเครือข่ายนี้ (ยืนยัน 2 ชั้น)"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                            <span>{togglingNetwork === net ? 'กำลังล้าง...' : 'ล้างข้อมูลทดสอบ'}</span>
                           </button>
                         )}
                       </div>

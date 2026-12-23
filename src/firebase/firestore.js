@@ -2091,3 +2091,116 @@ export const clearTestCompetitionData = async ({
   };
 };
 
+// ─── PER-NETWORK SAFE TEST-DATA RESET (Super Admin) ──────────────────────────
+export const filterNetworkScopedKeys = (itemsMap = {}, networkName = '') => {
+  const cleanNet = String(networkName || '').trim();
+  if (!cleanNet || !itemsMap || typeof itemsMap !== 'object') return [];
+  const prefix = `network__${cleanNet}__`;
+  return Object.keys(itemsMap).filter((k) => k.startsWith(prefix));
+};
+
+const deleteNetworkDocsInBatches = async (colName, networkName, batchSize = 400) => {
+  const snap = await getDocs(
+    query(collection(db, colName), where('network', '==', networkName))
+  );
+  if (snap.empty) return 0;
+  let deleted = 0;
+  for (let i = 0; i < snap.docs.length; i += batchSize) {
+    const slice = snap.docs.slice(i, i + batchSize);
+    const batch = writeBatch(db);
+    slice.forEach((d) => batch.delete(d.ref));
+    await batch.commit();
+    deleted += slice.length;
+  }
+  return deleted;
+};
+
+const removeScopedKeysFromSettingsDoc = async (docId, networkName) => {
+  const ref = doc(db, 'settings', docId);
+  const snap = await getDoc(ref);
+  if (!snap.exists()) return 0;
+  const items = snap.data()?.items || {};
+  const matchedKeys = filterNetworkScopedKeys(items, networkName);
+  if (matchedKeys.length === 0) return 0;
+  const itemDeletes = {};
+  matchedKeys.forEach((k) => {
+    itemDeletes[k] = deleteField();
+  });
+  await setDoc(ref, { items: itemDeletes, updatedAt: serverTimestamp() }, { merge: true });
+  return matchedKeys.length;
+};
+
+export const clearNetworkTestData = async (
+  networkName,
+  { resetSchedule = true, currentSettings = null } = {}
+) => {
+  const cleanNet = String(networkName || '').trim();
+  if (!cleanNet) {
+    throw new Error('กรุณาระบุชื่อกลุ่มเครือข่ายที่ต้องการล้างข้อมูลทดสอบ');
+  }
+
+  const deletedCounts = {};
+  let removedWorkflowKeys = 0;
+  let removedScheduleKeys = 0;
+
+  const lsMap = {
+    networkRegistrations: LS_KEYS.NETWORK_REGISTRATIONS,
+    networkResults: LS_KEYS.NETWORK_RESULTS,
+    participants: LS_KEYS.PARTICIPANTS,
+    results: LS_KEYS.RESULTS,
+    publishedResults: LS_KEYS.PUBLISHED_RESULTS,
+  };
+
+  if (isMockFirebase || !db) {
+    TEST_DATA_RESET_COLLECTIONS.forEach((colName) => {
+      const key = lsMap[colName];
+      if (!key) {
+        deletedCounts[colName] = 0;
+        return;
+      }
+      const existing = getLS(key, []);
+      if (!Array.isArray(existing)) {
+        deletedCounts[colName] = 0;
+        return;
+      }
+      const kept = existing.filter((item) => String(item?.network || '').trim() !== cleanNet);
+      deletedCounts[colName] = existing.length - kept.length;
+      setLS(key, kept);
+    });
+  } else {
+    for (const colName of TEST_DATA_RESET_COLLECTIONS) {
+      deletedCounts[colName] = await deleteNetworkDocsInBatches(colName, cleanNet);
+    }
+
+    const [wfRemoved, schedRemoved] = await Promise.all([
+      removeScopedKeysFromSettingsDoc('scoring_workflows', cleanNet),
+      removeScopedKeysFromSettingsDoc('competition_schedules', cleanNet),
+    ]);
+    removedWorkflowKeys = wfRemoved;
+    removedScheduleKeys = schedRemoved;
+
+    Object.values(lsMap).forEach((lsKey) => {
+      const existing = getLS(lsKey, []);
+      if (Array.isArray(existing)) {
+        setLS(
+          lsKey,
+          existing.filter((item) => String(item?.network || '').trim() !== cleanNet)
+        );
+      }
+    });
+  }
+
+  if (resetSchedule) {
+    await saveNetworkScheduleEntry(cleanNet, null, currentSettings || null);
+  }
+
+  const totalDeleted = Object.values(deletedCounts).reduce((sum, n) => sum + Number(n || 0), 0);
+  return {
+    networkName: cleanNet,
+    deletedCounts,
+    removedWorkflowKeys,
+    removedScheduleKeys,
+    totalDeleted,
+  };
+};
+

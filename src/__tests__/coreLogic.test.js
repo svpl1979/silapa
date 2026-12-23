@@ -12,6 +12,7 @@ import {
   serializeFirestoreValue,
   TEST_DATA_RESET_COLLECTIONS,
   PRESERVED_MASTER_COLLECTIONS,
+  filterNetworkScopedKeys,
 } from '../firebase/firestore';
 import {
   extractDriveFolderId,
@@ -1143,5 +1144,23 @@ describe('Safe test-data reset & lazy certificate fonts', () => {
     } finally {
       globalThis.document = prevDocument;
     }
+  });
+
+  it('matches only the target network keys in filterNetworkScopedKeys', () => {
+    const items = {
+      'network__1 ไตรมิตรสัมพันธ์__comp1': { confirmed: true },
+      'network__1 ไตรมิตรสัมพันธ์__comp2': { published: true },
+      'network__10 กุดชุม__comp1': { confirmed: true },
+      'network__2 ยศบดินทร์__comp1': { confirmed: true },
+      'district__comp1': { confirmed: true },
+    };
+    expect(filterNetworkScopedKeys(items, '1 ไตรมิตรสัมพันธ์')).toEqual([
+      'network__1 ไตรมิตรสัมพันธ์__comp1',
+      'network__1 ไตรมิตรสัมพันธ์__comp2',
+    ]);
+    expect(filterNetworkScopedKeys(items, '10 กุดชุม')).toEqual([
+      'network__10 กุดชุม__comp1',
+    ]);
+    expect(filterNetworkScopedKeys(items, '')).toEqual([]);
   });
 });
