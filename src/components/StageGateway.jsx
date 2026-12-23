@@ -716,43 +716,36 @@ const StageGateway = ({ setCurrentPath, onEnterStage }) => {
                       handleNetworkCardClick(netName);
                     }
                   }}
-                  className={
-                    isActive
-                      ? `group relative overflow-hidden rounded-4xl p-4 sm:p-5 bg-white/80 hover:bg-white/95 backdrop-blur-xl border-2 ${
-                          isMine
-                            ? 'border-amber-400 ring-2 ring-amber-200/60'
-                            : netTheme.cardBorderActive
-                        } ${netTheme.cardShadowActive} hover:-translate-y-1 transition-all duration-300 flex flex-col justify-between gap-3 cursor-pointer`
-                      : `group relative overflow-hidden rounded-4xl p-4 sm:p-5 bg-white/48 hover:bg-white/72 backdrop-blur-md border ${
-                          isMine
-                            ? 'border-amber-400/90 ring-2 ring-amber-200/50 opacity-95'
-                            : 'border-white/75 ring-1 ring-inset ring-slate-200/60 opacity-75 hover:opacity-95'
-                        } transition-all duration-300 flex flex-col justify-between gap-3 cursor-pointer`
-                  }
+                  className={`group relative overflow-hidden rounded-3xl p-4 sm:p-5 backdrop-blur-xl border-2 transition-all duration-300 flex flex-col justify-between gap-3 cursor-pointer hover:-translate-y-1 ${netTheme.cardBg} ${
+                    isMine
+                      ? 'border-amber-400 ring-2 ring-amber-200/70'
+                      : isActive
+                        ? netTheme.cardBorderActive
+                        : netTheme.cardBorder
+                  } ${isActive ? netTheme.cardShadowActive : netTheme.cardShadow}`}
                 >
-                  <div className="space-y-3">
+                  {/* Decorative color glow orb */}
+                  <div
+                    className={`pointer-events-none absolute -top-10 -right-10 w-28 h-28 rounded-full blur-2xl transition-transform duration-300 group-hover:scale-125 ${netTheme.orbGlow}`}
+                  />
+
+                  <div className="relative z-10 space-y-3">
                     {/* Row 1: Number Badge + Network No. + Status Pill */}
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2.5 min-w-0">
                         <div
-                          className={`w-10 h-10 rounded-2xl font-extrabold font-prompt text-sm flex items-center justify-center shrink-0 transition-transform ${
-                            isActive
-                              ? `bg-gradient-to-br ${netTheme.emblemGradient} text-white shadow-md group-hover:scale-105`
-                              : 'bg-slate-200/90 text-slate-500'
-                          }`}
+                          className={`w-11 h-11 rounded-2xl font-extrabold text-base flex items-center justify-center shrink-0 transition-transform bg-gradient-to-br ${netTheme.emblemGradient} text-white shadow-md ring-2 ring-white/80 group-hover:scale-105`}
                         >
-                          {numberBadge || <Building2 className="w-4 h-4" />}
+                          {numberBadge || <Building2 className="w-5 h-5" />}
                         </div>
                         <div className="flex items-center gap-1.5 flex-wrap min-w-0">
                           <span
-                            className={`text-xs font-bold font-prompt leading-tight whitespace-nowrap ${
-                              isActive ? netTheme.accentText : 'text-slate-400'
-                            }`}
+                            className={`text-xs font-extrabold leading-tight whitespace-nowrap ${netTheme.accentText}`}
                           >
                             เครือข่ายที่ {numberBadge || '-'}
                           </span>
                           {isMine && (
-                            <span className="px-1.5 py-0.5 rounded-full bg-amber-300 text-slate-900 text-[9.5px] font-extrabold font-prompt whitespace-nowrap">
+                            <span className="px-1.5 py-0.5 rounded-full bg-amber-300 text-slate-900 text-[9.5px] font-extrabold whitespace-nowrap">
                               ของฉัน
                             </span>
                           )}
@@ -761,7 +754,7 @@ const StageGateway = ({ setCurrentPath, onEnterStage }) => {
 
                       {isActive ? (
                         <span
-                          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold font-prompt border shrink-0 whitespace-nowrap ${status.stageMeta.badgeClass}`}
+                          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10.5px] font-bold border shrink-0 whitespace-nowrap shadow-2xs ${status.stageMeta.badgeClass}`}
                         >
                           <span className="relative flex h-1.5 w-1.5 shrink-0">
                             {(stageId === 'competing' || stageId === 'registering') && (
@@ -772,7 +765,7 @@ const StageGateway = ({ setCurrentPath, onEnterStage }) => {
                           <span>{status.stageMeta.label}</span>
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold font-prompt border bg-slate-100/90 text-slate-500 border-slate-200/90 shrink-0 whitespace-nowrap">
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10.5px] font-bold border bg-white/90 text-slate-600 border-slate-200/90 shadow-2xs shrink-0 whitespace-nowrap">
                           <Lock className="w-2.5 h-2.5 shrink-0" />
                           <span>รอเปิด</span>
                         </span>
@@ -780,19 +773,13 @@ const StageGateway = ({ setCurrentPath, onEnterStage }) => {
                     </div>
 
                     {/* Row 2: Full Network Name (Never Truncated) */}
-                    <h3
-                      className={`text-[15px] sm:text-base font-extrabold font-prompt leading-snug break-words ${
-                        isActive
-                          ? 'text-slate-900 transition-colors'
-                          : 'text-slate-600 group-hover:text-slate-800'
-                      }`}
-                    >
+                    <h3 className="text-base sm:text-lg font-extrabold text-slate-900 leading-snug break-words">
                       {displayName}
                     </h3>
 
                     {/* Matched School Badge when searching by school name */}
                     {matchedSchools.length > 0 && networkSearch.trim() && (
-                      <div className="px-2.5 py-1.5 rounded-2xl bg-blue-50/90 border border-blue-200 text-[10.5px] font-sarabun text-blue-900 flex items-center gap-1.5">
+                      <div className="px-2.5 py-1.5 rounded-2xl bg-white/90 border border-blue-200 text-[10.5px] text-blue-900 flex items-center gap-1.5 shadow-2xs">
                         <School className="w-3 h-3 text-blue-600 shrink-0" />
                         <span className="truncate font-semibold">
                           พบโรงเรียน: {matchedSchools[0].name}
@@ -803,28 +790,28 @@ const StageGateway = ({ setCurrentPath, onEnterStage }) => {
 
                     {/* Date / Time / Venue frosted box */}
                     <div
-                      className={`rounded-2xl px-3.5 py-2.5 space-y-1.5 text-xs font-sarabun leading-relaxed border ${
+                      className={`rounded-2xl px-3.5 py-2.5 space-y-1.5 text-xs leading-relaxed border ${
                         isActive
-                          ? `${netTheme.softBox} text-slate-700`
-                          : 'bg-white/50 border-white/80 text-slate-400'
+                          ? 'bg-white/85 border-white text-slate-700 shadow-2xs'
+                          : 'bg-white/75 border-white/90 text-slate-600'
                       }`}
                     >
                       <div className="flex items-start gap-1.5 min-w-0">
-                        <Calendar className={`w-3.5 h-3.5 shrink-0 mt-0.5 ${isActive ? netTheme.accentText : 'text-slate-400'}`} />
+                        <Calendar className={`w-3.5 h-3.5 shrink-0 mt-0.5 ${netTheme.accentText}`} />
                         <span className="font-semibold break-words">{dateDisplay}</span>
                       </div>
                       <div className="flex items-center gap-1.5 min-w-0">
-                        <Clock className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-sky-600' : 'text-slate-400'}`} />
+                        <Clock className="w-3.5 h-3.5 shrink-0 text-sky-600" />
                         <span>{timeDisplay}</span>
                       </div>
                       <div className="flex items-start gap-1.5 min-w-0">
-                        <MapPin className={`w-3.5 h-3.5 shrink-0 mt-0.5 ${isActive ? 'text-rose-500' : 'text-slate-400'}`} />
+                        <MapPin className="w-3.5 h-3.5 shrink-0 mt-0.5 text-rose-500" />
                         <span className="line-clamp-2 break-words">{venueDisplay}</span>
                       </div>
                     </div>
 
                     {isActive && status.networkAnnouncement && (
-                      <div className="px-2.5 py-1 rounded-xl bg-amber-50/90 border border-amber-200/80 text-[10.5px] font-sarabun text-amber-900 flex items-center gap-1.5">
+                      <div className="px-2.5 py-1 rounded-xl bg-amber-50/95 border border-amber-200/80 text-[10.5px] text-amber-900 flex items-center gap-1.5">
                         <Megaphone className="w-3 h-3 text-amber-600 shrink-0" />
                         <span className="truncate">{status.networkAnnouncement}</span>
                       </div>
@@ -832,27 +819,27 @@ const StageGateway = ({ setCurrentPath, onEnterStage }) => {
                   </div>
 
                   {/* Footer */}
-                  <div className={`pt-2 border-t flex items-center justify-between text-[11px] ${isActive ? 'border-emerald-100/80' : 'border-white/70'}`}>
-                    <div className={`flex items-center gap-2 font-sarabun ${isActive ? 'text-slate-600' : 'text-slate-400'}`}>
-                      <span className="inline-flex items-center gap-1">
-                        <School className={`w-3 h-3 ${isActive ? 'text-blue-500' : 'text-slate-400'}`} />
+                  <div className={`relative z-10 pt-2.5 border-t ${netTheme.dividerBorder} flex items-center justify-between gap-2 text-[11px]`}>
+                    <div className="flex items-center gap-2 text-slate-700 font-semibold">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/85 border border-white shadow-2xs">
+                        <School className={`w-3 h-3 ${netTheme.accentText}`} />
                         <span>{schoolCount} รร.</span>
                       </span>
-                      <span className="inline-flex items-center gap-1">
-                        <Users className={`w-3 h-3 ${isActive ? 'text-emerald-600' : 'text-slate-400'}`} />
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/85 border border-white shadow-2xs">
+                        <Users className="w-3 h-3 text-emerald-600" />
                         <span>{teamCount} ทีม</span>
                       </span>
                     </div>
 
                     {isActive ? (
-                      <span className={`inline-flex items-center gap-0.5 font-bold font-prompt ${netTheme.accentText} group-hover:underline`}>
+                      <span className={`inline-flex items-center gap-1 px-3 py-1 rounded-full font-bold transition-all shrink-0 ${netTheme.ctaPill}`}>
                         <span>เข้าศูนย์</span>
                         <ArrowRight className="w-3 h-3 group-hover:translate-x-0.5 transition-transform" />
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-0.5 font-bold font-prompt text-slate-500 group-hover:text-slate-700 text-[10.5px]">
+                      <span className={`inline-flex items-center gap-1 px-3 py-1 rounded-full font-bold border shadow-2xs transition-all shrink-0 ${netTheme.softPill}`}>
                         <span>เข้าดู / เปิดระบบ</span>
-                        <ArrowRight className="w-2.5 h-2.5" />
+                        <ArrowRight className="w-3 h-3 group-hover:translate-x-0.5 transition-transform" />
                       </span>
                     )}
                   </div>
