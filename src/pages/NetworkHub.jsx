@@ -8,6 +8,7 @@ import {
   buildNetworkHubLinks,
   getNetworkTheme,
 } from '../utils/networkHubUtils';
+import aboutHeroBg from '../assets/about-hero-bg.webp';
 import {
   ArrowLeft,
   ArrowRight,
@@ -203,94 +204,102 @@ const NetworkHub = ({ setCurrentPath, currentPath = '' }) => {
   return (
     <div className="w-full py-2 sm:py-4 px-1 sm:px-2 space-y-6 font-trirong">
       {/* ========================================================= */}
-      {/* HERO: NETWORK HUB GLASS BANNER                            */}
+      {/* HERO: NETWORK HUB BANNER (MATCHING ABOUT PAGE ARTWORK)    */}
       {/* ========================================================= */}
-      <section
-        className={`relative overflow-hidden rounded-4xl backdrop-blur-2xl border ring-1 ring-inset px-5 py-6 sm:px-8 sm:py-8 transition-all ${
-          isActive
-            ? `bg-gradient-to-br ${netTheme.heroGradient} text-white border-white/35 ring-white/25 ${netTheme.heroShadow}`
-            : 'bg-gradient-to-br from-slate-600/82 via-slate-700/80 to-indigo-900/78 text-white border-white/30 ring-white/20 shadow-[0_20px_50px_-16px_rgba(15,23,42,0.28)]'
-        }`}
-      >
-        <div className="pointer-events-none absolute -top-24 -right-20 w-72 h-72 rounded-full bg-white/15 blur-3xl" />
-        <div className="pointer-events-none absolute -bottom-24 -left-16 w-72 h-72 rounded-full bg-sky-300/20 blur-3xl" />
+      <section className="relative overflow-hidden rounded-4xl text-white border border-sky-200/80 shadow-[0_20px_50px_-15px_rgba(2,132,199,0.34)] px-6 py-7 sm:px-10 sm:py-9 transition-all">
+        {/* Full-bleed custom Thai orchid & gold wave background artwork */}
+        <img
+          src={aboutHeroBg}
+          alt=""
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 w-full h-full object-cover object-bottom select-none"
+        />
+        {/* Subtle left-side readability scrim behind white title text */}
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#0B5ED7]/34 via-[#0284C7]/14 to-transparent" />
 
-        {/* Top Row: Back Button Only */}
-        <div className="relative z-10 flex items-center justify-start mb-5">
-          <button
-            type="button"
-            onClick={() => setCurrentPath('/')}
-            className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-white/18 hover:bg-white/28 text-white border border-white/35 text-xs sm:text-sm font-bold font-prompt backdrop-blur-xs transition-colors cursor-pointer"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            <span>เลือกกลุ่มเครือข่ายอื่น</span>
-          </button>
-        </div>
-
-        {/* Main Identity */}
-        <div className="relative z-10 flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-5">
-          <div className={`w-16 h-16 sm:w-20 sm:h-20 rounded-3xl bg-white/95 ${isActive ? netTheme.emblemText : 'text-slate-600'} font-prompt font-black text-2xl sm:text-3xl shadow-lg ring-4 ring-white/35 flex items-center justify-center shrink-0`}>
-            {numberBadge || <Building2 className="w-8 h-8" />}
-          </div>
-          <div className="space-y-1.5 min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1 px-3 py-0.5 rounded-full bg-white/20 border border-white/30 text-[11px] font-bold font-prompt text-white">
-                <Sparkles className="w-3 h-3 text-amber-200" />
-                <span>กลุ่มเครือข่ายที่ {numberBadge || '-'}</span>
-              </span>
-
-              {isActive ? (
-                <span className={`inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-white/95 ${netTheme.accentText} text-[11px] font-extrabold font-prompt shadow-xs`}>
-                  <span className="relative flex h-2 w-2 shrink-0">
-                    {(stageId === 'competing' || stageId === 'registering') && (
-                      <span className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${status.stageMeta.dotClass}`} />
-                    )}
-                    <span className={`relative inline-flex rounded-full h-2 w-2 ${status.stageMeta.dotClass}`} />
-                  </span>
-                  <span>{status.stageMeta.label}</span>
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1 px-3 py-0.5 rounded-full bg-white/20 border border-white/35 text-white text-[11px] font-bold font-prompt">
-                  <Lock className="w-3 h-3" />
-                  <span>ยังไม่เปิดดำเนินการ</span>
-                </span>
-              )}
-
-              {isMyNetwork && (
-                <span className="inline-flex items-center gap-1 px-3 py-0.5 rounded-full bg-amber-300 text-slate-900 text-[11px] font-extrabold font-prompt shadow-xs">
-                  <span>เครือข่ายสังกัดของท่าน</span>
-                </span>
-              )}
+        {/* Main Identity + Glossy White Back Button */}
+        <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-6 min-w-0">
+            {/* Circular gold-bezel emblem matching About page */}
+            <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-full p-[3.5px] bg-gradient-to-br from-[#FDE68A] via-[#D97706] to-[#FEF08A] shadow-[0_8px_24px_rgba(15,44,103,0.32)] shrink-0">
+              <div className={`w-full h-full rounded-full bg-white ring-1 ring-white/80 flex items-center justify-center ${netTheme.emblemText} font-black text-3xl sm:text-4xl`}>
+                {numberBadge || <Building2 className="w-9 h-9" />}
+              </div>
             </div>
 
-            <h1 className="text-2xl sm:text-3xl md:text-4xl font-black font-prompt tracking-tight leading-snug">
-              {displayName}
-            </h1>
-            <p className="text-xs sm:text-sm text-white/90 font-sarabun">
-              ศูนย์ข้อมูลและบริการการแข่งขันระดับกลุ่มเครือข่าย • สำนักงานเขตพื้นที่การศึกษาประถมศึกษายโสธร เขต 1
-            </p>
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2 mb-2.5">
+                <span className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-[#0A58CA]/65 backdrop-blur-sm border border-white/65 text-xs sm:text-sm font-bold text-white shadow-xs">
+                  <Sparkles className="w-3.5 h-3.5 text-amber-200 shrink-0" />
+                  <span className="h-3.5 w-px bg-white/45" aria-hidden="true" />
+                  <span>กลุ่มเครือข่ายที่ {numberBadge || '-'}</span>
+                </span>
+
+                {isActive ? (
+                  <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/95 ${netTheme.accentText} text-xs font-extrabold shadow-xs`}>
+                    <span className="relative flex h-2 w-2 shrink-0">
+                      {(stageId === 'competing' || stageId === 'registering') && (
+                        <span className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${status.stageMeta.dotClass}`} />
+                      )}
+                      <span className={`relative inline-flex rounded-full h-2 w-2 ${status.stageMeta.dotClass}`} />
+                    </span>
+                    <span>{status.stageMeta.label}</span>
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0A4DA2]/55 backdrop-blur-sm border border-white/50 text-white text-xs font-bold shadow-xs">
+                    <Lock className="w-3 h-3 shrink-0" />
+                    <span>ยังไม่เปิดดำเนินการ</span>
+                  </span>
+                )}
+
+                {isMyNetwork && (
+                  <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-amber-300 text-slate-900 text-xs font-extrabold shadow-xs">
+                    <span>เครือข่ายสังกัดของท่าน</span>
+                  </span>
+                )}
+              </div>
+
+              <h1 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-tight leading-snug text-white drop-shadow-[0_2px_8px_rgba(12,74,110,0.45)] break-words">
+                {displayName}
+              </h1>
+              <div className="my-2 h-[1.5px] w-full max-w-xl bg-gradient-to-r from-white/80 via-white/45 to-transparent rounded-full" />
+              <p className="text-xs sm:text-sm lg:text-base font-semibold text-white/95 drop-shadow-[0_1px_4px_rgba(12,74,110,0.35)]">
+                ศูนย์ข้อมูลและบริการการแข่งขันระดับกลุ่มเครือข่าย • สำนักงานเขตพื้นที่การศึกษาประถมศึกษายโสธร เขต 1
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setCurrentPath('/')}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-white/95 hover:bg-white text-[#0369A1] hover:text-[#075985] border-2 border-[#38BDF8]/80 ring-2 ring-white/50 shadow-[0_8px_22px_rgba(3,105,161,0.28)] hover:-translate-y-0.5 text-xs sm:text-sm font-extrabold transition-all cursor-pointer whitespace-nowrap"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span>เลือกกลุ่มเครือข่ายอื่น</span>
+            </button>
           </div>
         </div>
 
         {/* Compact Meta Pills */}
-        <div className="relative z-10 mt-6 flex flex-wrap items-center gap-2 text-xs font-prompt">
-          <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white/15 backdrop-blur-md border border-white/25 text-white">
+        <div className="relative z-10 mt-6 flex flex-wrap items-center gap-2 text-xs">
+          <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#0A4DA2]/48 backdrop-blur-md border border-white/45 text-white shadow-2xs">
             <Calendar className="w-3.5 h-3.5 text-amber-200 shrink-0" />
             <span>{dateDisplay}</span>
           </span>
-          <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white/15 backdrop-blur-md border border-white/25 text-white">
+          <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#0A4DA2]/48 backdrop-blur-md border border-white/45 text-white shadow-2xs">
             <Clock className="w-3.5 h-3.5 text-sky-200 shrink-0" />
             <span>{timeDisplay}</span>
           </span>
-          <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white/15 backdrop-blur-md border border-white/25 text-white max-w-full">
+          <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#0A4DA2]/48 backdrop-blur-md border border-white/45 text-white shadow-2xs max-w-full">
             <MapPin className="w-3.5 h-3.5 text-rose-200 shrink-0" />
             <span className="truncate">{venueDisplay}</span>
           </span>
-          <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white/20 backdrop-blur-md border border-white/30 text-white font-bold">
+          <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#0A4DA2]/58 backdrop-blur-md border border-white/55 text-white font-bold shadow-2xs">
             <School className="w-3.5 h-3.5 shrink-0" />
             <span>{schoolCount} โรงเรียน</span>
           </span>
-          <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white/20 backdrop-blur-md border border-white/30 text-white font-bold">
+          <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#0A4DA2]/58 backdrop-blur-md border border-white/55 text-white font-bold shadow-2xs">
             <Users className="w-3.5 h-3.5 shrink-0" />
             <span>{teamCount} ทีมสมัคร</span>
           </span>
@@ -298,10 +307,10 @@ const NetworkHub = ({ setCurrentPath, currentPath = '' }) => {
 
         {/* Network Announcement Banner */}
         {status.networkAnnouncement && (
-          <div className="relative z-10 mt-4 px-4 py-2.5 rounded-2xl bg-amber-300/95 text-slate-900 border border-amber-200 flex items-start gap-2.5 text-xs sm:text-sm font-sarabun shadow-xs">
+          <div className="relative z-10 mt-4 px-4 py-2.5 rounded-2xl bg-amber-300/95 text-slate-900 border border-amber-200 flex items-start gap-2.5 text-xs sm:text-sm shadow-xs">
             <Megaphone className="w-4 h-4 text-amber-800 shrink-0 mt-0.5" />
             <div>
-              <span className="font-bold font-prompt mr-1.5">ประกาศประจำเครือข่าย:</span>
+              <span className="font-bold mr-1.5">ประกาศประจำเครือข่าย:</span>
               <span>{status.networkAnnouncement}</span>
             </div>
           </div>
