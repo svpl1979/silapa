@@ -14,6 +14,7 @@ import {
   formatCertNumber,
   getDefaultElementsForRole,
   buildCompetitionCertRecipients,
+  ensureCertificateFontsLoaded,
 } from '../utils/certCanvasUtils';
 import {
   Palette,
@@ -118,6 +119,10 @@ const CertificateDesigner = ({ setCurrentPath, currentPath }) => {
   const isNetworkScoped = (userTier === 2 || (!isAdminDesigner && canIssueCerts)) && Boolean(user?.network);
   const canManageDistrict = userTier >= 3 || (!isAdminDesigner && canIssueCerts && !user?.network);
   const canAccess = canIssueCerts;
+
+  useEffect(() => {
+    ensureCertificateFontsLoaded();
+  }, []);
 
   const [designScope, setDesignScope] = useState(() =>
     isNetworkScoped ? 'network' : 'district'

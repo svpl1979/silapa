@@ -39,13 +39,13 @@ import {
   getNetworkTheme,
 } from '../utils/networkHubUtils';
 import CompetitionRulesSection from './CompetitionRulesSection';
-import silapaEmblem from '../assets/silapa74-emblem.png';
-import mascotBoy from '../assets/home/mascot-boy.png';
-import mascotGirl from '../assets/home/mascot-girl.png';
-import trophyFlowers from '../assets/home/trophy-flowers.png';
-import iconMegaphone from '../assets/home/icon-megaphone.png';
-import iconCalendar from '../assets/home/icon-calendar.png';
-import iconChecklist from '../assets/home/icon-checklist.png';
+import silapaEmblem from '../assets/silapa74-emblem.webp';
+import mascotBoy from '../assets/home/mascot-boy.webp';
+import mascotGirl from '../assets/home/mascot-girl.webp';
+import trophyFlowers from '../assets/home/trophy-flowers.webp';
+import iconMegaphone from '../assets/home/icon-megaphone.webp';
+import iconCalendar from '../assets/home/icon-calendar.webp';
+import iconChecklist from '../assets/home/icon-checklist.webp';
 
 const WHITE_HALO_SHADOW = [
   '-1px -1px 0 #fff', '0 -1px 0 #fff', '1px -1px 0 #fff',

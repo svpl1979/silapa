@@ -8,6 +8,7 @@ import {
   saveDriveSecrets,
   stripLegacyDriveTokenFromSettings,
   exportFullDatabaseBackup,
+  clearTestCompetitionData,
 } from '../firebase/firestore';
 import {
   extractDriveFolderId,
@@ -21,7 +22,7 @@ import {
   Building2, Building, School, Trophy, Calendar, Radio, Sparkles, Award, Clock, ArrowRight, Eye, Check,
   Volume2, RefreshCw, UserCog, Users, UserCheck, Target,
   HardDrive, Copy, CheckCheck, ExternalLink, KeyRound, FolderOpen, Loader2, Code2,
-  Database, Download, PowerOff
+  Database, Download, PowerOff, Trash2, AlertTriangle
 } from 'lucide-react';
 import { getNetworkScheduleStatus } from '../utils/scheduleUtils';
 import SystemLocksControl from '../components/SystemLocksControl';
@@ -33,7 +34,7 @@ const Admin = ({ setCurrentPath }) => {
     reloadData, driveSecretToken, setDriveSecretToken,
     networkSchedules, systemLocks, closeAllOpenNetworks
   } = useCompetition();
-  const { addToast, confirmDialog } = useToast();
+  const { addToast, confirmDialog, promptDialog } = useToast();
   const { isSuperAdmin, user, allUsers } = useAuth();
   const [isSyncingFirestore, setIsSyncingFirestore] = useState(false);
   const [activeSection, setActiveSection] = useState('stage'); // 'stage' | 'locks' | 'general'
@@ -81,6 +82,10 @@ const Admin = ({ setCurrentPath }) => {
   const [isExportingBackup, setIsExportingBackup] = useState(false);
   const [lastBackupInfo, setLastBackupInfo] = useState(null);
   const [isClosingAllNetworks, setIsClosingAllNetworks] = useState(false);
+  const [resetIncludeCommittees, setResetIncludeCommittees] = useState(false);
+  const [resetCloseNetworks, setResetCloseNetworks] = useState(true);
+  const [isClearingTestData, setIsClearingTestData] = useState(false);
+  const [lastResetInfo, setLastResetInfo] = useState(null);
 
   const openNetworksCount = React.useMemo(() => {
     const names = (networkGroups || [])
@@ -275,6 +280,67 @@ const Admin = ({ setCurrentPath }) => {
       addToast(err?.message || 'ไม่สามารถสำรองฐานข้อมูลได้', 'error');
     } finally {
       setIsExportingBackup(false);
+    }
+  };
+
+  const handleClearTestData = async () => {
+    const confirmPhrase = 'ล้างข้อมูลทดสอบ';
+    const firstOk = await confirmDialog({
+      title: 'ล้างข้อมูลทดสอบก่อนเปิดรับสมัครจริง',
+      message: [
+        'ระบบจะลบข้อมูลทดสอบต่อไปนี้:',
+        '• รายชื่อผู้สมัครระดับเครือข่าย และตัวแทนระดับเขต',
+        '• คะแนน ผลประกาศ คำร้องขอแก้ไข และเกียรติบัตรที่ออกแล้ว',
+        resetIncludeCommittees ? '• รายชื่อคณะกรรมการตัดสิน' : null,
+        resetCloseNetworks ? '• ปิดสถานะทุกกลุ่มเครือข่ายกลับเป็น "รอเปิด"' : null,
+        '',
+        'ข้อมูลที่เก็บไว้ครบไม่ถูกลบ:',
+        '• รายชื่อโรงเรียน, 18 กลุ่มเครือข่าย, รายการแข่งขัน',
+        '• บัญชีผู้ใช้/แอดมินทั้งหมด, แม่แบบเกียรติบัตร, หน้าเกี่ยวกับ, ตั้งค่า Google Drive',
+        '',
+        'แนะนำให้กด "ดาวน์โหลดไฟล์สำรองฐานข้อมูล (.json)" ด้านบนเก็บไว้ก่อนดำเนินการครับ',
+      ]
+        .filter((line) => line !== null)
+        .join('\n'),
+      confirmText: 'ไปขั้นยืนยันรหัสคำสั่ง',
+      variant: 'danger',
+    });
+    if (!firstOk) return;
+
+    const typed = await promptDialog({
+      title: 'ยืนยันความปลอดภัยชั้นที่ 2',
+      message: `พิมพ์คำว่า "${confirmPhrase}" ให้ตรงทุกตัวอักษรเพื่อยืนยันการล้างข้อมูลทดสอบ`,
+      placeholder: confirmPhrase,
+      confirmText: 'ยืนยันล้างข้อมูลทดสอบ',
+      cancelText: 'ยกเลิก',
+    });
+    if (typed === null) return;
+    if (String(typed).trim() !== confirmPhrase) {
+      addToast(`ข้อความยืนยันไม่ตรงกับ "${confirmPhrase}" จึงยกเลิกการล้างข้อมูล`, 'warning');
+      return;
+    }
+
+    setIsClearingTestData(true);
+    try {
+      const res = await clearTestCompetitionData({
+        includeCommittees: resetIncludeCommittees,
+        resetNetworksToWait: resetCloseNetworks,
+        currentSettings: settings,
+      });
+      await reloadData();
+      setLastResetInfo({
+        at: new Date().toLocaleString('th-TH'),
+        totalDeleted: res.totalDeleted,
+        resetNetworksCount: res.resetNetworksCount,
+      });
+      addToast(
+        `ล้างข้อมูลทดสอบเรียบร้อยแล้ว (${res.totalDeleted.toLocaleString()} รายการ) พร้อมเปิดใช้งานจริง`,
+        'success'
+      );
+    } catch (err) {
+      addToast(err?.message || 'เกิดข้อผิดพลาดในการล้างข้อมูลทดสอบ', 'error');
+    } finally {
+      setIsClearingTestData(false);
     }
   };
 
@@ -1360,6 +1426,68 @@ const Admin = ({ setCurrentPath }) => {
                 {isExportingBackup
                   ? 'กำลังรวบรวมและสร้างไฟล์สำรอง...'
                   : 'ดาวน์โหลดไฟล์สำรองฐานข้อมูล (.json)'}
+              </span>
+            </button>
+          </div>
+
+          {/* Safe Test-Data Reset Card (Super Admin) */}
+          <div className="glass-panel p-6 rounded-3xl space-y-3.5 text-xs border border-rose-200/90 bg-white/95">
+            <h3 className="font-bold text-slate-800 text-sm font-prompt border-b border-rose-100 pb-2 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-rose-600" />
+                <span>ล้างข้อมูลทดสอบก่อนเปิดรับสมัครจริง</span>
+              </div>
+              <span className="px-2.5 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-bold font-prompt">
+                ยืนยัน 2 ชั้น
+              </span>
+            </h3>
+
+            <p className="text-[11.5px] text-slate-600 font-sarabun leading-relaxed">
+              ล้างเฉพาะข้อมูลการทดลองระบบ (ผู้สมัคร, คะแนน, ผลประกาศ, คำร้อง, เกียรติบัตรที่ออกแล้ว) โดยจะ <strong>เก็บรายชื่อโรงเรียน, 18 กลุ่มเครือข่าย, รายการแข่งขัน, บัญชีผู้ใช้/แอดมิน, แม่แบบเกียรติบัตร และตั้งค่า Google Drive ไว้ครบทั้งหมด</strong>
+            </p>
+
+            <div className="space-y-2 p-3 rounded-2xl bg-slate-50 border border-slate-200/80">
+              <label className="flex items-center gap-2 cursor-pointer text-slate-700 font-sarabun">
+                <input
+                  type="checkbox"
+                  checked={resetCloseNetworks}
+                  onChange={(e) => setResetCloseNetworks(e.target.checked)}
+                  className="w-4 h-4 accent-rose-600 rounded cursor-pointer"
+                />
+                <span>ปิดทุกกลุ่มเครือข่ายที่เปิดทดลองกลับเป็นสถานะ “รอเปิด” ด้วย</span>
+              </label>
+              <label className="flex items-center gap-2 cursor-pointer text-slate-700 font-sarabun">
+                <input
+                  type="checkbox"
+                  checked={resetIncludeCommittees}
+                  onChange={(e) => setResetIncludeCommittees(e.target.checked)}
+                  className="w-4 h-4 accent-rose-600 rounded cursor-pointer"
+                />
+                <span>ลบรายชื่อคณะกรรมการตัดสินทดสอบด้วย (ค่าเริ่มต้น: เก็บไว้)</span>
+              </label>
+            </div>
+
+            {lastResetInfo && (
+              <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-[11px] font-sarabun text-emerald-800">
+                ล้างข้อมูลทดสอบล่าสุดแล้ว {lastResetInfo.totalDeleted.toLocaleString()} รายการ • เมื่อ {lastResetInfo.at}
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={handleClearTestData}
+              disabled={isClearingTestData}
+              className="w-full py-2.5 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:bg-slate-300 text-white font-bold text-xs shadow-sm flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed transition-colors"
+            >
+              {isClearingTestData ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Trash2 className="w-3.5 h-3.5" />
+              )}
+              <span>
+                {isClearingTestData
+                  ? 'กำลังล้างข้อมูลทดสอบ...'
+                  : 'ล้างข้อมูลทดสอบเพื่อเตรียมเปิดระบบจริง'}
               </span>
             </button>
           </div>

@@ -7,7 +7,7 @@ import {
   UserCircle, ChevronDown, Building2, Building,
   School, ChevronRight, ClipboardCheck, Mail, GraduationCap, Palette, Check, Info
 } from 'lucide-react';
-import emblemImg from '../assets/emblem.png';
+import emblemImg from '../assets/emblem.webp';
 import AccountGmailModal from './AccountGmailModal';
 import UserAvatar from './UserAvatar';
 import { THEME_OPTIONS, applyThemeToDocument, getStoredTheme, normalizeThemeId } from '../utils/themeConfig';

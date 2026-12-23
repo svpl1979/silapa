@@ -9,7 +9,7 @@ import IdCardPrintModal from '../components/IdCardPrintModal';
 import NetworkScheduleControl from '../components/NetworkScheduleControl';
 import NetworkUsersAndScorers from '../components/NetworkUsersAndScorers';
 import NetworkDashboardOverview from '../components/NetworkDashboardOverview';
-import networkHeroBg from '../assets/network-hero-bg.jpg';
+import networkHeroBg from '../assets/network-hero-bg.webp';
 import { getNetworkScheduleStatus } from '../utils/scheduleUtils';
 import {
   createEmptyStudent,

@@ -12,7 +12,7 @@ import {
   parseNetworkLabel,
   validateAccountNetworkMatch,
 } from '../utils/networkHubUtils';
-import silapaEmblem from '../assets/silapa74-emblem.png';
+import silapaEmblem from '../assets/silapa74-emblem.webp';
 import {
   LogIn, Key, Award, School, Building2, Building, CheckCircle2,
   Trophy, Calendar, Clock, Layers, ArrowRight, ArrowLeft, ShieldCheck,

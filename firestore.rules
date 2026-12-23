@@ -245,10 +245,6 @@ service cloud.firestore {
       return isBootstrapSuperAdmin() || (hasAuthProfile() && profIsStaff(authProfile()));
     }
 
-    function isSameNetwork(net) {
-      return profileNetwork() != '' && net is string && profileNetwork() == net.trim();
-    }
-
     // Validate self-sync of authProfiles/{uid} against an existing active users/{userDocId} record
     // Prevents any user from self-escalating their own role, tier, school, network, or scorer scope.
     // Open 10-digit school self-sync is disabled — schools must register & be approved first.

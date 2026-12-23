@@ -1,6 +1,11 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
-import { DISPLAY_W, DISPLAY_H, resolveCertPlaceholders } from '../utils/certCanvasUtils';
+import {
+  DISPLAY_W,
+  DISPLAY_H,
+  resolveCertPlaceholders,
+  ensureCertificateFontsLoaded,
+} from '../utils/certCanvasUtils';
 
 const parsePxOrPctWidth = (w) => {
   if (typeof w === 'number') return w > 100 ? `${w}px` : `${w}%`;
@@ -98,6 +103,10 @@ const CertCanvasRenderer = ({
   elementId = 'cert-print-area',
   scale = 1,
 }) => {
+  useEffect(() => {
+    ensureCertificateFontsLoaded();
+  }, []);
+
   const certCode = certData.certNumber || certData.id || 'PREVIEW';
   const verifyUrl = `${
     typeof window !== 'undefined' ? window.location.origin : 'https://silapa.web.app'

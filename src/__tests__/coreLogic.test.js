@@ -10,6 +10,8 @@ import {
   computeAwardLevel,
   buildPublishedResultDocId,
   serializeFirestoreValue,
+  TEST_DATA_RESET_COLLECTIONS,
+  PRESERVED_MASTER_COLLECTIONS,
 } from '../firebase/firestore';
 import {
   extractDriveFolderId,
@@ -48,6 +50,8 @@ import {
   resolveCertPlaceholders,
   formatCertNumber,
   buildCompetitionCertRecipients,
+  ensureCertificateFontsLoaded,
+  CERT_DECORATIVE_FONTS_URL,
 } from '../utils/certCanvasUtils';
 import {
   evaluateTimeWindow,
@@ -1091,5 +1095,53 @@ describe('User grouping by role and network', () => {
       'กลุ่มเครือข่าย 2 ยศบดินทร์',
       'กลุ่มเครือข่าย 5 คำเขื่อนแก้ว',
     ]);
+  });
+});
+
+describe('Safe test-data reset & lazy certificate fonts', () => {
+  it('never includes master, auth, template, or settings collections in TEST_DATA_RESET_COLLECTIONS', () => {
+    const protectedCols = [
+      'schools',
+      'competitions',
+      'networkGroups',
+      'users',
+      'authProfiles',
+      'certTemplates',
+      'certStaffRoster',
+      'settings',
+      ...PRESERVED_MASTER_COLLECTIONS,
+    ];
+    protectedCols.forEach((col) => {
+      expect(TEST_DATA_RESET_COLLECTIONS).not.toContain(col);
+    });
+    expect(TEST_DATA_RESET_COLLECTIONS).toContain('networkRegistrations');
+    expect(TEST_DATA_RESET_COLLECTIONS).toContain('participants');
+    expect(TEST_DATA_RESET_COLLECTIONS).toContain('results');
+  });
+
+  it('injects decorative certificate Google Fonts link idempotently', () => {
+    const prevDocument = globalThis.document;
+    const appended = [];
+    const byId = new Map();
+    globalThis.document = {
+      head: {
+        appendChild: (el) => {
+          appended.push(el);
+          if (el.id) byId.set(el.id, el);
+        },
+      },
+      getElementById: (id) => byId.get(id) || null,
+      createElement: () => ({ id: '', rel: '', href: '' }),
+    };
+
+    try {
+      expect(ensureCertificateFontsLoaded()).toBe(true);
+      expect(ensureCertificateFontsLoaded()).toBe(false);
+      expect(appended).toHaveLength(1);
+      expect(appended[0].rel).toBe('stylesheet');
+      expect(appended[0].href).toBe(CERT_DECORATIVE_FONTS_URL);
+    } finally {
+      globalThis.document = prevDocument;
+    }
   });
 });

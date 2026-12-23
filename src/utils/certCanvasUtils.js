@@ -12,6 +12,21 @@ import { normalizeEntryMembers } from './memberUtils';
 export const DISPLAY_W = 794;
 export const DISPLAY_H = 561;
 
+export const CERT_DECORATIVE_FONTS_URL =
+  'https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&family=Charm:wght@400;700&family=Kanit:wght@400;500;600;700&family=Mali:wght@400;600;700&family=Mitr:wght@400;500;600;700&family=Niramit:wght@400;600;700&family=Prompt:wght@400;500;600;700;800&family=Sriracha&display=swap';
+
+export const ensureCertificateFontsLoaded = () => {
+  if (typeof document === 'undefined' || !document.head) return false;
+  const linkId = 'silapa-cert-decorative-fonts';
+  if (document.getElementById(linkId)) return false;
+  const link = document.createElement('link');
+  link.id = linkId;
+  link.rel = 'stylesheet';
+  link.href = CERT_DECORATIVE_FONTS_URL;
+  document.head.appendChild(link);
+  return true;
+};
+
 export const CERT_FONTS = [
   'Sarabun',
   'Prompt',

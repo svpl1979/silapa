@@ -9,7 +9,7 @@ import {
   deleteStorageAsset,
   isGoogleDriveImageUrl,
 } from '../firebase/storageService';
-import emblemImg from '../assets/emblem.png';
+import emblemImg from '../assets/emblem.webp';
 import {
   ABOUT_TEAM_GROUPS,
   buildMemberContacts,

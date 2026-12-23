@@ -5,7 +5,7 @@ import MobileBottomNav from './MobileBottomNav';
 import { useAuth, ROLES } from '../context/AuthContext';
 import { useCompetition } from '../context/CompetitionContext';
 import { Award, Heart, Sparkles, MapPin, Calendar } from 'lucide-react';
-import globalBg from '../assets/global-bg.png';
+import globalBg from '../assets/global-bg.webp';
 
 const DashboardLayout = ({ currentPath, setCurrentPath, children }) => {
   const [sidebarOpen, setSidebarOpen] = useState(false);

@@ -12,6 +12,7 @@ import {
   getDefaultElementsForRole,
   formatThaiCertDate,
   getOfficialFullAwardText,
+  ensureCertificateFontsLoaded,
 } from '../utils/certCanvasUtils';
 import { resolveCertificateSettings } from '../utils/certificateThemes';
 import { getEffectiveServiceFlag } from '../utils/scheduleUtils';
@@ -47,6 +48,10 @@ const DownloadCertificate = ({ setCurrentPath, currentPath = '' }) => {
   } = useCompetition();
   const { user, roleMeta, canScoreTasks, canRegisterSchool } = useAuth();
   const { addToast } = useToast();
+
+  useEffect(() => {
+    ensureCertificateFontsLoaded();
+  }, []);
 
   const isNetworkScoped =
     ((roleMeta?.tier ?? 0) === 2 || (Boolean(canScoreTasks) && (roleMeta?.tier ?? 0) < 3)) &&

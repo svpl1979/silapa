@@ -1979,3 +1979,115 @@ export const exportFullDatabaseBackup = async () => {
   };
 };
 
+// ─── SAFE TEST-DATA RESET (Super Admin) ──────────────────────────────────────
+// Strictly wipes only operational/test records while preserving master data,
+// user accounts, authProfiles, certificate templates, About team, and Drive config.
+export const TEST_DATA_RESET_COLLECTIONS = [
+  'networkRegistrations',
+  'networkResults',
+  'participants',
+  'results',
+  'publishedResults',
+  'changeRequests',
+  'issuedCertificates',
+];
+
+export const PRESERVED_MASTER_COLLECTIONS = [
+  'schools',
+  'competitions',
+  'networkGroups',
+  'users',
+  'certTemplates',
+  'certStaffRoster',
+];
+
+const deleteCollectionInBatches = async (colName, batchSize = 400) => {
+  const snap = await getDocs(collection(db, colName));
+  if (snap.empty) return 0;
+  let deleted = 0;
+  for (let i = 0; i < snap.docs.length; i += batchSize) {
+    const slice = snap.docs.slice(i, i + batchSize);
+    const batch = writeBatch(db);
+    slice.forEach((d) => batch.delete(d.ref));
+    await batch.commit();
+    deleted += slice.length;
+  }
+  return deleted;
+};
+
+export const clearTestCompetitionData = async ({
+  includeCommittees = false,
+  resetNetworksToWait = true,
+  currentSettings = null,
+} = {}) => {
+  const targetCollections = includeCommittees
+    ? [...TEST_DATA_RESET_COLLECTIONS, 'committees']
+    : [...TEST_DATA_RESET_COLLECTIONS];
+
+  const deletedCounts = {};
+  let resetNetworksCount = 0;
+
+  if (isMockFirebase || !db) {
+    const lsMap = {
+      networkRegistrations: LS_KEYS.NETWORK_REGISTRATIONS,
+      networkResults: LS_KEYS.NETWORK_RESULTS,
+      participants: LS_KEYS.PARTICIPANTS,
+      results: LS_KEYS.RESULTS,
+      publishedResults: LS_KEYS.PUBLISHED_RESULTS,
+      committees: LS_KEYS.COMMITTEES,
+    };
+    targetCollections.forEach((colName) => {
+      const key = lsMap[colName];
+      const existing = key ? getLS(key, []) : [];
+      deletedCounts[colName] = Array.isArray(existing) ? existing.length : 0;
+      if (key) setLS(key, []);
+    });
+  } else {
+    for (const colName of targetCollections) {
+      deletedCounts[colName] = await deleteCollectionInBatches(colName);
+    }
+
+    await Promise.all([
+      setDoc(doc(db, 'settings', 'scoring_workflows'), { items: {}, updatedAt: serverTimestamp() }, { merge: false }),
+      setDoc(doc(db, 'settings', 'competition_schedules'), { items: {}, updatedAt: serverTimestamp() }, { merge: false }),
+    ]);
+
+    setLS(LS_KEYS.NETWORK_REGISTRATIONS, []);
+    setLS(LS_KEYS.NETWORK_RESULTS, []);
+    setLS(LS_KEYS.PARTICIPANTS, []);
+    setLS(LS_KEYS.RESULTS, []);
+    setLS(LS_KEYS.PUBLISHED_RESULTS, []);
+    if (includeCommittees) setLS(LS_KEYS.COMMITTEES, []);
+  }
+
+  if (resetNetworksToWait) {
+    const baseSettings = currentSettings || getLS(LS_KEYS.SETTINGS, DEFAULT_SETTINGS);
+    const existingSchedules = baseSettings?.networkSchedules || {};
+    const nextSchedules = {};
+    const nowIso = new Date().toISOString();
+    Object.entries(existingSchedules).forEach(([netName, cfg]) => {
+      if (cfg && typeof cfg === 'object') {
+        if (cfg.isCompetitionOpen) resetNetworksCount += 1;
+        nextSchedules[netName] = {
+          ...cfg,
+          isCompetitionOpen: false,
+          allowRegistration: false,
+          allowEditParticipants: false,
+          stageStatus: '',
+          updatedAt: nowIso,
+        };
+      }
+    });
+    if (Object.keys(nextSchedules).length > 0) {
+      await saveSettings({ networkSchedules: nextSchedules }, baseSettings);
+    }
+  }
+
+  const totalDeleted = Object.values(deletedCounts).reduce((sum, n) => sum + Number(n || 0), 0);
+  return {
+    deletedCounts,
+    totalDeleted,
+    resetNetworksCount,
+  };
+};
+
