@@ -1806,14 +1806,6 @@ const TabResults = ({ selectedNetwork, effectiveRole, onOpenTransfer }) => {
           )}
         </div>
       )}
-
-      <DirectOfflineRepModal
-        isOpen={showOfflineRepModal}
-        onClose={() => setShowOfflineRepModal(false)}
-        selectedNetwork={selectedNetwork}
-        isTransferLocked={isTransferLocked}
-        isDistrictClosed={isDistrictClosed}
-      />
     </div>
   );
 };

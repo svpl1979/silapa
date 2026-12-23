@@ -544,10 +544,10 @@ export const CompetitionProvider = ({ children }) => {
   };
 
   const transferNetworkWinnersState = async (networkName, competitionId) => {
-    if (!systemLocks?.districtCompetitionOpen) {
-      throw new Error(systemLocks?.districtClosedNote || 'การแข่งขันระดับเขตพื้นที่ยังไม่เปิดรับโอนข้อมูล');
+    if (!effectiveLocks?.districtCompetitionOpen) {
+      throw new Error(effectiveLocks?.districtClosedNote || 'การแข่งขันระดับเขตพื้นที่ยังไม่เปิดรับโอนข้อมูล');
     }
-    if (!systemLocks?.allowTransferToDistrict) {
+    if (!effectiveLocks?.allowTransferToDistrict) {
       throw new Error('ระบบปิดรับการโอนตัวแทนเข้าสู่ระดับเขตพื้นที่อยู่ในขณะนี้');
     }
     const res = await firestoreService.transferNetworkWinnersToDistrict(networkName, competitionId);
@@ -1232,10 +1232,10 @@ export const CompetitionProvider = ({ children }) => {
   // Network Admin: โอนตัวแทนที่เลือก (เฉพาะชนะเลิศอันดับ 1 และเข้าแข่งจริง) เข้าสู่ระดับเขตจริง
   // รองรับทั้งโอนทั้งหมดในกลุ่มเครือข่าย หรือโอนเฉพาะรายการแข่งขัน (competitionId)
   const transferSelectedToDistrict = async (network, competitionId = null) => {
-    if (!systemLocks?.districtCompetitionOpen) {
-      throw new Error(systemLocks?.districtClosedNote || 'การแข่งขันระดับเขตพื้นที่ยังไม่เปิดรับโอนข้อมูล');
+    if (!effectiveLocks?.districtCompetitionOpen) {
+      throw new Error(effectiveLocks?.districtClosedNote || 'การแข่งขันระดับเขตพื้นที่ยังไม่เปิดรับโอนข้อมูล');
     }
-    if (!systemLocks?.allowTransferToDistrict) {
+    if (!effectiveLocks?.allowTransferToDistrict) {
       throw new Error('ระบบปิดรับการโอนตัวแทนเข้าสู่ระดับเขตพื้นที่อยู่ในขณะนี้');
     }
     const toTransfer = networkResults.filter(
@@ -1449,8 +1449,8 @@ export const CompetitionProvider = ({ children }) => {
     }
 
     const canTransferNow =
-      Boolean(systemLocks?.districtCompetitionOpen) &&
-      Boolean(systemLocks?.allowTransferToDistrict);
+      Boolean(effectiveLocks?.districtCompetitionOpen) &&
+      Boolean(effectiveLocks?.allowTransferToDistrict);
     if (!canTransferNow) {
       return {
         registration: createdReg,
