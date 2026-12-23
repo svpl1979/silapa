@@ -900,13 +900,13 @@ export const getMatchDayDocumentCss = (orientation = 'portrait', forPrint = fals
       padding: 0;
       background: #ffffff;
       color: #0f172a;
-      font-family: 'Sarabun', sans-serif;
+      font-family: 'Trirong', 'Sarabun', serif;
     }
   `
       : ''
   }
   .md-doc-root {
-    font-family: 'Sarabun', sans-serif;
+    font-family: 'Trirong', 'Sarabun', serif;
     color: #0f172a;
     line-height: 1.38;
   }
@@ -944,10 +944,10 @@ export const getMatchDayDocumentCss = (orientation = 'portrait', forPrint = fals
     border-radius: 6px;
     padding: 2px 7px;
     background: #f8fafc;
-    font-family: 'Prompt', 'Sarabun', sans-serif;
+    font-family: 'Trirong', 'Sarabun', serif;
   }
   .md-event-title {
-    font-family: 'Prompt', 'Sarabun', sans-serif;
+    font-family: 'Trirong', 'Sarabun', serif;
     font-size: 15px;
     font-weight: 800;
     color: #0f172a;
@@ -961,7 +961,7 @@ export const getMatchDayDocumentCss = (orientation = 'portrait', forPrint = fals
     margin-top: 1px;
   }
   .md-doc-title {
-    font-family: 'Prompt', 'Sarabun', sans-serif;
+    font-family: 'Trirong', 'Sarabun', serif;
     font-size: 13.5px;
     font-weight: 700;
     color: #0f172a;
@@ -1015,7 +1015,7 @@ export const getMatchDayDocumentCss = (orientation = 'portrait', forPrint = fals
   .md-table th {
     background: #e2e8f0;
     color: #0f172a;
-    font-family: 'Prompt', 'Sarabun', sans-serif;
+    font-family: 'Trirong', 'Sarabun', serif;
     font-size: 11px;
     font-weight: 700;
     text-align: center;
@@ -1151,7 +1151,7 @@ export const buildMatchDayPrintDocument = (docType, items = [], options = {}) =>
   <title>${escapeHtml(docMeta.title)}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@500;600;700;800&family=Sarabun:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Trirong:wght@400;500;600;700;800&family=Sarabun:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <style>${css}</style>
 </head>
 <body>

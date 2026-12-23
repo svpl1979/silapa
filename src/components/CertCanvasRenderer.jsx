@@ -29,7 +29,7 @@ export const printCertificateViaIframe = (elementId = 'cert-print-area', docTitl
   <title>${docTitle}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;600;700&family=Charm:wght@400;700&family=Kanit:wght@400;600;700&family=Mali:wght@400;600;700&family=Mitr:wght@400;600;700&family=Niramit:wght@400;600;700&family=Prompt:wght@400;600;700;800&family=Sarabun:wght@400;600;700&family=Sriracha&family=Trirong:wght@400;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;600;700&family=Charm:wght@400;700&family=Kanit:wght@400;600;700&family=Mali:wght@400;600;700&family=Mitr:wght@400;600;700&family=Niramit:wght@400;600;700&family=Prompt:wght@400;600;700;800&family=Sarabun:wght@400;600;700&family=Sriracha&family=Trirong:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <style>
     @page { size: A4 landscape; margin: 0; }
     * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }

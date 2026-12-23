@@ -112,7 +112,7 @@ const IdCardDesign = ({
           display: 'flex',
           flexDirection: 'column',
           justifyContent: 'space-between',
-          fontFamily: "'Sarabun', sans-serif",
+          fontFamily: "'Trirong', 'Sarabun', serif",
         }}
       >
         {/* Background Atmospheric Layer */}
@@ -207,7 +207,7 @@ const IdCardDesign = ({
           <div style={{ minWidth: 0, flex: 1 }}>
             <div
               style={{
-                fontFamily: "'Prompt', 'Sarabun', sans-serif",
+                fontFamily: "'Trirong', 'Sarabun', serif",
                 fontSize: isCompact ? '9.5px' : '11.5px',
                 fontWeight: 800,
                 lineHeight: 1.2,
@@ -264,7 +264,7 @@ const IdCardDesign = ({
             {isStudent ? (
               <div
                 style={{
-                  fontFamily: "'Prompt', 'Sarabun', sans-serif",
+                  fontFamily: "'Trirong', 'Sarabun', serif",
                   fontSize: isCompact ? '7.5px' : '8.5px',
                   fontWeight: 800,
                   lineHeight: 1.05,
@@ -278,7 +278,7 @@ const IdCardDesign = ({
             ) : (
               <div
                 style={{
-                  fontFamily: "'Prompt', 'Sarabun', sans-serif",
+                  fontFamily: "'Trirong', 'Sarabun', serif",
                   fontSize: isCompact ? '8.5px' : '9.5px',
                   fontWeight: 800,
                   lineHeight: 1.1,
@@ -356,7 +356,7 @@ const IdCardDesign = ({
                   zIndex: 3,
                   background: theme.ribbonBg,
                   color: '#ffffff',
-                  fontFamily: "'Prompt', 'Sarabun', sans-serif",
+                  fontFamily: "'Trirong', 'Sarabun', serif",
                   fontSize: isCompact ? '7px' : '8px',
                   fontWeight: 700,
                   padding: isCompact ? '1px 7px' : '1.5px 9px',
@@ -384,7 +384,7 @@ const IdCardDesign = ({
             <div style={{ paddingRight: isStudent ? (isCompact ? '44px' : '54px') : '0px' }}>
               <div
                 style={{
-                  fontFamily: "'Prompt', 'Sarabun', sans-serif",
+                  fontFamily: "'Trirong', 'Sarabun', serif",
                   fontSize: isCompact ? '12.5px' : '15px',
                   fontWeight: 800,
                   color: theme.nameColor,
@@ -782,7 +782,7 @@ const IdCardPrintModal = ({
   <title>พิมพ์บัตรประจำตัวนักเรียนและครู — ${escapeHtml(stageLabel)}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@500;600;700;800&family=Sarabun:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Trirong:wght@400;500;600;700;800&family=Sarabun:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <style>
     @page {
       size: A4 portrait;
@@ -796,7 +796,7 @@ const IdCardPrintModal = ({
     html, body {
       margin: 0;
       padding: 0;
-      font-family: 'Sarabun', sans-serif;
+      font-family: 'Trirong', 'Sarabun', serif;
       color: #0f172a;
       background: #ffffff;
     }
@@ -904,7 +904,7 @@ const IdCardPrintModal = ({
       flex: 1;
     }
     .card-event-title {
-      font-family: 'Prompt', 'Sarabun', sans-serif;
+      font-family: 'Trirong', 'Sarabun', serif;
       font-size: ${isCompact ? '9.5px' : '11.5px'};
       font-weight: 800;
       line-height: 1.2;
@@ -931,7 +931,7 @@ const IdCardPrintModal = ({
       padding: ${isCompact ? '1.5px 6px 1.5px 2.5px' : '2.5px 8px 2.5px 3.5px'};
       border: 1.5px solid rgba(255, 255, 255, 0.95);
       box-shadow: 0 1.5px 5px rgba(15, 23, 42, 0.22);
-      font-family: 'Prompt', 'Sarabun', sans-serif;
+      font-family: 'Trirong', 'Sarabun', serif;
       flex-shrink: 0;
     }
     .card-role-icon {
@@ -989,7 +989,7 @@ const IdCardPrintModal = ({
       transform: translateX(-50%);
       z-index: 3;
       color: #ffffff;
-      font-family: 'Prompt', 'Sarabun', sans-serif;
+      font-family: 'Trirong', 'Sarabun', serif;
       font-size: ${isCompact ? '6.5px' : '7.5px'};
       font-weight: 700;
       padding: ${isCompact ? '1px 5px' : '1.5px 7px'};
@@ -1008,7 +1008,7 @@ const IdCardPrintModal = ({
       padding-right: ${isCompact ? '13mm' : '16mm'};
     }
     .card-name {
-      font-family: 'Prompt', 'Sarabun', sans-serif;
+      font-family: 'Trirong', 'Sarabun', serif;
       font-size: ${isCompact ? '11.5px' : '14px'};
       font-weight: 800;
       line-height: 1.18;

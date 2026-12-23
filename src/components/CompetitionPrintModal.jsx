@@ -212,12 +212,12 @@ const CompetitionPrintModal = ({
   <title>รายการแข่งขันแยกหมวดหมู่ - จังหวัดยโสธร</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@500;600;700&family=Sarabun:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Trirong:wght@400;500;600;700;800&family=Sarabun:wght@400;500;600;700&display=swap" rel="stylesheet">
   <style>
     @page { size: A4 portrait; margin: 14mm 12mm; }
     * { box-sizing: border-box; }
     body {
-      font-family: 'Sarabun', sans-serif;
+      font-family: 'Trirong', 'Sarabun', serif;
       color: #0f172a;
       font-size: 12.5px;
       line-height: 1.45;
@@ -232,7 +232,7 @@ const CompetitionPrintModal = ({
       margin-bottom: 14px;
     }
     .doc-title {
-      font-family: 'Prompt', 'Sarabun', sans-serif;
+      font-family: 'Trirong', 'Sarabun', serif;
       font-size: 17px;
       font-weight: 700;
       color: #0f172a;
@@ -268,7 +268,7 @@ const CompetitionPrintModal = ({
       page-break-after: avoid;
     }
     .cat-title {
-      font-family: 'Prompt', 'Sarabun', sans-serif;
+      font-family: 'Trirong', 'Sarabun', serif;
       font-size: 13.5px;
       font-weight: 700;
       color: #1e3a8a;
