@@ -3,6 +3,7 @@ import { useAuth } from '../context/AuthContext';
 import { useCompetition, getScheduleKey } from '../context/CompetitionContext';
 import { useToast } from '../context/ToastContext';
 import { COMPETITION_GROUPS, GROUP_VENUE_MAP } from '../data/mockData';
+import { resolveCompetitionVenue, isCommitteeInScope } from '../utils/scheduleUtils';
 import { getCategoryMeta, getCategoryCardStyle } from '../utils/topicIcons';
 import MatchDayDocsModal from '../components/MatchDayDocsModal';
 import {
@@ -35,6 +36,7 @@ const ScheduleAndDocs = ({ currentPath = '' }) => {
     committees,
     networkGroups,
     competitionSchedules,
+    networkSchedules,
     saveCompetitionSchedule,
     bulkSaveCompetitionSchedules,
     systemLocks,
@@ -137,13 +139,14 @@ const ScheduleAndDocs = ({ currentPath = '' }) => {
                 p.status === 'approved' &&
                 (!isNetworkScoped || p.network === user?.network)
             );
-      const judges = (committees || []).filter((c) => {
-        if ((c.status || 'approved') !== 'approved') return false;
-        const cStage = c.stage === 'network' ? 'network' : 'district';
-        if (cStage !== stageView) return false;
-        if (stageView === 'network' && c.network && c.network !== selectedNetwork) return false;
-        return c.competitionId ? c.competitionId === comp.id : c.group === comp.group;
-      });
+      const judges = (committees || []).filter((c) =>
+        isCommitteeInScope(c, {
+          stageView,
+          selectedNetwork,
+          competitionId: comp.id,
+          compGroup: comp.group,
+        })
+      );
       const compResults =
         stageView === 'network'
           ? (networkResults || []).filter(
@@ -160,7 +163,14 @@ const ScheduleAndDocs = ({ currentPath = '' }) => {
         date: custom.date || '',
         startTime: custom.startTime || '',
         endTime: custom.endTime || '',
-        venue: custom.venue || GROUP_VENUE_MAP[comp.group] || 'สนามแข่งขันตามประกาศ',
+        venue: resolveCompetitionVenue({
+          stageView,
+          group: comp.group,
+          customVenue: custom.venue,
+          selectedNetwork,
+          networkSchedules,
+          groupVenueMap: GROUP_VENUE_MAP,
+        }),
         room: custom.room || '',
         note: custom.note || '',
         hasCustomSchedule: Boolean(custom.date || custom.startTime || custom.venue || custom.room),
@@ -169,19 +179,16 @@ const ScheduleAndDocs = ({ currentPath = '' }) => {
         judges,
       };
     });
-  }, [enabledCompetitions, competitionSchedules, stageView, selectedNetwork, networkRegistrations, participants, networkResults, results, committees, isNetworkScoped, user?.network]);
+  }, [enabledCompetitions, competitionSchedules, networkSchedules, stageView, selectedNetwork, networkRegistrations, participants, networkResults, results, committees, isNetworkScoped, user?.network]);
 
   const combinedJudges = useMemo(() => {
-    return (committees || []).filter((c) => {
-      if ((c.status || 'approved') !== 'approved') return false;
-      const cStage = c.stage === 'network' ? 'network' : 'district';
-      if (cStage !== stageView) return false;
-      if (stageView === 'network' && selectedNetwork && c.network && c.network !== selectedNetwork) {
-        return false;
-      }
-      if (groupFilter !== 'ALL' && c.group && c.group !== groupFilter) return false;
-      return true;
-    });
+    return (committees || []).filter((c) =>
+      isCommitteeInScope(c, {
+        stageView,
+        selectedNetwork,
+        groupFilter,
+      })
+    );
   }, [committees, stageView, selectedNetwork, groupFilter]);
 
   const uniqueDates = useMemo(() => {
@@ -212,7 +219,11 @@ const ScheduleAndDocs = ({ currentPath = '' }) => {
       date: row.date || '',
       startTime: row.startTime || '',
       endTime: row.endTime || '',
-      venue: row.venue || GROUP_VENUE_MAP[row.comp.group] || '',
+      venue: row.hasCustomSchedule
+        ? (row.venue || '')
+        : stageView === 'network'
+          ? (networkSchedules?.[selectedNetwork]?.venueName || '')
+          : (GROUP_VENUE_MAP[row.comp.group] || ''),
       room: row.room || '',
       note: row.note || '',
     });
@@ -336,7 +347,10 @@ const ScheduleAndDocs = ({ currentPath = '' }) => {
                   date: '',
                   startTime: '',
                   endTime: '',
-                  venue: GROUP_VENUE_MAP[grp] || '',
+                  venue:
+                    stageView === 'network'
+                      ? (networkSchedules?.[selectedNetwork]?.venueName || '')
+                      : (GROUP_VENUE_MAP[grp] || ''),
                 });
                 setIsBulkOpen(true);
               }}
@@ -742,7 +756,16 @@ const ScheduleAndDocs = ({ currentPath = '' }) => {
                 <label className="block text-xs font-bold font-prompt text-slate-700 mb-1">เลือกหมวดหมู่ *</label>
                 <select
                   value={bulkForm.group}
-                  onChange={(e) => setBulkForm((p) => ({ ...p, group: e.target.value, venue: GROUP_VENUE_MAP[e.target.value] || p.venue }))}
+                  onChange={(e) =>
+                    setBulkForm((p) => ({
+                      ...p,
+                      group: e.target.value,
+                      venue:
+                        stageView === 'district'
+                          ? (GROUP_VENUE_MAP[e.target.value] || p.venue)
+                          : p.venue,
+                    }))
+                  }
                   className="w-full px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer"
                 >
                   {COMPETITION_GROUPS.map((g) => (

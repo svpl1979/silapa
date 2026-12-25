@@ -5,6 +5,10 @@ import {
 } from 'firebase/firestore';
 import { db, isMockFirebase } from './config';
 import {
+  flattenCompetitionScheduleDoc,
+  partitionCompetitionSchedulePatch,
+} from '../utils/scheduleUtils';
+import {
   DEFAULT_SETTINGS,
   COMPETITION_CATEGORIES,
   SCHOOLS_LIST,
@@ -1271,7 +1275,7 @@ export const getCompetitionSchedules = async () => {
   }
   try {
     const snap = await getDoc(doc(db, 'settings', 'competition_schedules'));
-    const items = snap.exists() ? (snap.data()?.items || {}) : {};
+    const items = snap.exists() ? flattenCompetitionScheduleDoc(snap.data() || {}) : {};
     setLS(LS_KEYS.COMPETITION_SCHEDULES, items);
     return items;
   } catch (e) {
@@ -1426,9 +1430,13 @@ export const mergeCompetitionSchedules = async (partialMap = {}) => {
   setLS(LS_KEYS.COMPETITION_SCHEDULES, updated);
   if (!isMockFirebase && db) {
     try {
+      const { items, byNetwork } = partitionCompetitionSchedulePatch(partialMap);
+      const firestorePayload = { updatedAt: serverTimestamp() };
+      if (Object.keys(items).length > 0) firestorePayload.items = items;
+      if (Object.keys(byNetwork).length > 0) firestorePayload.byNetwork = byNetwork;
       await setDoc(
         doc(db, 'settings', 'competition_schedules'),
-        { items: partialMap, updatedAt: serverTimestamp() },
+        firestorePayload,
         { merge: true }
       );
     } catch (e) {
@@ -2049,7 +2057,7 @@ export const clearTestCompetitionData = async ({
 
     await Promise.all([
       setDoc(doc(db, 'settings', 'scoring_workflows'), { items: {}, updatedAt: serverTimestamp() }, { merge: false }),
-      setDoc(doc(db, 'settings', 'competition_schedules'), { items: {}, updatedAt: serverTimestamp() }, { merge: false }),
+      setDoc(doc(db, 'settings', 'competition_schedules'), { items: {}, byNetwork: {}, updatedAt: serverTimestamp() }, { merge: false }),
     ]);
 
     setLS(LS_KEYS.NETWORK_REGISTRATIONS, []);
@@ -2119,15 +2127,28 @@ const removeScopedKeysFromSettingsDoc = async (docId, networkName) => {
   const ref = doc(db, 'settings', docId);
   const snap = await getDoc(ref);
   if (!snap.exists()) return 0;
-  const items = snap.data()?.items || {};
+  const data = snap.data() || {};
+  const items = data.items || {};
   const matchedKeys = filterNetworkScopedKeys(items, networkName);
-  if (matchedKeys.length === 0) return 0;
-  const itemDeletes = {};
-  matchedKeys.forEach((k) => {
-    itemDeletes[k] = deleteField();
-  });
-  await setDoc(ref, { items: itemDeletes, updatedAt: serverTimestamp() }, { merge: true });
-  return matchedKeys.length;
+  const netBucket = data.byNetwork?.[networkName];
+  const hasNetBucket = netBucket && typeof netBucket === 'object';
+  const bucketKeyCount = hasNetBucket ? Object.keys(netBucket).length : 0;
+
+  if (matchedKeys.length === 0 && !hasNetBucket) return 0;
+
+  const patch = { updatedAt: serverTimestamp() };
+  if (matchedKeys.length > 0) {
+    const itemDeletes = {};
+    matchedKeys.forEach((k) => {
+      itemDeletes[k] = deleteField();
+    });
+    patch.items = itemDeletes;
+  }
+  if (hasNetBucket) {
+    patch.byNetwork = { [networkName]: deleteField() };
+  }
+  await setDoc(ref, patch, { merge: true });
+  return matchedKeys.length + bucketKeyCount;
 };
 
 export const clearNetworkTestData = async (

@@ -489,9 +489,9 @@ service cloud.firestore {
     function profCanWriteSettings(p, docId) {
       return profIsDistrict(p) ||
         (profIsNetwork(p) && docId == 'config' && profCanNetworkEditConfig(p)) ||
+        (profIsNetwork(p) && docId == 'competition_schedules' && profCanNetworkEditSchedules(p)) ||
         (profIsNetwork(p) && docId in [
           'scoring_workflows',
-          'competition_schedules',
           'network_cert_templates',
           'change_requests'
         ]) ||
@@ -520,6 +520,22 @@ service cloud.firestore {
           !changed.hasAny(['networkSchedules']) ||
           request.resource.data.get('networkSchedules', {})
             .diff(before.get('networkSchedules', {}))
+            .affectedKeys()
+            .hasOnly([pNet])
+        );
+    }
+
+    // Network Admin may only write THEIR OWN network bucket inside settings/competition_schedules.
+    function profCanNetworkEditSchedules(p) {
+      let pNet = profNet(p);
+      let before = resource == null ? {} : resource.data;
+      let changed = request.resource.data.diff(before).affectedKeys();
+      return pNet != '' &&
+        changed.hasOnly(['byNetwork', 'updatedAt']) &&
+        (
+          !changed.hasAny(['byNetwork']) ||
+          request.resource.data.get('byNetwork', {})
+            .diff(before.get('byNetwork', {}))
             .affectedKeys()
             .hasOnly([pNet])
         );

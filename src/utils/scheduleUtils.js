@@ -395,3 +395,93 @@ export const getEffectiveServiceFlag = (
   }
   return Boolean(systemLocks?.[flagKey]);
 };
+
+/**
+ * Resolve competition venue without leaking District venues (GROUP_VENUE_MAP)
+ * into Network-stage schedules or match-day documents.
+ */
+export const resolveCompetitionVenue = ({
+  stageView = 'district',
+  group = '',
+  customVenue = '',
+  selectedNetwork = '',
+  networkSchedules = {},
+  groupVenueMap = {},
+} = {}) => {
+  const custom = String(customVenue || '').trim();
+  if (custom) return custom;
+  if (stageView === 'network') {
+    const netVenue = String(networkSchedules?.[selectedNetwork]?.venueName || '').trim();
+    return netVenue || 'สนามแข่งประจำกลุ่มเครือข่าย (รอระบุ)';
+  }
+  return groupVenueMap?.[group] || 'สนามแข่งขันตามประกาศ';
+};
+
+/**
+ * Strict committee scope filter ensuring network-stage judges MUST explicitly
+ * belong to `selectedNetwork` (never leaks blank or cross-network judges).
+ */
+export const isCommitteeInScope = (
+  committee,
+  {
+    stageView = 'district',
+    selectedNetwork = '',
+    groupFilter = 'ALL',
+    competitionId = '',
+    compGroup = '',
+  } = {}
+) => {
+  if (!committee || (committee.status || 'approved') !== 'approved') return false;
+  const cStage = committee.stage === 'network' ? 'network' : 'district';
+  if (cStage !== stageView) return false;
+  if (stageView === 'network') {
+    const targetNet = String(selectedNetwork || '').trim();
+    const commNet = String(committee.network || '').trim();
+    if (!targetNet || commNet !== targetNet) return false;
+  }
+  if (competitionId) {
+    return committee.competitionId
+      ? committee.competitionId === competitionId
+      : committee.group === compGroup;
+  }
+  if (groupFilter && groupFilter !== 'ALL') {
+    return Boolean(committee.group) && committee.group === groupFilter;
+  }
+  return true;
+};
+
+/**
+ * Partition flat schedule keys into Firestore-rules-isolated buckets:
+ * - `network__<networkName>__<compId>` -> `byNetwork[networkName][key]`
+ * - everything else (e.g. `district__<compId>`) -> `items[key]`
+ */
+export const partitionCompetitionSchedulePatch = (partialMap = {}) => {
+  const items = {};
+  const byNetwork = {};
+  Object.entries(partialMap || {}).forEach(([key, val]) => {
+    const m = /^network__(.+?)__(.+)$/.exec(key);
+    if (m) {
+      const netName = m[1];
+      if (!byNetwork[netName]) byNetwork[netName] = {};
+      byNetwork[netName][key] = val;
+    } else {
+      items[key] = val;
+    }
+  });
+  return { items, byNetwork };
+};
+
+/**
+ * Flatten `settings/competition_schedules` combining legacy `items` and
+ * isolated `byNetwork` buckets (`byNetwork` wins on conflict).
+ */
+export const flattenCompetitionScheduleDoc = (docData = {}) => {
+  const flat = { ...(docData?.items || {}) };
+  const byNetwork = docData?.byNetwork || {};
+  Object.values(byNetwork).forEach((netMap) => {
+    if (netMap && typeof netMap === 'object') {
+      Object.assign(flat, netMap);
+    }
+  });
+  return flat;
+};

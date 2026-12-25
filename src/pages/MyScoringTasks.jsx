@@ -4,6 +4,7 @@ import { useCompetition, getWorkflowKey, getScheduleKey, getTopScoreTieInfo } fr
 import { subscribeCompetitionResults } from '../firebase/firestore';
 import { useToast } from '../context/ToastContext';
 import { GROUP_VENUE_MAP, COMPETITION_GROUPS } from '../data/mockData';
+import { resolveCompetitionVenue } from '../utils/scheduleUtils';
 import { getCategoryMeta, getCategoryCardStyle } from '../utils/topicIcons';
 import {
   ClipboardCheck,
@@ -112,6 +113,7 @@ const MyScoringTasks = ({ setCurrentPath }) => {
     updateScoringWorkflow,
     mergeLiveCompetitionResults,
     competitionSchedules,
+    networkSchedules,
     systemLocks,
     issuedCertificates,
   } = useCompetition();
@@ -238,11 +240,15 @@ const MyScoringTasks = ({ setCurrentPath }) => {
 
         const schedKey = getScheduleKey(stageView, comp.id, stageView === 'network' ? selectedNetwork : '');
         const sched = competitionSchedules?.[schedKey] || null;
-        const venueStr = sched?.venue
-          ? sched.room
-            ? `${sched.venue} (${sched.room})`
-            : sched.venue
-          : GROUP_VENUE_MAP[comp.group] || 'สนามแข่งขันตามกำหนด';
+        const baseVenue = resolveCompetitionVenue({
+          stageView,
+          group: comp.group,
+          customVenue: sched?.venue,
+          selectedNetwork,
+          networkSchedules,
+          groupVenueMap: GROUP_VENUE_MAP,
+        });
+        const venueStr = sched?.room ? `${baseVenue} (${sched.room})` : baseVenue;
         const scheduleDate = sched?.date || '';
         const scheduleTime = sched?.startTime
           ? `${sched.startTime}${sched.endTime ? `–${sched.endTime}` : ''} น.`
@@ -273,6 +279,7 @@ const MyScoringTasks = ({ setCurrentPath }) => {
     results,
     scoringWorkflows,
     competitionSchedules,
+    networkSchedules,
     selectedNetwork,
   ]);
 

@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useCompetition, getScheduleKey } from '../context/CompetitionContext';
 import { COMPETITION_GROUPS, GROUP_VENUE_MAP } from '../data/mockData';
+import { resolveCompetitionVenue, isCommitteeInScope } from '../utils/scheduleUtils';
 import { MATCH_DAY_DOC_TYPES } from '../utils/matchDayDocsHtml';
 import MatchDayDocsModal from '../components/MatchDayDocsModal';
 import {
@@ -71,6 +72,7 @@ const MatchDayDocs = ({ setCurrentPath }) => {
     committees,
     networkGroups,
     competitionSchedules,
+    networkSchedules,
     systemLocks,
     settings,
   } = useCompetition();
@@ -147,20 +149,28 @@ const MatchDayDocs = ({ setCurrentPath }) => {
                 (!isNetworkScoped || r.network === user?.network)
             );
 
-      const judges = (committees || []).filter((c) => {
-        if ((c.status || 'approved') !== 'approved') return false;
-        const cStage = c.stage === 'network' ? 'network' : 'district';
-        if (cStage !== stageView) return false;
-        if (stageView === 'network' && c.network && c.network !== selectedNetwork) return false;
-        return c.competitionId ? c.competitionId === comp.id : c.group === comp.group;
-      });
+      const judges = (committees || []).filter((c) =>
+        isCommitteeInScope(c, {
+          stageView,
+          selectedNetwork,
+          competitionId: comp.id,
+          compGroup: comp.group,
+        })
+      );
 
       return {
         comp,
         date: custom.date || '',
         startTime: custom.startTime || '',
         endTime: custom.endTime || '',
-        venue: custom.venue || GROUP_VENUE_MAP[comp.group] || 'สนามแข่งขันตามประกาศ',
+        venue: resolveCompetitionVenue({
+          stageView,
+          group: comp.group,
+          customVenue: custom.venue,
+          selectedNetwork,
+          networkSchedules,
+          groupVenueMap: GROUP_VENUE_MAP,
+        }),
         room: custom.room || '',
         note: custom.note || '',
         teams,
@@ -171,6 +181,7 @@ const MatchDayDocs = ({ setCurrentPath }) => {
   }, [
     enabledCompetitions,
     competitionSchedules,
+    networkSchedules,
     stageView,
     selectedNetwork,
     networkRegistrations,
@@ -197,16 +208,13 @@ const MatchDayDocs = ({ setCurrentPath }) => {
 
   // Combined approved committees in current scope (used for consolidated judge_signin roster)
   const combinedJudges = useMemo(() => {
-    return (committees || []).filter((c) => {
-      if ((c.status || 'approved') !== 'approved') return false;
-      const cStage = c.stage === 'network' ? 'network' : 'district';
-      if (cStage !== stageView) return false;
-      if (stageView === 'network' && selectedNetwork && c.network && c.network !== selectedNetwork) {
-        return false;
-      }
-      if (groupFilter !== 'ALL' && c.group && c.group !== groupFilter) return false;
-      return true;
-    });
+    return (committees || []).filter((c) =>
+      isCommitteeInScope(c, {
+        stageView,
+        selectedNetwork,
+        groupFilter,
+      })
+    );
   }, [committees, stageView, selectedNetwork, groupFilter]);
 
   const stats = useMemo(() => {

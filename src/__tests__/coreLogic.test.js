@@ -68,6 +68,10 @@ import {
   evaluateTimeWindow,
   getEffectiveServiceFlag,
   getNetworkScheduleStatus,
+  resolveCompetitionVenue,
+  isCommitteeInScope,
+  partitionCompetitionSchedulePatch,
+  flattenCompetitionScheduleDoc,
 } from '../utils/scheduleUtils';
 import { isChunkLoadError, reloadOnceForChunkError } from '../utils/lazyWithRetry';
 import {
@@ -327,6 +331,83 @@ describe('Schedule Time Windows & Per-Network Service Flags', () => {
     expect(closedByAdmin.edit.isOpen).toBe(false);
     expect(closedByAdmin.stageMeta.id).toBe('inactive');
     expect(closedByAdmin.stageMeta.label).toBe('ยังไม่เปิดการแข่งขัน');
+  });
+
+  it('isolates network venues, strict committee scopes, and byNetwork schedule buckets', () => {
+    const groupVenueMap = { 'ภาษาไทย': 'ร.ร.อนุบาลยโสธร (ระดับเขต)' };
+    const netSchedules = { '3 วารีราชเดช': { venueName: 'ร.ร.บ้านวารี' } };
+
+    // Never leak District venue into Network stage
+    expect(
+      resolveCompetitionVenue({
+        stageView: 'network',
+        group: 'ภาษาไทย',
+        selectedNetwork: '3 วารีราชเดช',
+        networkSchedules: netSchedules,
+        groupVenueMap,
+      })
+    ).toBe('ร.ร.บ้านวารี');
+    expect(
+      resolveCompetitionVenue({
+        stageView: 'network',
+        group: 'ภาษาไทย',
+        selectedNetwork: '1 ไตรมิตรสัมพันธ์',
+        networkSchedules: netSchedules,
+        groupVenueMap,
+      })
+    ).toBe('สนามแข่งประจำกลุ่มเครือข่าย (รอระบุ)');
+    expect(
+      resolveCompetitionVenue({
+        stageView: 'network',
+        group: 'ภาษาไทย',
+        customVenue: 'อาคารอเนกประสงค์ ร.ร.บ้านกุด',
+        selectedNetwork: '1 ไตรมิตรสัมพันธ์',
+        networkSchedules: netSchedules,
+        groupVenueMap,
+      })
+    ).toBe('อาคารอเนกประสงค์ ร.ร.บ้านกุด');
+    expect(
+      resolveCompetitionVenue({
+        stageView: 'district',
+        group: 'ภาษาไทย',
+        groupVenueMap,
+      })
+    ).toBe('ร.ร.อนุบาลยโสธร (ระดับเขต)');
+
+    // Strict committee network isolation (rejects blank network & other networks)
+    expect(
+      isCommitteeInScope(
+        { stage: 'network', network: '', status: 'approved', group: 'ภาษาไทย' },
+        { stageView: 'network', selectedNetwork: '3 วารีราชเดช', competitionId: 'c1', compGroup: 'ภาษาไทย' }
+      )
+    ).toBe(false);
+    expect(
+      isCommitteeInScope(
+        { stage: 'network', network: '2 ยศบดินทร์', status: 'approved', group: 'ภาษาไทย' },
+        { stageView: 'network', selectedNetwork: '3 วารีราชเดช', competitionId: 'c1', compGroup: 'ภาษาไทย' }
+      )
+    ).toBe(false);
+    expect(
+      isCommitteeInScope(
+        { stage: 'network', network: '3 วารีราชเดช', status: 'approved', group: 'ภาษาไทย' },
+        { stageView: 'network', selectedNetwork: '3 วารีราชเดช', competitionId: 'c1', compGroup: 'ภาษาไทย' }
+      )
+    ).toBe(true);
+
+    // Partition & flatten byNetwork buckets
+    const partitioned = partitionCompetitionSchedulePatch({
+      'network__3 วารีราชเดช__c1': { venue: 'ร.ร.บ้านวารี' },
+      'district__c1': { venue: 'ร.ร.อนุบาลยโสธร' },
+    });
+    expect(partitioned.byNetwork['3 วารีราชเดช']['network__3 วารีราชเดช__c1']).toEqual({ venue: 'ร.ร.บ้านวารี' });
+    expect(partitioned.items['district__c1']).toEqual({ venue: 'ร.ร.อนุบาลยโสธร' });
+
+    const flat = flattenCompetitionScheduleDoc({
+      items: { 'network__3 วารีราชเดช__c1': { venue: 'ค่าเดิม' }, 'district__c1': { venue: 'เขต' } },
+      byNetwork: { '3 วารีราชเดช': { 'network__3 วารีราชเดช__c1': { venue: 'ค่าใหม่' } } },
+    });
+    expect(flat['network__3 วารีราชเดช__c1']).toEqual({ venue: 'ค่าใหม่' });
+    expect(flat['district__c1']).toEqual({ venue: 'เขต' });
   });
 });
 
