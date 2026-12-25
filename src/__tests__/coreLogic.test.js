@@ -32,6 +32,12 @@ import {
   getCompetitionOfflineRepStatus,
 } from '../utils/offlineRepUtils';
 import {
+  generateReadablePassword,
+  buildUniqueNetworkLoginId,
+  buildNetworkCoverageRows,
+  buildPrintableNetworkCredsHtml,
+} from '../utils/networkAdminCredsUtils';
+import {
   toCanonicalAuthEmail,
   hashPasswordSha256,
   verifyPasswordHash,
@@ -1357,5 +1363,83 @@ describe('Direct offline representative entry', () => {
         { network: '3 วารีราชเดช', competitionId: 'c1', rank: 1, isTransferredToDistrict: true },
       ])
     ).toBe('transferred');
+  });
+});
+
+describe('Network admin coverage roster & meeting credential handouts', () => {
+  it('generates readable passwords with uppercase, lowercase, digits, and no ambiguous chars', () => {
+    for (let i = 0; i < 20; i += 1) {
+      const pw = generateReadablePassword(8);
+      expect(pw).toHaveLength(8);
+      expect(pw).toMatch(/[A-Z]/);
+      expect(pw).toMatch(/[a-z]/);
+      expect(pw).toMatch(/[2-9]/);
+      expect(pw).not.toMatch(/[0Oo1Il]/);
+    }
+    expect(generateReadablePassword(12)).toHaveLength(12);
+  });
+
+  it('builds padded unique network loginIds and handles collisions cleanly', () => {
+    expect(buildUniqueNetworkLoginId('3 วารีราชเดช', [])).toBe('net03');
+    expect(buildUniqueNetworkLoginId('14 ม่วงบึงแก', ['net03'])).toBe('net14');
+    expect(buildUniqueNetworkLoginId('3 วารีราชเดช', ['NET03', 'net03_2@silapa.go.th'])).toBe('net03_3');
+  });
+
+  it('builds sorted 1->N coverage rows, counts schools, and ignores rejected admins', () => {
+    const rows = buildNetworkCoverageRows({
+      networkGroups: ['14 ม่วงบึงแก', '3 วารีราชเดช', '1 ไตรมิตรสัมพันธ์'],
+      schools: [
+        { id: 's1', name: 'รร.1', network: '3 วารีราชเดช' },
+        { id: 's2', name: 'รร.2', network: '3 วารีราชเดช' },
+        { id: 's3', name: 'รร.3', network: '1 ไตรมิตรสัมพันธ์' },
+      ],
+      allUsers: [
+        { uid: 'u1', displayName: 'แอดมินวารี', roles: ['network_admin'], network: '3 วารีราชเดช', status: 'active' },
+        { uid: 'u2', displayName: 'ถูกปฏิเสธ', roles: ['network_admin'], network: '1 ไตรมิตรสัมพันธ์', status: 'rejected' },
+        { uid: 'u3', displayName: 'รร.บ้านทดสอบ', roles: ['school_admin'], network: '14 ม่วงบึงแก', status: 'active' },
+      ],
+    });
+    expect(rows.map((r) => r.netName)).toEqual(['1 ไตรมิตรสัมพันธ์', '3 วารีราชเดช', '14 ม่วงบึงแก']);
+    expect(rows[0].hasAdmin).toBe(false);
+    expect(rows[0].schoolCount).toBe(1);
+    expect(rows[1].hasAdmin).toBe(true);
+    expect(rows[1].schoolCount).toBe(2);
+    expect(rows[2].hasAdmin).toBe(false);
+  });
+
+  it('builds escaped printable HTML for both slips and table modes', () => {
+    const rows = buildNetworkCoverageRows({
+      networkGroups: ['3 วารีราชเดช', '1 ไตรมิตรสัมพันธ์'],
+      schools: [],
+      allUsers: [
+        {
+          uid: 'u1',
+          displayName: '<script>alert(1)</script> สมชาย',
+          loginId: 'net03',
+          roles: ['network_admin'],
+          network: '3 วารีราชเดช',
+          status: 'active',
+        },
+      ],
+    });
+
+    const slipsHtml = buildPrintableNetworkCredsHtml({
+      rows,
+      generatedPasswords: { u1: 'AbCd2345' },
+      mode: 'slips',
+    });
+    expect(slipsHtml).toContain('AbCd2345');
+    expect(slipsHtml).toContain('net03');
+    expect(slipsHtml).toContain('ยังไม่ได้สร้างบัญชี');
+    expect(slipsHtml).not.toContain('<script>alert(1)</script>');
+    expect(slipsHtml).toContain('&lt;script&gt;');
+
+    const tableHtml = buildPrintableNetworkCredsHtml({
+      rows,
+      generatedPasswords: {},
+      mode: 'table',
+    });
+    expect(tableHtml).toContain('ลงชื่อรับเอกสาร');
+    expect(tableHtml).toContain('ใช้รหัสผ่านเดิมที่ตั้งไว้');
   });
 });

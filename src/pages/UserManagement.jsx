@@ -13,10 +13,16 @@ import { useToast } from '../context/ToastContext';
 import { COMPETITION_GROUPS } from '../data/mockData';
 import { groupUsersByRole, sortUsersForDisplay } from '../utils/userGroupUtils';
 import {
+  generateReadablePassword,
+  buildUniqueNetworkLoginId,
+  buildNetworkCoverageRows,
+} from '../utils/networkAdminCredsUtils';
+import NetworkCredsPrintModal from '../components/NetworkCredsPrintModal';
+import {
   Search, Shield, ShieldCheck, Building2, School,
   ChevronDown, UserCog, Lock, CheckCircle2, AlertCircle, Filter,
   Plus, Edit3, Trash2, Ban, UserCheck, X, Save, Eye, EyeOff, Key, RotateCcw, ClipboardCheck,
-  Layers, Globe, LayoutList
+  Layers, Globe, LayoutList, Printer, KeyRound, Sparkles, Copy, Check, Loader2, AlertTriangle
 } from 'lucide-react';
 import RoleIcon from '../components/RoleIcon';
 
@@ -72,7 +78,7 @@ const UserManagement = ({ setCurrentPath }) => {
     approveUser, rejectUser,
     createUser, updateUser, deleteUser
   } = useAuth();
-  const { schools, networkGroups, enabledCompetitions } = useCompetition();
+  const { schools, networkGroups, enabledCompetitions, settings } = useCompetition();
   const { addToast, confirmDialog } = useToast();
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -190,21 +196,80 @@ const UserManagement = ({ setCurrentPath }) => {
     return sections[0] || null;
   }, [filtered, activeRoleTab]);
 
-  const openCreateModal = (defaultRole = ROLES.NETWORK_ADMIN, defaultStage = 'network') => {
+  // Network Admin 18-network coverage & in-memory generated credentials (never stored in DB/localStorage)
+  const [generatedPasswords, setGeneratedPasswords] = useState({});
+  const [coverageFilter, setCoverageFilter] = useState('all'); // 'all' | 'has_admin' | 'missing'
+  const [generatingNetwork, setGeneratingNetwork] = useState('');
+  const [batchGenProgress, setBatchGenProgress] = useState(null);
+  const [isCredsPrintModalOpen, setIsCredsPrintModalOpen] = useState(false);
+  const [copiedUid, setCopiedUid] = useState('');
+
+  const networkCoverageRows = useMemo(
+    () =>
+      buildNetworkCoverageRows({
+        networkGroups: networks,
+        schools,
+        allUsers,
+        getRolesFn: getUserRoles,
+      }),
+    [networks, schools, allUsers]
+  );
+
+  const networkCoverageStats = useMemo(() => {
+    const total = networkCoverageRows.length;
+    const withAdmin = networkCoverageRows.filter((r) => r.hasAdmin).length;
+    const missing = total - withAdmin;
+    let generatedCount = 0;
+    networkCoverageRows.forEach((r) => {
+      r.admins.forEach((a) => {
+        if (generatedPasswords[a.uid]) generatedCount += 1;
+      });
+    });
+    return { total, withAdmin, missing, generatedCount };
+  }, [networkCoverageRows, generatedPasswords]);
+
+  const filteredCoverageRows = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return networkCoverageRows.filter((row) => {
+      if (filterNetwork !== 'all' && row.netName !== filterNetwork) return false;
+      if (coverageFilter === 'has_admin' && !row.hasAdmin) return false;
+      if (coverageFilter === 'missing' && row.hasAdmin) return false;
+      if (filterStatus !== 'all') {
+        if (!row.admins.some((a) => a.status === filterStatus)) return false;
+      }
+      if (q) {
+        const hitNet =
+          row.netName.toLowerCase().includes(q) ||
+          row.displayName.toLowerCase().includes(q);
+        const hitAdmin = row.admins.some(
+          (a) =>
+            (a.displayName || '').toLowerCase().includes(q) ||
+            (a.loginId || '').toLowerCase().includes(q) ||
+            (a.email || '').toLowerCase().includes(q) ||
+            (a.linkedGmail || '').toLowerCase().includes(q) ||
+            (a.phone || '').toLowerCase().includes(q)
+        );
+        if (!hitNet && !hitAdmin) return false;
+      }
+      return true;
+    });
+  }, [networkCoverageRows, filterNetwork, coverageFilter, filterStatus, searchQuery]);
+
+  const openCreateModal = (defaultRole = ROLES.NETWORK_ADMIN, defaultStage = 'network', prefill = null) => {
     const isDistrictScorer = defaultRole === ROLES.SCORER && defaultStage === 'district';
     setEditingUser(null);
     setIsDistrictScorerModal(isDistrictScorer);
-    setShowPassword(false);
+    setShowPassword(Boolean(prefill?.password));
     setSchoolSearch('');
     setFormData({
       roles: [defaultRole],
-      displayName: '',
-      loginId: '',
-      email: '',
+      displayName: prefill?.displayName || '',
+      loginId: prefill?.loginId || '',
+      email: prefill?.email || '',
       linkedGmail: '',
       phone: '',
-      password: '',
-      network: isDistrictScorer ? '' : (networks[0] || ''),
+      password: prefill?.password || '',
+      network: prefill?.network || (isDistrictScorer ? '' : (networks[0] || '')),
       schoolId: '',
       schoolName: '',
       assignedStage: defaultRole === ROLES.SCORER ? defaultStage : 'network',
@@ -332,6 +397,9 @@ const UserManagement = ({ setCurrentPath }) => {
           addToast(res.message || 'ไม่สามารถบันทึกการแก้ไขได้', 'error');
           return;
         }
+        if (formData.password.trim()) {
+          setGeneratedPasswords((prev) => ({ ...prev, [editingUser.uid]: formData.password.trim() }));
+        }
         addToast(`บันทึกข้อมูลบัญชี "${formData.displayName}" เรียบร้อยแล้ว`, 'success');
         setIsModalOpen(false);
       } finally {
@@ -344,12 +412,13 @@ const UserManagement = ({ setCurrentPath }) => {
       }
       setIsSavingUser(true);
       try {
+        const createdPw = formData.password.trim();
         const res = await createUser(
           {
             ...formData,
             network: needNet ? formData.network : '',
             assignedStage: hasScorer ? formData.assignedStage : '',
-            password: formData.password.trim(),
+            password: createdPw,
           },
           { competitions: enabledCompetitions }
         );
@@ -357,11 +426,159 @@ const UserManagement = ({ setCurrentPath }) => {
           addToast(res.message || 'ไม่สามารถสร้างบัญชีผู้ใช้ได้', 'error');
           return;
         }
+        if (res.user?.uid) {
+          setGeneratedPasswords((prev) => ({ ...prev, [res.user.uid]: createdPw }));
+        }
         addToast(`เพิ่มบัญชี "${formData.displayName}" สำเร็จ (บันทึก Firestore แล้ว)`, 'success');
         setIsModalOpen(false);
       } finally {
         setIsSavingUser(false);
       }
+    }
+  };
+
+  const handleGenerateSingleNetworkAdmin = async (row) => {
+    if (!row || generatingNetwork || batchGenProgress) return;
+    setGeneratingNetwork(row.netName);
+    try {
+      const existingIds = allUsers.flatMap((u) => [u.loginId, u.email].filter(Boolean));
+      const loginId = buildUniqueNetworkLoginId(row.netName, existingIds);
+      const password = generateReadablePassword(8);
+      const numPad = row.numberBadge ? String(row.numberBadge).padStart(2, '0') : 'x';
+      const uid = `usr-net${numPad}-${Date.now()}`;
+      const res = await createUser(
+        {
+          uid,
+          roles: [ROLES.NETWORK_ADMIN],
+          displayName: row.defaultDisplayName,
+          loginId,
+          email: `${loginId}@silapa.go.th`,
+          password,
+          network: row.netName,
+          status: 'active',
+        },
+        { competitions: enabledCompetitions }
+      );
+      if (!res.success) {
+        addToast(res.message || `ไม่สามารถสร้างบัญชีให้เครือข่าย ${row.netName} ได้`, 'error');
+        return;
+      }
+      const savedUid = res.user?.uid || uid;
+      setGeneratedPasswords((prev) => ({ ...prev, [savedUid]: password }));
+      addToast(`สร้างแอดมิน "${row.netName}" สำเร็จ • ID: ${loginId} / รหัส: ${password}`, 'success');
+    } finally {
+      setGeneratingNetwork('');
+    }
+  };
+
+  const handleGenerateMissingNetworkAdmins = async () => {
+    const missingRows = networkCoverageRows.filter((r) => !r.hasAdmin);
+    if (missingRows.length === 0 || batchGenProgress) return;
+    const ok = await confirmDialog({
+      title: `สร้างบัญชีแอดมินให้ ${missingRows.length} เครือข่ายที่ยังไม่มี?`,
+      message: `ระบบจะสร้างชื่อผู้ใช้ (เช่น net01, net02, ...) และสุ่มรหัสผ่านที่อ่านง่ายขนาด 8 ตัวอักษรให้เฉพาะเครือข่ายที่ยังไม่มีแอดมินทั้ง ${missingRows.length} กลุ่ม และเปิดหน้าต่างพิมพ์ใบแจกให้ทันทีเมื่อสร้างเสร็จ`,
+      confirmText: `สร้างทั้ง ${missingRows.length} บัญชี`,
+      variant: 'info',
+    });
+    if (!ok) return;
+
+    const usedIds = allUsers.flatMap((u) => [u.loginId, u.email].filter(Boolean));
+    const newlyCreatedPasswords = {};
+    let successCount = 0;
+    let failCount = 0;
+    const baseTs = Date.now();
+
+    for (let i = 0; i < missingRows.length; i += 1) {
+      const row = missingRows[i];
+      setBatchGenProgress({ current: i + 1, total: missingRows.length, currentName: row.netName });
+      const loginId = buildUniqueNetworkLoginId(row.netName, usedIds);
+      usedIds.push(loginId, `${loginId}@silapa.go.th`);
+      const password = generateReadablePassword(8);
+      const numPad = row.numberBadge ? String(row.numberBadge).padStart(2, '0') : 'x';
+      const uid = `usr-net${numPad}-${baseTs}-${i}`;
+
+      // eslint-disable-next-line no-await-in-loop
+      const res = await createUser(
+        {
+          uid,
+          roles: [ROLES.NETWORK_ADMIN],
+          displayName: row.defaultDisplayName,
+          loginId,
+          email: `${loginId}@silapa.go.th`,
+          password,
+          network: row.netName,
+          status: 'active',
+        },
+        { competitions: enabledCompetitions }
+      );
+      if (res.success) {
+        successCount += 1;
+        newlyCreatedPasswords[res.user?.uid || uid] = password;
+      } else {
+        failCount += 1;
+      }
+    }
+
+    setBatchGenProgress(null);
+    if (successCount > 0) {
+      setGeneratedPasswords((prev) => ({ ...prev, ...newlyCreatedPasswords }));
+      addToast(
+        failCount > 0
+          ? `สร้างสำเร็จ ${successCount} บัญชี (ไม่สำเร็จ ${failCount} บัญชี) — เปิดหน้าพิมพ์ใบแจกแล้ว`
+          : `สร้างบัญชีแอดมินเครือข่ายครบทั้ง ${successCount} กลุ่มแล้ว — พร้อมพิมพ์ใบแจก`,
+        failCount > 0 ? 'warning' : 'success'
+      );
+      setIsCredsPrintModalOpen(true);
+    } else {
+      addToast('ไม่สามารถสร้างบัญชีได้ กรุณาลองออกจากระบบแล้วเข้าสู่ระบบใหม่', 'error');
+    }
+  };
+
+  const handleResetNetworkAdminPassword = async (target) => {
+    if (!target || generatingNetwork || batchGenProgress) return;
+    const ok = await confirmDialog({
+      title: 'สุ่มรหัสผ่านใหม่ (Gen รหัสใหม่)',
+      message: `ต้องการเปลี่ยนรหัสผ่านใหม่ให้บัญชี "${target.displayName}" (${target.loginId || target.email}) หรือไม่?\nรหัสผ่านเดิมจะใช้งานไม่ได้ทันที และระบบจะแสดงรหัสผ่านใหม่ไว้สำหรับพิมพ์แจก`,
+      confirmText: 'Gen รหัสผ่านใหม่',
+      variant: 'warning',
+    });
+    if (!ok) return;
+
+    const newPassword = generateReadablePassword(8);
+    setGeneratingNetwork(target.uid);
+    try {
+      const res = await updateUser(
+        target.uid,
+        { password: newPassword },
+        { competitions: enabledCompetitions }
+      );
+      if (!res.success) {
+        addToast(res.message || 'ไม่สามารถเปลี่ยนรหัสผ่านได้', 'error');
+        return;
+      }
+      setGeneratedPasswords((prev) => ({ ...prev, [target.uid]: newPassword }));
+      addToast(`Gen รหัสผ่านใหม่ให้ "${target.displayName}" แล้ว • รหัสใหม่: ${newPassword}`, 'success');
+    } finally {
+      setGeneratingNetwork('');
+    }
+  };
+
+  const handleCopyCreds = async (admin, netName, plainPassword) => {
+    const siteUrl = typeof window !== 'undefined' ? window.location.origin : 'https://silapa.web.app';
+    const text = [
+      `กลุ่มเครือข่าย: ${netName}`,
+      `ชื่อผู้ดูแล: ${admin.displayName || '-'}`,
+      `เข้าสู่ระบบ: ${siteUrl}/login?role=network`,
+      `ชื่อผู้ใช้ (ID): ${admin.loginId || admin.email || '-'}`,
+      plainPassword ? `รหัสผ่าน: ${plainPassword}` : `รหัสผ่าน: (ใช้รหัสเดิมที่ตั้งไว้)`,
+    ].join('\n');
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedUid(admin.uid);
+      addToast(`คัดลอกข้อมูลเข้าใช้ "${netName}" แล้ว`, 'success');
+      setTimeout(() => setCopiedUid((prev) => (prev === admin.uid ? '' : prev)), 1800);
+    } catch {
+      addToast('ไม่สามารถคัดลอกได้', 'error');
     }
   };
 
@@ -949,6 +1166,429 @@ const UserManagement = ({ setCurrentPath }) => {
         const group = activeGroupData;
         const meta = group ? ROLE_META[group.role] : ROLE_META[activeRoleTab];
         if (!meta) return null;
+
+        // Specialized 18-Network Coverage Roster & Credential Generator for NETWORK_ADMIN tab
+        if (activeRoleTab === ROLES.NETWORK_ADMIN) {
+          const { total, withAdmin, missing, generatedCount } = networkCoverageStats;
+          return (
+            <section
+              className={`glass-panel rounded-3xl overflow-hidden border shadow-xs bg-white/92 transition-all ${meta.colorBorder}`}
+            >
+              {/* Header */}
+              <div className={`w-full px-5 py-4 flex flex-col xl:flex-row xl:items-center justify-between gap-3.5 border-b ${meta.colorBg} ${meta.colorBorder}`}>
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-11 h-11 rounded-2xl bg-white/90 border border-white shadow-xs flex items-center justify-center shrink-0">
+                    <RoleIcon role={activeRoleTab} className={`w-5 h-5 ${meta.colorText}`} />
+                  </div>
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h2 className={`text-base sm:text-lg font-extrabold font-prompt ${meta.colorText}`}>
+                        {meta.label}
+                      </h2>
+                      <span className="px-2.5 py-0.5 rounded-full bg-emerald-600 text-white text-xs font-bold font-prompt">
+                        มีแอดมินแล้ว {withAdmin} / {total} เครือข่าย
+                      </span>
+                      {missing > 0 && (
+                        <span className="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300 text-xs font-bold font-prompt">
+                          ยังไม่มีแอดมิน {missing} เครือข่าย
+                        </span>
+                      )}
+                      {generatedCount > 0 && (
+                        <span className="px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-800 border border-blue-200 text-xs font-bold font-prompt">
+                          พร้อมพิมพ์รหัสใหม่ {generatedCount} บัญชี
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11.5px] text-slate-600 font-sarabun">
+                      ตรวจสอบสถานะครบทั้ง {total} กลุ่มเครือข่าย • กด Gen ชื่อผู้ใช้และรหัสผ่านอัตโนมัติ และพิมพ์ใบแจกสำหรับการประชุมได้ทันที
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {missing > 0 && (
+                    <button
+                      type="button"
+                      disabled={Boolean(batchGenProgress) || Boolean(generatingNetwork)}
+                      onClick={handleGenerateMissingNetworkAdmins}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 disabled:opacity-60 text-white text-xs font-bold font-prompt shadow-sm shadow-emerald-500/20 cursor-pointer disabled:cursor-not-allowed whitespace-nowrap transition-all"
+                    >
+                      <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                      <span>Gen บัญชีที่ยังไม่มี ({missing} เครือข่าย)</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => setIsCredsPrintModalOpen(true)}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold font-prompt shadow-sm shadow-blue-500/20 cursor-pointer whitespace-nowrap transition-all"
+                  >
+                    <Printer className="w-3.5 h-3.5 shrink-0" />
+                    <span>พิมพ์ใบแจกประชุม (A4)</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => openCreateModal(ROLES.NETWORK_ADMIN, 'network')}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white hover:bg-slate-50 text-slate-700 border border-slate-200/90 text-xs font-bold font-prompt shadow-2xs cursor-pointer whitespace-nowrap transition-colors"
+                  >
+                    <Plus className={`w-3.5 h-3.5 ${meta.colorText}`} />
+                    <span>เพิ่มแอดมินกลุ่มเครือข่าย</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Batch Progress Strip */}
+              {batchGenProgress && (
+                <div className="px-5 py-3 bg-emerald-50 border-b border-emerald-200 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 text-xs font-bold text-emerald-900 font-prompt min-w-0">
+                    <Loader2 className="w-4 h-4 text-emerald-600 animate-spin shrink-0" />
+                    <span className="truncate">
+                      กำลังสร้างบัญชีเครือข่าย {batchGenProgress.currentName} ({batchGenProgress.current}/{batchGenProgress.total})...
+                    </span>
+                  </div>
+                  <div className="w-32 h-2 rounded-full bg-emerald-200 overflow-hidden shrink-0">
+                    <div
+                      className="h-full bg-emerald-600 transition-all duration-300"
+                      style={{
+                        width: `${Math.round((batchGenProgress.current / batchGenProgress.total) * 100)}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* Coverage Quick Filter Bar */}
+              <div className="px-5 py-3 bg-slate-50/70 border-b border-slate-200/80 flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {[
+                    { id: 'all', label: `ทั้งหมด (${total})`, activeCls: 'bg-slate-800 text-white border-slate-800' },
+                    { id: 'has_admin', label: `มีแอดมินแล้ว (${withAdmin})`, activeCls: 'bg-emerald-600 text-white border-emerald-600' },
+                    { id: 'missing', label: `ยังไม่มีแอดมิน (${missing})`, activeCls: 'bg-amber-500 text-white border-amber-500' },
+                  ].map((chip) => {
+                    const isSelected = coverageFilter === chip.id;
+                    return (
+                      <button
+                        key={chip.id}
+                        type="button"
+                        onClick={() => setCoverageFilter(chip.id)}
+                        className={`px-3.5 py-1.5 rounded-full text-xs font-bold font-prompt border transition-all cursor-pointer ${
+                          isSelected
+                            ? `${chip.activeCls} shadow-2xs`
+                            : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        {chip.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                <span className="text-xs text-slate-500 font-sarabun">
+                  แสดง <strong className="text-slate-800">{filteredCoverageRows.length}</strong> จาก {total} กลุ่มเครือข่าย
+                </span>
+              </div>
+
+              {/* Coverage Table */}
+              {filteredCoverageRows.length === 0 ? (
+                <div className="py-12 px-6 text-center bg-white/80 space-y-2">
+                  <p className="text-slate-500 font-prompt font-bold text-sm sm:text-base">
+                    ไม่พบกลุ่มเครือข่ายที่ตรงตามเงื่อนไข
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setCoverageFilter('all')}
+                    className="px-4 py-1.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-bold font-prompt cursor-pointer"
+                  >
+                    แสดงทุกกลุ่มเครือข่าย ({total})
+                  </button>
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-b border-slate-200 bg-slate-50/90 text-xs sm:text-[13px]">
+                        <th className="text-left px-5 py-3 text-slate-600 font-bold w-64">กลุ่มเครือข่าย</th>
+                        <th className="text-left px-4 py-3 text-slate-600 font-bold w-40">สถานะความพร้อม</th>
+                        <th className="text-left px-4 py-3 text-slate-600 font-bold">บัญชีแอดมิน / ชื่อผู้ใช้ (ID) / รหัสผ่านล่าสุด</th>
+                        <th className="text-left px-5 py-3 text-slate-600 font-bold w-80">จัดการ</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 font-sarabun">
+                      {filteredCoverageRows.map((row) => {
+                        const isBusyRow = generatingNetwork === row.netName;
+                        const existingIds = allUsers.flatMap((u) => [u.loginId, u.email].filter(Boolean));
+                        const suggestedId = buildUniqueNetworkLoginId(row.netName, existingIds);
+
+                        if (!row.hasAdmin) {
+                          return (
+                            <tr key={row.netName} className="bg-amber-50/35 hover:bg-amber-50/65 transition-colors">
+                              <td className="px-5 py-3.5 align-middle">
+                                <div className="flex items-center gap-3">
+                                  <div className="w-9 h-9 rounded-xl bg-amber-100 text-amber-800 border border-amber-200 font-extrabold font-prompt text-sm flex items-center justify-center shrink-0">
+                                    {row.numberBadge || '-'}
+                                  </div>
+                                  <div className="min-w-0">
+                                    <p className="font-bold text-slate-900 font-prompt text-sm sm:text-[15px] leading-snug">
+                                      {row.displayName}
+                                    </p>
+                                    <p className="text-[11px] text-slate-500">
+                                      {row.schoolCount} โรงเรียนในสังกัด
+                                    </p>
+                                  </div>
+                                </div>
+                              </td>
+                              <td className="px-4 py-3.5 align-middle">
+                                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 border border-amber-300 text-xs font-bold whitespace-nowrap">
+                                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                                  <span>ยังไม่มีแอดมิน</span>
+                                </span>
+                              </td>
+                              <td className="px-4 py-3.5 align-middle text-xs text-slate-500">
+                                ยังไม่ได้สร้างบัญชี (ID แนะนำ: <span className="font-mono font-bold text-slate-700">{suggestedId}</span>)
+                              </td>
+                              <td className="px-5 py-3.5 align-middle">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <button
+                                    type="button"
+                                    disabled={Boolean(batchGenProgress) || Boolean(generatingNetwork)}
+                                    onClick={() => handleGenerateSingleNetworkAdmin(row)}
+                                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold text-xs shadow-2xs cursor-pointer disabled:cursor-not-allowed transition-colors"
+                                  >
+                                    {isBusyRow ? (
+                                      <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                                    ) : (
+                                      <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                                    )}
+                                    <span>{isBusyRow ? 'กำลังสร้าง...' : 'Gen อัตโนมัติ'}</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={Boolean(batchGenProgress)}
+                                    onClick={() =>
+                                      openCreateModal(ROLES.NETWORK_ADMIN, 'network', {
+                                        network: row.netName,
+                                        displayName: row.defaultDisplayName,
+                                        loginId: suggestedId,
+                                        email: `${suggestedId}@silapa.go.th`,
+                                        password: generateReadablePassword(8),
+                                      })
+                                    }
+                                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 font-bold text-xs cursor-pointer transition-colors"
+                                  >
+                                    <Plus className="w-3.5 h-3.5" />
+                                    <span>กำหนดเอง</span>
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        }
+
+                        return row.admins.map((admin, idx) => {
+                          const isSelf = admin.uid === user?.uid;
+                          const isTargetSuper = getUserRoles(admin).includes(ROLES.SUPER_ADMIN);
+                          const canModifyRow = isActorSuperAdmin || !isTargetSuper;
+                          const plainPw = generatedPasswords[admin.uid] || '';
+                          const isBusyAdmin = generatingNetwork === admin.uid;
+
+                          return (
+                            <tr
+                              key={admin.uid}
+                              className={`hover:bg-slate-50/70 transition-colors ${
+                                admin.status === 'pending' ? 'bg-amber-50/35' : 'bg-white/75'
+                              }`}
+                            >
+                              <td className="px-5 py-3.5 align-middle">
+                                <div className="flex items-center gap-3">
+                                  <div className={`w-9 h-9 rounded-xl font-extrabold font-prompt text-sm flex items-center justify-center shrink-0 ${
+                                    idx === 0
+                                      ? 'bg-gradient-to-br from-emerald-500 to-teal-600 text-white shadow-2xs'
+                                      : 'bg-slate-100 text-slate-500 border border-slate-200'
+                                  }`}>
+                                    {row.numberBadge || '-'}
+                                  </div>
+                                  <div className="min-w-0">
+                                    <p className="font-bold text-slate-900 font-prompt text-sm sm:text-[15px] leading-snug">
+                                      {row.displayName}
+                                      {idx > 0 && (
+                                        <span className="ml-1.5 text-[10.5px] font-normal text-slate-500">(แอดมินคนที่ {idx + 1})</span>
+                                      )}
+                                    </p>
+                                    <p className="text-[11px] text-slate-500">
+                                      {row.schoolCount} โรงเรียนในสังกัด
+                                    </p>
+                                  </div>
+                                </div>
+                              </td>
+
+                              <td className="px-4 py-3.5 align-middle">
+                                <div className="flex flex-col items-start gap-1">
+                                  <StatusBadge status={admin.status} />
+                                </div>
+                              </td>
+
+                              <td className="px-4 py-3.5 align-middle">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <p className="font-bold text-slate-900 font-prompt text-sm sm:text-[15px]">
+                                    {admin.displayName}
+                                  </p>
+                                  {isSelf && (
+                                    <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-bold font-prompt">
+                                      บัญชีของคุณ
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="flex items-center gap-1.5 flex-wrap mt-1">
+                                  <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-800 text-xs border border-slate-200 font-mono font-bold">
+                                    ID: {admin.loginId || admin.email}
+                                  </span>
+                                  {plainPw ? (
+                                    <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 text-xs border border-emerald-300 font-mono font-extrabold">
+                                      PW: {plainPw}
+                                    </span>
+                                  ) : (
+                                    <span className="text-[11px] text-slate-400">
+                                      (ซ่อนรหัสเดิม — กด Gen รหัสใหม่หากต้องการแจกในที่ประชุม)
+                                    </span>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => handleCopyCreds(admin, row.netName, plainPw)}
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-50 hover:bg-blue-50 text-slate-600 hover:text-blue-700 border border-slate-200 text-[11px] font-bold cursor-pointer transition-colors"
+                                    title="คัดลอก ID และรหัสผ่าน"
+                                  >
+                                    {copiedUid === admin.uid ? (
+                                      <>
+                                        <Check className="w-3 h-3 text-emerald-600" />
+                                        <span className="text-emerald-700">คัดลอกแล้ว</span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Copy className="w-3 h-3" />
+                                        <span>คัดลอก</span>
+                                      </>
+                                    )}
+                                  </button>
+                                </div>
+                                <div className="flex items-center gap-1.5 flex-wrap mt-1">
+                                  {admin.linkedGmail ? (
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold">
+                                      <span>Gmail ที่ผูก: {admin.linkedGmail}</span>
+                                    </span>
+                                  ) : admin.requestedGmail ? (
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-bold">
+                                      <span>ขอผูก Gmail: {admin.requestedGmail}</span>
+                                    </span>
+                                  ) : (
+                                    <span className="text-slate-400 text-[11px]">{admin.email || 'ยังไม่ผูก Gmail'}</span>
+                                  )}
+                                </div>
+                              </td>
+
+                              <td className="px-5 py-3.5 align-middle">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  {admin.status === 'pending' && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleApprove(admin)}
+                                        className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-bold text-xs hover:bg-emerald-700 cursor-pointer transition-colors"
+                                      >
+                                        อนุมัติ
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleReject(admin)}
+                                        className="px-3 py-1.5 rounded-lg bg-red-50 text-red-600 font-bold text-xs hover:bg-red-100 border border-red-200 cursor-pointer transition-colors"
+                                      >
+                                        ปฏิเสธ
+                                      </button>
+                                    </>
+                                  )}
+
+                                  <button
+                                    type="button"
+                                    disabled={!canModifyRow || Boolean(batchGenProgress) || Boolean(generatingNetwork)}
+                                    onClick={() => handleResetNetworkAdminPassword(admin)}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-bold text-xs cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                                    title="สุ่มรหัสผ่านใหม่เพื่อพิมพ์แจกในที่ประชุม"
+                                  >
+                                    {isBusyAdmin ? (
+                                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                    ) : (
+                                      <KeyRound className="w-3.5 h-3.5" />
+                                    )}
+                                    <span>Gen รหัสใหม่</span>
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    onClick={() => openEditModal(admin)}
+                                    disabled={!canModifyRow}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 font-bold text-xs hover:bg-blue-100 cursor-pointer transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                                  >
+                                    <Edit3 className="w-3.5 h-3.5" />
+                                    <span>แก้ไข / ผูก Gmail</span>
+                                  </button>
+
+                                  {admin.status !== 'pending' && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleToggleSuspend(admin)}
+                                      disabled={isSelf || !canModifyRow}
+                                      className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border text-xs font-bold cursor-pointer transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+                                        admin.status === 'active'
+                                          ? 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-amber-50 hover:text-amber-700'
+                                          : 'bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100'
+                                      }`}
+                                      title={admin.status === 'active' ? 'ระงับบัญชีชั่วคราว' : 'เปิดใช้งานบัญชีอีกครั้ง'}
+                                    >
+                                      {admin.status === 'active' ? <Ban className="w-3.5 h-3.5" /> : <UserCheck className="w-3.5 h-3.5" />}
+                                    </button>
+                                  )}
+
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteUser(admin)}
+                                    disabled={isSelf || !canModifyRow}
+                                    className="p-1.5 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 border border-red-200 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                                    title="ลบบัญชี"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+
+                                  {idx === row.admins.length - 1 && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        openCreateModal(ROLES.NETWORK_ADMIN, 'network', {
+                                          network: row.netName,
+                                          displayName: `${row.defaultDisplayName} (สำรอง)`,
+                                          loginId: suggestedId,
+                                          email: `${suggestedId}@silapa.go.th`,
+                                          password: generateReadablePassword(8),
+                                        })
+                                      }
+                                      className="p-1.5 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 cursor-pointer transition-colors"
+                                      title={`เพิ่มแอดมินสำรองให้เครือข่าย ${row.netName}`}
+                                    >
+                                      <Plus className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        });
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          );
+        }
+
         const canQuickAdd = isActorSuperAdmin || activeRoleTab !== ROLES.SUPER_ADMIN;
         const isDistrictScorerAdd = activeRoleTab === ROLES.SCORER;
         const quickAddDisabled = isDistrictScorerAdd && isDistrictScorerFull;
@@ -1679,6 +2319,16 @@ const UserManagement = ({ setCurrentPath }) => {
           </div>
         </div>
       )}
+
+      <NetworkCredsPrintModal
+        isOpen={isCredsPrintModalOpen}
+        onClose={() => setIsCredsPrintModalOpen(false)}
+        coverageRows={networkCoverageRows}
+        generatedPasswords={generatedPasswords}
+        districtName={settings?.districtName || 'สำนักงานเขตพื้นที่การศึกษาประถมศึกษายโสธร เขต 1'}
+        academicYear={settings?.academicYear || '2569'}
+        siteUrl={typeof window !== 'undefined' ? window.location.origin : 'https://silapa.web.app'}
+      />
 
     </div>
   );
