@@ -36,6 +36,8 @@ import {
   buildUniqueNetworkLoginId,
   buildNetworkCoverageRows,
   buildPrintableNetworkCredsHtml,
+  buildPrintableNetworkCredsBodyHtml,
+  extractVaultPasswordMap,
 } from '../utils/networkAdminCredsUtils';
 import {
   toCanonicalAuthEmail,
@@ -1522,5 +1524,25 @@ describe('Network admin coverage roster & meeting credential handouts', () => {
     });
     expect(tableHtml).toContain('ลงชื่อรับเอกสาร');
     expect(tableHtml).toContain('ใช้รหัสผ่านเดิมที่ตั้งไว้');
+
+    const bodyHtml = buildPrintableNetworkCredsBodyHtml({
+      rows,
+      generatedPasswords: { u1: 'AbCd2345' },
+      mode: 'slips',
+    });
+    expect(bodyHtml).toContain('net-creds-print-root');
+    expect(bodyHtml).toContain('AbCd2345');
+
+    expect(
+      extractVaultPasswordMap({
+        u1: { password: 'AbCd2345', loginId: 'net03' },
+        u2: 'EfGh6789',
+        u3: { password: '   ' },
+        u4: null,
+      })
+    ).toEqual({
+      u1: 'AbCd2345',
+      u2: 'EfGh6789',
+    });
   });
 });

@@ -159,11 +159,24 @@ export const escapeHtml = (value) =>
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
 
+export const extractVaultPasswordMap = (vaultItems = {}) => {
+  const out = {};
+  if (!vaultItems || typeof vaultItems !== 'object') return out;
+  Object.entries(vaultItems).forEach(([uid, entry]) => {
+    if (!uid) return;
+    const pw = typeof entry === 'string' ? entry : entry?.password;
+    if (typeof pw === 'string' && pw.trim()) {
+      out[uid] = pw.trim();
+    }
+  });
+  return out;
+};
+
 /**
- * Build A4 print-ready HTML for network admin meeting handouts.
- * mode: 'slips' (2-column cut-out cards) | 'table' (summary register with signature column)
+ * Build scoped printable CSS + HTML fragment for network admin meeting handouts.
+ * Reused for both A4 iframe print and html2pdf.js direct PDF export.
  */
-export const buildPrintableNetworkCredsHtml = ({
+export const buildPrintableNetworkCredsBodyHtml = ({
   rows = [],
   generatedPasswords = {},
   mode = 'slips',
@@ -310,37 +323,29 @@ export const buildPrintableNetworkCredsHtml = ({
       </div>
       `;
 
-  return `<!DOCTYPE html>
-<html lang="th">
-<head>
-  <meta charset="UTF-8" />
-  <title>${safeTitle}</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Trirong:wght@400;600;700;800&display=swap" rel="stylesheet" />
+  return `
   <style>
-    @page { size: A4; margin: 12mm; }
-    * { box-sizing: border-box; }
-    html, body {
+    .net-creds-print-root, .net-creds-print-root * { box-sizing: border-box; }
+    .net-creds-print-root {
       margin: 0;
-      padding: 0;
+      padding: 6px 8px;
       font-family: 'Trirong', serif;
       color: #0f172a;
       background: #ffffff;
       -webkit-print-color-adjust: exact;
       print-color-adjust: exact;
     }
-    .doc-header {
+    .net-creds-print-root .doc-header {
       text-align: center;
       border-bottom: 2px solid #059669;
       padding-bottom: 10px;
       margin-bottom: 14px;
     }
-    .doc-header.compact {
+    .net-creds-print-root .doc-header.compact {
       padding-bottom: 8px;
       margin-bottom: 12px;
     }
-    .doc-badge {
+    .net-creds-print-root .doc-badge {
       display: inline-block;
       background: #ecfdf5;
       color: #047857;
@@ -351,46 +356,47 @@ export const buildPrintableNetworkCredsHtml = ({
       font-weight: 700;
       margin-bottom: 4px;
     }
-    h1 {
+    .net-creds-print-root h1 {
       margin: 4px 0 2px;
       font-size: 18px;
       font-weight: 800;
       color: #0f172a;
     }
-    .doc-sub {
+    .net-creds-print-root .doc-sub {
       margin: 0;
       font-size: 11.5px;
       color: #475569;
     }
-    .doc-url {
+    .net-creds-print-root .doc-url {
       margin: 4px 0 0;
       font-size: 12px;
       color: #0369a1;
     }
-    table {
+    .net-creds-print-root table {
       width: 100%;
       border-collapse: collapse;
       font-size: 12px;
     }
-    th, td {
+    .net-creds-print-root th,
+    .net-creds-print-root td {
       border: 1px solid #cbd5e1;
       padding: 7px 8px;
       vertical-align: middle;
     }
-    thead th {
+    .net-creds-print-root thead th {
       background: #f1f5f9;
       font-weight: 700;
       color: #1e293b;
       text-align: left;
     }
-    tbody tr { break-inside: avoid; }
-    .sig-cell { height: 34px; }
-    .slips-grid {
+    .net-creds-print-root tbody tr { break-inside: avoid; page-break-inside: avoid; }
+    .net-creds-print-root .sig-cell { height: 34px; }
+    .net-creds-print-root .slips-grid {
       display: grid;
       grid-template-columns: repeat(2, 1fr);
       gap: 10px;
     }
-    .slip-card {
+    .net-creds-print-root .slip-card {
       border: 1.5px dashed #64748b;
       border-radius: 12px;
       padding: 11px 12px;
@@ -401,14 +407,14 @@ export const buildPrintableNetworkCredsHtml = ({
       flex-direction: column;
       gap: 7px;
     }
-    .slip-top {
+    .net-creds-print-root .slip-top {
       display: flex;
       align-items: center;
       gap: 9px;
       border-bottom: 1px solid #e2e8f0;
       padding-bottom: 6px;
     }
-    .net-num {
+    .net-creds-print-root .net-num {
       width: 30px;
       height: 30px;
       border-radius: 8px;
@@ -421,50 +427,50 @@ export const buildPrintableNetworkCredsHtml = ({
       justify-content: center;
       flex-shrink: 0;
     }
-    .slip-kicker {
+    .net-creds-print-root .slip-kicker {
       font-size: 9.5px;
       color: #047857;
       font-weight: 700;
       line-height: 1.1;
     }
-    .slip-net {
+    .net-creds-print-root .slip-net {
       font-size: 14px;
       font-weight: 800;
       color: #0f172a;
       line-height: 1.25;
     }
-    .slip-body {
+    .net-creds-print-root .slip-body {
       display: flex;
       flex-direction: column;
       gap: 4px;
       font-size: 11.5px;
     }
-    .slip-row {
+    .net-creds-print-root .slip-row {
       display: flex;
       gap: 6px;
     }
-    .slip-row .lbl {
+    .net-creds-print-root .slip-row .lbl {
       color: #64748b;
       font-weight: 600;
       min-width: 52px;
     }
-    .slip-row .val {
+    .net-creds-print-root .slip-row .val {
       color: #0f172a;
       font-weight: 700;
       word-break: break-word;
     }
-    .slip-row .val.url {
+    .net-creds-print-root .slip-row .val.url {
       color: #0369a1;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       font-size: 11px;
     }
-    .cred-box {
+    .net-creds-print-root .cred-box {
       display: grid;
       grid-template-columns: 1fr 1fr;
       gap: 6px;
       margin-top: 3px;
     }
-    .cred-item {
+    .net-creds-print-root .cred-item {
       background: #f8fafc;
       border: 1px solid #cbd5e1;
       border-radius: 8px;
@@ -473,34 +479,34 @@ export const buildPrintableNetworkCredsHtml = ({
       flex-direction: column;
       gap: 1px;
     }
-    .cred-lbl {
+    .net-creds-print-root .cred-lbl {
       font-size: 9.5px;
       color: #475569;
       font-weight: 600;
     }
-    .mono-id {
+    .net-creds-print-root .mono-id {
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       font-size: 12.5px;
       font-weight: 700;
       color: #0f172a;
     }
-    .mono-pw {
+    .net-creds-print-root .mono-pw {
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       font-size: 13px;
       font-weight: 800;
       color: #047857;
       letter-spacing: 0.4px;
     }
-    .muted {
+    .net-creds-print-root .muted {
       color: #64748b;
       font-size: 10.5px;
     }
-    .small-note {
+    .net-creds-print-root .small-note {
       color: #475569;
       font-size: 10px;
       line-height: 1.25;
     }
-    .slip-foot {
+    .net-creds-print-root .slip-foot {
       font-size: 9.5px;
       color: #334155;
       background: #f0fdf4;
@@ -509,15 +515,41 @@ export const buildPrintableNetworkCredsHtml = ({
       padding: 4px 6px;
       line-height: 1.35;
     }
-    .footer-note {
+    .net-creds-print-root .footer-note {
       margin-top: 10px;
       font-size: 10.5px;
       color: #475569;
     }
   </style>
+  <div class="net-creds-print-root">
+    ${bodyContent}
+  </div>`;
+};
+
+/**
+ * Build A4 print-ready HTML document for network admin meeting handouts.
+ * mode: 'slips' (2-column cut-out cards) | 'table' (summary register with signature column)
+ */
+export const buildPrintableNetworkCredsHtml = (options = {}) => {
+  const safeTitle = escapeHtml(
+    options.meetingTitle || 'เอกสารแจ้งชื่อผู้ใช้และรหัสผ่านแอดมินกลุ่มเครือข่าย'
+  );
+  const inner = buildPrintableNetworkCredsBodyHtml(options);
+  return `<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <title>${safeTitle}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Trirong:wght@400;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    @page { size: A4; margin: 12mm; }
+    html, body { margin: 0; padding: 0; background: #ffffff; }
+  </style>
 </head>
 <body>
-  ${bodyContent}
+  ${inner}
 </body>
 </html>`;
 };

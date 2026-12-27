@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   useAuth,
   ROLES,
@@ -16,7 +16,13 @@ import {
   generateReadablePassword,
   buildUniqueNetworkLoginId,
   buildNetworkCoverageRows,
+  extractVaultPasswordMap,
 } from '../utils/networkAdminCredsUtils';
+import {
+  getAdminCredentialsVault,
+  saveAdminCredentialEntries,
+  deleteAdminCredentialEntry,
+} from '../firebase/firestore';
 import NetworkCredsPrintModal from '../components/NetworkCredsPrintModal';
 import {
   Search, Shield, ShieldCheck, Building2, School,
@@ -196,13 +202,36 @@ const UserManagement = ({ setCurrentPath }) => {
     return sections[0] || null;
   }, [filtered, activeRoleTab]);
 
-  // Network Admin 18-network coverage & in-memory generated credentials (never stored in DB/localStorage)
+  // Network Admin 18-network coverage & protected Firestore credentials vault (District/Super Admin only)
   const [generatedPasswords, setGeneratedPasswords] = useState({});
+  const [vaultLoading, setVaultLoading] = useState(false);
   const [coverageFilter, setCoverageFilter] = useState('all'); // 'all' | 'has_admin' | 'missing'
   const [generatingNetwork, setGeneratingNetwork] = useState('');
   const [batchGenProgress, setBatchGenProgress] = useState(null);
   const [isCredsPrintModalOpen, setIsCredsPrintModalOpen] = useState(false);
   const [copiedUid, setCopiedUid] = useState('');
+
+  const canAccessCredsVault = can('user_management');
+
+  useEffect(() => {
+    if (!canAccessCredsVault || !user?.uid) return;
+    let active = true;
+    setVaultLoading(true);
+    getAdminCredentialsVault()
+      .then((items) => {
+        if (!active) return;
+        const map = extractVaultPasswordMap(items);
+        if (Object.keys(map).length > 0) {
+          setGeneratedPasswords((prev) => ({ ...map, ...prev }));
+        }
+      })
+      .finally(() => {
+        if (active) setVaultLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [canAccessCredsVault, user?.uid]);
 
   const networkCoverageRows = useMemo(
     () =>
@@ -220,12 +249,14 @@ const UserManagement = ({ setCurrentPath }) => {
     const withAdmin = networkCoverageRows.filter((r) => r.hasAdmin).length;
     const missing = total - withAdmin;
     let generatedCount = 0;
+    let unsavedAdminCount = 0;
     networkCoverageRows.forEach((r) => {
       r.admins.forEach((a) => {
         if (generatedPasswords[a.uid]) generatedCount += 1;
+        else unsavedAdminCount += 1;
       });
     });
-    return { total, withAdmin, missing, generatedCount };
+    return { total, withAdmin, missing, generatedCount, unsavedAdminCount };
   }, [networkCoverageRows, generatedPasswords]);
 
   const filteredCoverageRows = useMemo(() => {
@@ -398,7 +429,19 @@ const UserManagement = ({ setCurrentPath }) => {
           return;
         }
         if (formData.password.trim()) {
-          setGeneratedPasswords((prev) => ({ ...prev, [editingUser.uid]: formData.password.trim() }));
+          const nextPw = formData.password.trim();
+          setGeneratedPasswords((prev) => ({ ...prev, [editingUser.uid]: nextPw }));
+          if (formData.roles.includes(ROLES.NETWORK_ADMIN)) {
+            saveAdminCredentialEntries({
+              [editingUser.uid]: {
+                password: nextPw,
+                loginId: formData.loginId,
+                network: needNet ? formData.network : '',
+                displayName: formData.displayName,
+                updatedAt: new Date().toISOString(),
+              },
+            }).catch((err) => console.warn('Vault save warning:', err?.code || err));
+          }
         }
         addToast(`บันทึกข้อมูลบัญชี "${formData.displayName}" เรียบร้อยแล้ว`, 'success');
         setIsModalOpen(false);
@@ -428,6 +471,17 @@ const UserManagement = ({ setCurrentPath }) => {
         }
         if (res.user?.uid) {
           setGeneratedPasswords((prev) => ({ ...prev, [res.user.uid]: createdPw }));
+          if (hasNetwork) {
+            saveAdminCredentialEntries({
+              [res.user.uid]: {
+                password: createdPw,
+                loginId: res.user.loginId || formData.loginId,
+                network: res.user.network || formData.network,
+                displayName: res.user.displayName || formData.displayName,
+                updatedAt: new Date().toISOString(),
+              },
+            }).catch((err) => console.warn('Vault save warning:', err?.code || err));
+          }
         }
         addToast(`เพิ่มบัญชี "${formData.displayName}" สำเร็จ (บันทึก Firestore แล้ว)`, 'success');
         setIsModalOpen(false);
@@ -465,7 +519,16 @@ const UserManagement = ({ setCurrentPath }) => {
       }
       const savedUid = res.user?.uid || uid;
       setGeneratedPasswords((prev) => ({ ...prev, [savedUid]: password }));
-      addToast(`สร้างแอดมิน "${row.netName}" สำเร็จ • ID: ${loginId} / รหัส: ${password}`, 'success');
+      await saveAdminCredentialEntries({
+        [savedUid]: {
+          password,
+          loginId,
+          network: row.netName,
+          displayName: row.defaultDisplayName,
+          updatedAt: new Date().toISOString(),
+        },
+      }).catch((err) => console.warn('Vault save warning:', err?.code || err));
+      addToast(`สร้างแอดมิน "${row.netName}" สำเร็จ • ID: ${loginId} / รหัส: ${password} (บันทึกคลังลับแล้ว)`, 'success');
     } finally {
       setGeneratingNetwork('');
     }
@@ -484,9 +547,11 @@ const UserManagement = ({ setCurrentPath }) => {
 
     const usedIds = allUsers.flatMap((u) => [u.loginId, u.email].filter(Boolean));
     const newlyCreatedPasswords = {};
+    const vaultEntries = {};
     let successCount = 0;
     let failCount = 0;
     const baseTs = Date.now();
+    const nowIso = new Date().toISOString();
 
     for (let i = 0; i < missingRows.length; i += 1) {
       const row = missingRows[i];
@@ -512,8 +577,16 @@ const UserManagement = ({ setCurrentPath }) => {
         { competitions: enabledCompetitions }
       );
       if (res.success) {
+        const savedUid = res.user?.uid || uid;
         successCount += 1;
-        newlyCreatedPasswords[res.user?.uid || uid] = password;
+        newlyCreatedPasswords[savedUid] = password;
+        vaultEntries[savedUid] = {
+          password,
+          loginId,
+          network: row.netName,
+          displayName: row.defaultDisplayName,
+          updatedAt: nowIso,
+        };
       } else {
         failCount += 1;
       }
@@ -522,15 +595,85 @@ const UserManagement = ({ setCurrentPath }) => {
     setBatchGenProgress(null);
     if (successCount > 0) {
       setGeneratedPasswords((prev) => ({ ...prev, ...newlyCreatedPasswords }));
+      await saveAdminCredentialEntries(vaultEntries).catch((err) =>
+        console.warn('Vault batch save warning:', err?.code || err)
+      );
       addToast(
         failCount > 0
-          ? `สร้างสำเร็จ ${successCount} บัญชี (ไม่สำเร็จ ${failCount} บัญชี) — เปิดหน้าพิมพ์ใบแจกแล้ว`
-          : `สร้างบัญชีแอดมินเครือข่ายครบทั้ง ${successCount} กลุ่มแล้ว — พร้อมพิมพ์ใบแจก`,
+          ? `สร้างสำเร็จ ${successCount} บัญชี (ไม่สำเร็จ ${failCount} บัญชี) — บันทึกคลังลับและเปิดหน้าพิมพ์แล้ว`
+          : `สร้างบัญชีแอดมินเครือข่ายครบทั้ง ${successCount} กลุ่มแล้ว — บันทึกคลังลับและพร้อมพิมพ์/PDF`,
         failCount > 0 ? 'warning' : 'success'
       );
       setIsCredsPrintModalOpen(true);
     } else {
       addToast('ไม่สามารถสร้างบัญชีได้ กรุณาลองออกจากระบบแล้วเข้าสู่ระบบใหม่', 'error');
+    }
+  };
+
+  const handleResetUnsavedNetworkAdmins = async () => {
+    const unsaved = [];
+    networkCoverageRows.forEach((row) => {
+      row.admins.forEach((admin) => {
+        if (!generatedPasswords[admin.uid]) {
+          unsaved.push({ admin, row });
+        }
+      });
+    });
+    if (unsaved.length === 0 || batchGenProgress) return;
+    const ok = await confirmDialog({
+      title: `รีเซ็ตและบันทึกรหัสผ่าน ${unsaved.length} บัญชีเข้าคลังลับ?`,
+      message: `ระบบจะสุ่มรหัสผ่านใหม่ให้อัตโนมัติเฉพาะบัญชีแอดมินเครือข่ายที่ยังไม่มีรหัสในคลัง (${unsaved.length} บัญชี) และบันทึกลงคลังลับสำหรับแอดมินเขต/แอดมินสูงสุด เพื่อเปิดดู สั่งพิมพ์ หรือดาวน์โหลด PDF ย้อนหลังได้ตลอดเวลา (รหัสเดิมของบัญชีกลุ่มนี้จะถูกแทนที่ทันที)`,
+      confirmText: `รีเซ็ตทั้ง ${unsaved.length} บัญชี`,
+      variant: 'warning',
+    });
+    if (!ok) return;
+
+    const newPasswords = {};
+    const vaultEntries = {};
+    let successCount = 0;
+    let failCount = 0;
+    const nowIso = new Date().toISOString();
+
+    for (let i = 0; i < unsaved.length; i += 1) {
+      const { admin, row } = unsaved[i];
+      setBatchGenProgress({ current: i + 1, total: unsaved.length, currentName: row.netName });
+      const newPassword = generateReadablePassword(8);
+      // eslint-disable-next-line no-await-in-loop
+      const res = await updateUser(
+        admin.uid,
+        { password: newPassword },
+        { competitions: enabledCompetitions }
+      );
+      if (res.success) {
+        successCount += 1;
+        newPasswords[admin.uid] = newPassword;
+        vaultEntries[admin.uid] = {
+          password: newPassword,
+          loginId: admin.loginId || admin.email || '',
+          network: row.netName,
+          displayName: admin.displayName || row.defaultDisplayName,
+          updatedAt: nowIso,
+        };
+      } else {
+        failCount += 1;
+      }
+    }
+
+    setBatchGenProgress(null);
+    if (successCount > 0) {
+      setGeneratedPasswords((prev) => ({ ...prev, ...newPasswords }));
+      await saveAdminCredentialEntries(vaultEntries).catch((err) =>
+        console.warn('Vault batch save warning:', err?.code || err)
+      );
+      addToast(
+        failCount > 0
+          ? `รีเซ็ตและบันทึกเข้าคลังลับสำเร็จ ${successCount} บัญชี (ไม่สำเร็จ ${failCount})`
+          : `รีเซ็ตและบันทึกรหัสผ่าน ${successCount} บัญชีเข้าคลังลับแล้ว — พร้อมพิมพ์/PDF`,
+        failCount > 0 ? 'warning' : 'success'
+      );
+      setIsCredsPrintModalOpen(true);
+    } else {
+      addToast('ไม่สามารถรีเซ็ตรหัสผ่านได้ กรุณาลองออกจากระบบแล้วเข้าสู่ระบบใหม่', 'error');
     }
   };
 
@@ -557,7 +700,16 @@ const UserManagement = ({ setCurrentPath }) => {
         return;
       }
       setGeneratedPasswords((prev) => ({ ...prev, [target.uid]: newPassword }));
-      addToast(`Gen รหัสผ่านใหม่ให้ "${target.displayName}" แล้ว • รหัสใหม่: ${newPassword}`, 'success');
+      await saveAdminCredentialEntries({
+        [target.uid]: {
+          password: newPassword,
+          loginId: target.loginId || target.email || '',
+          network: target.network || '',
+          displayName: target.displayName || '',
+          updatedAt: new Date().toISOString(),
+        },
+      }).catch((err) => console.warn('Vault save warning:', err?.code || err));
+      addToast(`Gen รหัสผ่านใหม่ให้ "${target.displayName}" แล้ว • รหัสใหม่: ${newPassword} (บันทึกคลังลับแล้ว)`, 'success');
     } finally {
       setGeneratingNetwork('');
     }
@@ -614,6 +766,13 @@ const UserManagement = ({ setCurrentPath }) => {
       addToast(res.message || 'ไม่สามารถลบบัญชีได้', 'error');
       return;
     }
+    deleteAdminCredentialEntry(target.uid).catch(() => {});
+    setGeneratedPasswords((prev) => {
+      if (!(target.uid in prev)) return prev;
+      const next = { ...prev };
+      delete next[target.uid];
+      return next;
+    });
     addToast(`ลบบัญชี "${target.displayName}" เรียบร้อยแล้ว`, 'info');
   };
 
@@ -1169,7 +1328,7 @@ const UserManagement = ({ setCurrentPath }) => {
 
         // Specialized 18-Network Coverage Roster & Credential Generator for NETWORK_ADMIN tab
         if (activeRoleTab === ROLES.NETWORK_ADMIN) {
-          const { total, withAdmin, missing, generatedCount } = networkCoverageStats;
+          const { total, withAdmin, missing, generatedCount, unsavedAdminCount } = networkCoverageStats;
           return (
             <section
               className={`glass-panel rounded-3xl overflow-hidden border shadow-xs bg-white/92 transition-all ${meta.colorBorder}`}
@@ -1218,13 +1377,25 @@ const UserManagement = ({ setCurrentPath }) => {
                     </button>
                   )}
 
+                  {unsavedAdminCount > 0 && !vaultLoading && (
+                    <button
+                      type="button"
+                      disabled={Boolean(batchGenProgress) || Boolean(generatingNetwork)}
+                      onClick={handleResetUnsavedNetworkAdmins}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-amber-500 hover:bg-amber-600 disabled:opacity-60 text-white text-xs font-bold font-prompt shadow-sm shadow-amber-500/20 cursor-pointer disabled:cursor-not-allowed whitespace-nowrap transition-all"
+                    >
+                      <KeyRound className="w-3.5 h-3.5 shrink-0" />
+                      <span>รีเซ็ต &amp; บันทึกรหัส ({unsavedAdminCount} บัญชี)</span>
+                    </button>
+                  )}
+
                   <button
                     type="button"
                     onClick={() => setIsCredsPrintModalOpen(true)}
                     className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold font-prompt shadow-sm shadow-blue-500/20 cursor-pointer whitespace-nowrap transition-all"
                   >
                     <Printer className="w-3.5 h-3.5 shrink-0" />
-                    <span>พิมพ์ใบแจกประชุม (A4)</span>
+                    <span>พิมพ์ / PDF ใบแจก (A4)</span>
                   </button>
 
                   <button
@@ -1447,8 +1618,8 @@ const UserManagement = ({ setCurrentPath }) => {
                                       PW: {plainPw}
                                     </span>
                                   ) : (
-                                    <span className="text-[11px] text-slate-400">
-                                      (ซ่อนรหัสเดิม — กด Gen รหัสใหม่หากต้องการแจกในที่ประชุม)
+                                    <span className="text-[11px] text-amber-700">
+                                      (ยังไม่ได้บันทึกรหัสในคลังลับ — กด Gen รหัสใหม่เพื่อบันทึกและพิมพ์/PDF)
                                     </span>
                                   )}
                                   <button

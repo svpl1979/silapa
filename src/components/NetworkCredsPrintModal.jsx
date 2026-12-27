@@ -3,16 +3,21 @@ import { createPortal } from 'react-dom';
 import {
   X,
   Printer,
+  FileDown,
+  Loader2,
   LayoutGrid,
   Table2,
   Eye,
   EyeOff,
   Copy,
   Check,
-  ShieldAlert,
+  ShieldCheck,
   Building2,
 } from 'lucide-react';
-import { buildPrintableNetworkCredsHtml } from '../utils/networkAdminCredsUtils';
+import {
+  buildPrintableNetworkCredsHtml,
+  buildPrintableNetworkCredsBodyHtml,
+} from '../utils/networkAdminCredsUtils';
 import { useToast } from '../context/ToastContext';
 
 const NetworkCredsPrintModal = ({
@@ -32,6 +37,7 @@ const NetworkCredsPrintModal = ({
   );
   const [showPasswords, setShowPasswords] = useState(true);
   const [copiedKey, setCopiedKey] = useState('');
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
 
   const generatedCount = useMemo(() => {
     let count = 0;
@@ -189,6 +195,57 @@ const NetworkCredsPrintModal = ({
     }
   };
 
+  const handleDownloadPdf = async () => {
+    if (previewItems.length === 0 || isExportingPdf) return;
+    setIsExportingPdf(true);
+    let tempHost = null;
+    try {
+      const bodyHtml = buildPrintableNetworkCredsBodyHtml({
+        rows: filteredRows,
+        generatedPasswords,
+        mode: layoutMode,
+        districtName,
+        academicYear,
+        siteUrl,
+        meetingTitle: meetingTitle.trim() || 'เอกสารแจ้งชื่อผู้ใช้และรหัสผ่านแอดมินกลุ่มเครือข่าย',
+      });
+
+      tempHost = document.createElement('div');
+      tempHost.style.position = 'fixed';
+      tempHost.style.left = '-99999px';
+      tempHost.style.top = '0';
+      tempHost.style.width = '794px';
+      tempHost.style.background = '#ffffff';
+      tempHost.innerHTML = bodyHtml;
+      document.body.appendChild(tempHost);
+
+      if (document.fonts && typeof document.fonts.ready?.then === 'function') {
+        await document.fonts.ready.catch(() => {});
+      }
+
+      const { default: html2pdf } = await import('html2pdf.js');
+      const dateSlug = new Date().toISOString().slice(0, 10);
+      const opt = {
+        margin: [10, 10, 10, 10],
+        filename: `รหัสแอดมินเครือข่าย-${layoutMode}-${dateSlug}.pdf`,
+        image: { type: 'jpeg', quality: 0.96 },
+        html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff' },
+        jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
+        pagebreak: { mode: ['css', 'legacy'] },
+      };
+      await html2pdf().set(opt).from(tempHost).save();
+      addToast('ดาวน์โหลดไฟล์ PDF (A4) เรียบร้อยแล้ว', 'success');
+    } catch (err) {
+      console.error('Network credentials PDF export error:', err);
+      addToast('ไม่สามารถสร้างไฟล์ PDF ได้ กรุณากดปุ่ม "สั่งพิมพ์ (A4)" แล้วเลือก Save as PDF แทน', 'error');
+    } finally {
+      if (tempHost && document.body.contains(tempHost)) {
+        document.body.removeChild(tempHost);
+      }
+      setIsExportingPdf(false);
+    }
+  };
+
   return createPortal(
     <div
       className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-3 sm:p-5"
@@ -225,11 +282,11 @@ const NetworkCredsPrintModal = ({
 
         {/* Body */}
         <div className="p-5 sm:p-6 overflow-y-auto space-y-4 flex-1">
-          {/* Security Notice */}
-          <div className="rounded-2xl bg-amber-50 border border-amber-200 px-4 py-3 flex items-start gap-2.5 text-xs text-amber-900">
-            <ShieldAlert className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+          {/* Security Vault Notice */}
+          <div className="rounded-2xl bg-emerald-50 border border-emerald-200 px-4 py-3 flex items-start gap-2.5 text-xs text-emerald-900">
+            <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
             <p className="leading-relaxed">
-              <strong>หมายเหตุด้านความปลอดภัย:</strong> ระบบไม่เก็บรหัสผ่านแบบอ่านออกได้ไว้ในฐานข้อมูล รหัสผ่านที่แสดงนี้จะอยู่เฉพาะในหน้าจอปัจจุบันจนกว่าจะรีเฟรชหรือปิดแท็บ กรุณาสั่งพิมพ์ / บันทึกเป็น PDF หรือคัดลอกเก็บไว้ทันที
+              <strong>คลังรหัสผ่านปลอดภัย (เฉพาะแอดมินเขต / แอดมินสูงสุด):</strong> รหัสผ่านที่ Gen หรือรีเซ็ตจะถูกบันทึกไว้ในคลังลับ <code>settings/admin_credentials</code> ซึ่งล็อกสิทธิ์ให้อ่านได้เฉพาะแอดมินเขตพื้นที่และแอดมินสูงสุดเท่านั้น สามารถกลับมาเปิดดู สั่งพิมพ์ หรือดาวน์โหลด PDF ย้อนหลังได้ตลอดเวลา
             </p>
           </div>
 
@@ -381,22 +438,32 @@ const NetworkCredsPrintModal = ({
         </div>
 
         {/* Footer */}
-        <div className="px-5 sm:px-6 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2.5 shrink-0">
+        <div className="px-5 sm:px-6 py-3.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-end gap-2.5 shrink-0">
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs sm:text-sm font-bold cursor-pointer transition-colors"
+            disabled={isExportingPdf}
+            className="px-4 py-2 rounded-xl bg-white hover:bg-slate-100 disabled:opacity-50 text-slate-700 border border-slate-200 text-xs sm:text-sm font-bold cursor-pointer transition-colors"
           >
             ปิด
           </button>
           <button
             type="button"
+            onClick={handleDownloadPdf}
+            disabled={previewItems.length === 0 || isExportingPdf}
+            className="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 disabled:opacity-50 text-white text-xs sm:text-sm font-bold shadow-md shadow-blue-500/20 cursor-pointer disabled:cursor-not-allowed transition-all"
+          >
+            {isExportingPdf ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileDown className="w-4 h-4" />}
+            <span>{isExportingPdf ? 'กำลังสร้าง PDF...' : 'ดาวน์โหลด PDF (A4)'}</span>
+          </button>
+          <button
+            type="button"
             onClick={handlePrint}
-            disabled={previewItems.length === 0}
+            disabled={previewItems.length === 0 || isExportingPdf}
             className="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 disabled:opacity-50 text-white text-xs sm:text-sm font-bold shadow-md shadow-emerald-500/20 cursor-pointer disabled:cursor-not-allowed transition-all"
           >
             <Printer className="w-4 h-4" />
-            <span>สั่งพิมพ์ / บันทึกเป็น PDF (A4)</span>
+            <span>สั่งพิมพ์ (A4)</span>
           </button>
         </div>
       </div>

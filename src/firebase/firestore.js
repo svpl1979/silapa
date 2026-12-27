@@ -2225,3 +2225,36 @@ export const clearNetworkTestData = async (
   };
 };
 
+// ─── PROTECTED ADMIN CREDENTIALS VAULT (District/Super Admin only, NEVER cached in localStorage) ───
+export const getAdminCredentialsVault = async () => {
+  if (isMockFirebase || !db) return {};
+  try {
+    const snap = await getDoc(doc(db, 'settings', 'admin_credentials'));
+    return snap.exists() ? (snap.data()?.items || {}) : {};
+  } catch (e) {
+    console.warn('Firestore warning reading admin_credentials vault:', e?.code || e);
+    return {};
+  }
+};
+
+export const saveAdminCredentialEntries = async (entriesMap = {}) => {
+  const keys = Object.keys(entriesMap || {});
+  if (keys.length === 0) return {};
+  if (isMockFirebase || !db) return entriesMap;
+  await setDoc(
+    doc(db, 'settings', 'admin_credentials'),
+    { items: entriesMap, updatedAt: serverTimestamp() },
+    { merge: true }
+  );
+  return entriesMap;
+};
+
+export const deleteAdminCredentialEntry = async (uid) => {
+  if (!uid || isMockFirebase || !db) return;
+  await setDoc(
+    doc(db, 'settings', 'admin_credentials'),
+    { items: { [String(uid)]: deleteField() }, updatedAt: serverTimestamp() },
+    { merge: true }
+  );
+};
+
