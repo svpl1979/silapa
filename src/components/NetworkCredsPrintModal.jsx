@@ -38,6 +38,7 @@ const NetworkCredsPrintModal = ({
   const [showPasswords, setShowPasswords] = useState(true);
   const [copiedKey, setCopiedKey] = useState('');
   const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const [previewTab, setPreviewTab] = useState('list'); // 'list' | 'a4'
 
   const generatedCount = useMemo(() => {
     let count = 0;
@@ -101,6 +102,20 @@ const NetworkCredsPrintModal = ({
     });
     return out;
   }, [filteredRows, generatedPasswords]);
+
+  const printableBodyHtml = useMemo(
+    () =>
+      buildPrintableNetworkCredsBodyHtml({
+        rows: filteredRows,
+        generatedPasswords,
+        mode: layoutMode,
+        districtName,
+        academicYear,
+        siteUrl,
+        meetingTitle: meetingTitle.trim() || 'เอกสารแจ้งชื่อผู้ใช้และรหัสผ่านแอดมินกลุ่มเครือข่าย',
+      }),
+    [filteredRows, generatedPasswords, layoutMode, districtName, academicYear, siteUrl, meetingTitle]
+  );
 
   if (!isOpen) return null;
 
@@ -198,26 +213,12 @@ const NetworkCredsPrintModal = ({
   const handleDownloadPdf = async () => {
     if (previewItems.length === 0 || isExportingPdf) return;
     setIsExportingPdf(true);
-    let tempHost = null;
     try {
-      const bodyHtml = buildPrintableNetworkCredsBodyHtml({
-        rows: filteredRows,
-        generatedPasswords,
-        mode: layoutMode,
-        districtName,
-        academicYear,
-        siteUrl,
-        meetingTitle: meetingTitle.trim() || 'เอกสารแจ้งชื่อผู้ใช้และรหัสผ่านแอดมินกลุ่มเครือข่าย',
-      });
-
-      tempHost = document.createElement('div');
-      tempHost.style.position = 'fixed';
-      tempHost.style.left = '-99999px';
-      tempHost.style.top = '0';
-      tempHost.style.width = '794px';
-      tempHost.style.background = '#ffffff';
-      tempHost.innerHTML = bodyHtml;
-      document.body.appendChild(tempHost);
+      const sourceEl = document.createElement('div');
+      sourceEl.style.width = '100%';
+      sourceEl.style.background = '#ffffff';
+      sourceEl.style.color = '#0f172a';
+      sourceEl.innerHTML = printableBodyHtml;
 
       if (document.fonts && typeof document.fonts.ready?.then === 'function') {
         await document.fonts.ready.catch(() => {});
@@ -229,19 +230,22 @@ const NetworkCredsPrintModal = ({
         margin: [10, 10, 10, 10],
         filename: `รหัสแอดมินเครือข่าย-${layoutMode}-${dateSlug}.pdf`,
         image: { type: 'jpeg', quality: 0.96 },
-        html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff' },
+        html2canvas: {
+          scale: 2,
+          useCORS: true,
+          backgroundColor: '#ffffff',
+          scrollX: 0,
+          scrollY: 0,
+        },
         jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
         pagebreak: { mode: ['css', 'legacy'] },
       };
-      await html2pdf().set(opt).from(tempHost).save();
+      await html2pdf().set(opt).from(sourceEl).save();
       addToast('ดาวน์โหลดไฟล์ PDF (A4) เรียบร้อยแล้ว', 'success');
     } catch (err) {
       console.error('Network credentials PDF export error:', err);
       addToast('ไม่สามารถสร้างไฟล์ PDF ได้ กรุณากดปุ่ม "สั่งพิมพ์ (A4)" แล้วเลือก Save as PDF แทน', 'error');
     } finally {
-      if (tempHost && document.body.contains(tempHost)) {
-        document.body.removeChild(tempHost);
-      }
       setIsExportingPdf(false);
     }
   };
@@ -375,19 +379,52 @@ const NetworkCredsPrintModal = ({
             </div>
           </div>
 
-          {/* Preview List */}
+          {/* Preview Toggle + Content */}
           <div className="rounded-2xl border border-slate-200 overflow-hidden">
-            <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between text-xs font-bold text-slate-700">
-              <span>ตัวอย่างรายการที่จะพิมพ์ ({previewItems.length} รายการ)</span>
-              <span className="text-emerald-700">มีรหัสใหม่พร้อมพิมพ์ {generatedCount} บัญชี</span>
+            <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-slate-700">
+              <div className="flex items-center gap-1 p-0.5 rounded-xl bg-white border border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setPreviewTab('list')}
+                  className={`px-3 py-1 rounded-lg text-[11.5px] font-bold cursor-pointer transition-colors ${
+                    previewTab === 'list'
+                      ? 'bg-emerald-600 text-white shadow-2xs'
+                      : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  รายการ / คัดลอก ({previewItems.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewTab('a4')}
+                  className={`px-3 py-1 rounded-lg text-[11.5px] font-bold cursor-pointer transition-colors ${
+                    previewTab === 'a4'
+                      ? 'bg-blue-600 text-white shadow-2xs'
+                      : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  ตัวอย่างหน้า A4
+                </button>
+              </div>
+              <span className="text-emerald-700">มีรหัสในคลังพร้อมพิมพ์ {generatedCount} บัญชี</span>
             </div>
-            <div className="max-h-64 overflow-y-auto divide-y divide-slate-100">
-              {previewItems.length === 0 ? (
-                <div className="py-10 text-center text-xs text-slate-400">
-                  ไม่มีรายการตามขอบเขตที่เลือก
-                </div>
-              ) : (
-                previewItems.map((it) => (
+
+            {previewTab === 'a4' ? (
+              <div className="max-h-96 overflow-y-auto bg-slate-100 p-3 sm:p-4">
+                <div
+                  className="mx-auto bg-white shadow-md border border-slate-200 p-3 sm:p-5 rounded-xl"
+                  style={{ maxWidth: '794px' }}
+                  dangerouslySetInnerHTML={{ __html: printableBodyHtml }}
+                />
+              </div>
+            ) : (
+              <div className="max-h-64 overflow-y-auto divide-y divide-slate-100">
+                {previewItems.length === 0 ? (
+                  <div className="py-10 text-center text-xs text-slate-400">
+                    ไม่มีรายการตามขอบเขตที่เลือก
+                  </div>
+                ) : (
+                  previewItems.map((it) => (
                   <div
                     key={it.key}
                     className="px-4 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs hover:bg-slate-50/80"
@@ -431,9 +468,10 @@ const NetworkCredsPrintModal = ({
                       )}
                     </div>
                   </div>
-                ))
-              )}
-            </div>
+                  ))
+                )}
+              </div>
+            )}
           </div>
         </div>
 
