@@ -11,7 +11,11 @@ import {
 import { useCompetition } from '../context/CompetitionContext';
 import { useToast } from '../context/ToastContext';
 import { COMPETITION_GROUPS } from '../data/mockData';
-import { groupUsersByRole, sortUsersForDisplay } from '../utils/userGroupUtils';
+import {
+  groupUsersByRole,
+  sortUsersForDisplay,
+  buildSchoolAdminStatusMap,
+} from '../utils/userGroupUtils';
 import {
   generateReadablePassword,
   buildUniqueNetworkLoginId,
@@ -242,6 +246,16 @@ const UserManagement = ({ setCurrentPath }) => {
         getRolesFn: getUserRoles,
       }),
     [networks, schools, allUsers]
+  );
+
+  const schoolAdminStatusMap = useMemo(
+    () =>
+      buildSchoolAdminStatusMap({
+        schools,
+        users: allUsers,
+        getRolesFn: getUserRoles,
+      }),
+    [schools, allUsers]
   );
 
   const networkCoverageStats = useMemo(() => {
@@ -2352,12 +2366,54 @@ const UserManagement = ({ setCurrentPath }) => {
                     className="w-full px-3 py-2.5 rounded-xl bg-white border border-blue-200 text-slate-800 text-sm focus:outline-none focus:border-blue-500 cursor-pointer"
                   >
                     <option value="">-- เลือกโรงเรียน ({filteredSchools.length} แห่ง) --</option>
-                    {filteredSchools.map(s => (
-                      <option key={s.id} value={s.id}>
-                        [{s.id}] {s.name} ({s.network})
-                      </option>
-                    ))}
+                    {filteredSchools.map(s => {
+                      const info = !editingUser ? schoolAdminStatusMap.get(s.id) : null;
+                      return (
+                        <option key={s.id} value={s.id}>
+                          [{s.id}] {s.name} ({s.network}){info ? ` — [${info.badgeLabel}]` : ''}
+                        </option>
+                      );
+                    })}
                   </select>
+                  {!editingUser && formData.schoolId && schoolAdminStatusMap.get(formData.schoolId) && (() => {
+                    const info = schoolAdminStatusMap.get(formData.schoolId);
+                    const isPending = info.status === 'pending';
+                    return (
+                      <div className="p-3 rounded-xl bg-slate-100 border border-slate-300 text-xs text-slate-700 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="font-bold font-prompt">
+                            โรงเรียนนี้มีสถานะ &quot;{info.badgeLabel}&quot;: {info.user.displayName}
+                          </p>
+                          <p className="text-[11px] text-slate-500 truncate">
+                            {info.user.requestedGmail || info.user.linkedGmail || `ID: ${info.user.loginId || info.user.email}`}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+                          {isPending && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await handleApprove(info.user);
+                                setIsModalOpen(false);
+                              }}
+                              className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] cursor-pointer"
+                            >
+                              อนุมัติทันที
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await handleDeleteUser(info.user);
+                            }}
+                            className="px-3 py-1 rounded-lg bg-white hover:bg-rose-50 text-rose-600 border border-rose-200 font-bold text-[11px] cursor-pointer"
+                          >
+                            {isPending ? 'ยกเลิก / ลบคำขอ' : 'ลบรายการเดิมเพื่อตั้งใหม่'}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })()}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <input
                       type="text"

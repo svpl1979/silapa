@@ -159,3 +159,67 @@ export const groupUsersByRole = (
     })
     .filter((group) => includeEmpty || group.totalCount > 0);
 };
+
+const SCHOOL_STATUS_PRIORITY = {
+  active: 0,
+  pending: 1,
+  suspended: 2,
+};
+
+const SCHOOL_STATUS_LABELS = {
+  active: 'มีแอดมินแล้ว',
+  pending: 'รออนุมัติ',
+  suspended: 'ถูกระงับ',
+};
+
+/**
+ * Build a Map<schoolId, { status, user, badgeLabel }> for schools that already have
+ * a non-rejected school_admin account or pending application.
+ * Priority when multiple records match: active > pending > suspended.
+ */
+export const buildSchoolAdminStatusMap = ({
+  schools = [],
+  users = [],
+  getRolesFn = extractUserRolesList,
+} = {}) => {
+  const map = new Map();
+  const schoolAdminUsers = (users || []).filter(
+    (u) => u && u.status !== 'rejected' && getRolesFn(u).includes('school_admin')
+  );
+
+  (schools || []).forEach((s) => {
+    if (!s?.id) return;
+    const sid = String(s.id).trim();
+    const sName = String(s.name || '').trim();
+    const sNet = String(s.network || '').trim();
+
+    const matched = schoolAdminUsers.filter((u) => {
+      const uSid = String(u.schoolId || u.code || '').trim();
+      const uLogin = String(u.loginId || '').trim();
+      if (uSid && uSid === sid) return true;
+      if (uLogin && uLogin === sid) return true;
+      if (sName && u.schoolName && String(u.schoolName).trim() === sName) {
+        const uNet = String(u.network || '').trim();
+        return !sNet || !uNet || uNet === sNet;
+      }
+      return false;
+    });
+
+    if (matched.length === 0) return;
+
+    const best = matched.slice().sort((a, b) => {
+      const pa = SCHOOL_STATUS_PRIORITY[a.status || 'active'] ?? 9;
+      const pb = SCHOOL_STATUS_PRIORITY[b.status || 'active'] ?? 9;
+      return pa - pb;
+    })[0];
+    const st = best.status || 'active';
+
+    map.set(s.id, {
+      status: st,
+      user: best,
+      badgeLabel: SCHOOL_STATUS_LABELS[st] || 'มีแอดมินแล้ว',
+    });
+  });
+
+  return map;
+};

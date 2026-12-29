@@ -11,6 +11,7 @@ import {
 import { useCompetition } from '../context/CompetitionContext';
 import { useToast } from '../context/ToastContext';
 import { COMPETITION_GROUPS } from '../data/mockData';
+import { buildSchoolAdminStatusMap } from '../utils/userGroupUtils';
 import {
   UserCog,
   Plus,
@@ -31,6 +32,8 @@ import {
   RotateCcw,
   Layers,
   Lock,
+  Clock,
+  Loader2,
 } from 'lucide-react';
 import RoleIcon from './RoleIcon';
 
@@ -55,6 +58,8 @@ const NetworkUsersAndScorers = ({ networkName, stageScope = 'network', canManage
   const [showPassword, setShowPassword] = useState(false);
   const [compSearch, setCompSearch] = useState('');
   const [compGroupFilter, setCompGroupFilter] = useState('ALL');
+  const [schoolPickerSearch, setSchoolPickerSearch] = useState('');
+  const [busySchoolUid, setBusySchoolUid] = useState('');
 
   const [form, setForm] = useState({
     displayName: '',
@@ -85,6 +90,39 @@ const NetworkUsersAndScorers = ({ networkName, stageScope = 'network', canManage
       return maxTier <= 1; // Only school_admin & scorer accounts in this panel
     });
   }, [allUsers, networkName]);
+
+  const schoolAdminStatusMap = useMemo(
+    () =>
+      buildSchoolAdminStatusMap({
+        schools: networkSchools,
+        users: scopedUsers,
+        getRolesFn: getUserRoles,
+      }),
+    [networkSchools, scopedUsers]
+  );
+
+  const schoolPickerCounts = useMemo(() => {
+    let available = 0;
+    let pending = 0;
+    let active = 0;
+    networkSchools.forEach((s) => {
+      const info = schoolAdminStatusMap.get(s.id);
+      if (!info) available += 1;
+      else if (info.status === 'pending') pending += 1;
+      else active += 1;
+    });
+    return { available, pending, active };
+  }, [networkSchools, schoolAdminStatusMap]);
+
+  const filteredNetworkSchools = useMemo(() => {
+    const q = schoolPickerSearch.trim().toLowerCase();
+    if (!q) return networkSchools;
+    return networkSchools.filter(
+      (s) =>
+        String(s.name || '').toLowerCase().includes(q) ||
+        String(s.id || '').toLowerCase().includes(q)
+    );
+  }, [networkSchools, schoolPickerSearch]);
 
   const stats = useMemo(() => {
     return {
@@ -157,6 +195,7 @@ const NetworkUsersAndScorers = ({ networkName, stageScope = 'network', canManage
     setShowPassword(false);
     setCompSearch('');
     setCompGroupFilter('ALL');
+    setSchoolPickerSearch('');
     setForm({
       displayName: '',
       loginId: '',
@@ -190,6 +229,7 @@ const NetworkUsersAndScorers = ({ networkName, stageScope = 'network', canManage
     setShowPassword(false);
     setCompSearch('');
     setCompGroupFilter('ALL');
+    setSchoolPickerSearch('');
     setForm({
       displayName: target.displayName || '',
       loginId: target.loginId || target.email || '',
@@ -224,7 +264,7 @@ const NetworkUsersAndScorers = ({ networkName, stageScope = 'network', canManage
     });
   };
 
-  const handleSelectSchool = (schoolId) => {
+  const handleSelectSchool = (schoolId, forceResetFields = false) => {
     const matched = networkSchools.find((s) => s.id === schoolId);
     if (!matched) {
       setForm((prev) => ({ ...prev, schoolId: '', schoolName: '' }));
@@ -234,10 +274,66 @@ const NetworkUsersAndScorers = ({ networkName, stageScope = 'network', canManage
       ...prev,
       schoolId: matched.id,
       schoolName: matched.name,
-      loginId: prev.loginId || matched.id,
-      email: prev.email || matched.adminEmail || `${matched.id}@silapa.go.th`,
-      displayName: prev.displayName || `แอดมิน ${matched.name}`,
+      loginId: forceResetFields ? matched.id : (prev.loginId || matched.id),
+      email: forceResetFields
+        ? (matched.adminEmail || `${matched.id}@silapa.go.th`)
+        : (prev.email || matched.adminEmail || `${matched.id}@silapa.go.th`),
+      displayName: forceResetFields
+        ? `แอดมิน ${matched.name}`
+        : (prev.displayName || `แอดมิน ${matched.name}`),
     }));
+  };
+
+  const handleApprovePendingInPicker = async (existingUser) => {
+    if (!existingUser || busySchoolUid) return;
+    setBusySchoolUid(existingUser.uid);
+    try {
+      const res = await approveUser(existingUser.uid);
+      if (!res?.success) {
+        addToast(res?.message || 'ไม่สามารถอนุมัติบัญชีได้', 'error');
+        return;
+      }
+      const gmailNote = res.linkedGmail ? ` และผูก Gmail (${res.linkedGmail})` : '';
+      addToast(`อนุมัติ "${existingUser.displayName}"${gmailNote} เรียบร้อยแล้ว`, 'success');
+    } finally {
+      setBusySchoolUid('');
+    }
+  };
+
+  const handleDeleteExistingInPicker = async (existingUser, schoolObj) => {
+    if (!existingUser || busySchoolUid) return;
+    const isPending = existingUser.status === 'pending';
+    const ok = await confirmDialog({
+      title: isPending
+        ? 'ยกเลิกและลบคำขอสมัครแอดมินโรงเรียน'
+        : 'ลบบัญชีแอดมินโรงเรียนเดิมเพื่อแต่งตั้งใหม่',
+      message: isPending
+        ? `ต้องการยกเลิกและลบคำขอของ "${existingUser.displayName}" (${schoolObj?.name || ''}) เพื่อให้คุณแต่งตั้ง/เพิ่มแอดมินโรงเรียนเองใช่หรือไม่?`
+        : `ต้องการลบบัญชีเดิมของ "${existingUser.displayName}" (${schoolObj?.name || ''}) เพื่อแต่งตั้งผู้ดูแลใหม่ใช่หรือไม่?`,
+      confirmText: isPending ? 'ยกเลิกและลบคำขอ' : 'ลบบัญชีเดิม',
+      variant: 'danger',
+    });
+    if (!ok) return;
+
+    setBusySchoolUid(existingUser.uid);
+    try {
+      const res = await deleteUser(existingUser.uid);
+      if (!res?.success) {
+        addToast(res?.message || 'ไม่สามารถลบบัญชีได้', 'error');
+        return;
+      }
+      addToast(
+        isPending
+          ? `ยกเลิกและลบคำขอของ "${schoolObj?.name || existingUser.displayName}" แล้ว — เลือกโรงเรียนนี้เพื่อแต่งตั้งเองได้เลย`
+          : `ลบบัญชีเดิมของ "${schoolObj?.name || existingUser.displayName}" แล้ว — แต่งตั้งผู้ดูแลใหม่ได้เลย`,
+        'success'
+      );
+      if (schoolObj?.id) {
+        handleSelectSchool(schoolObj.id, true);
+      }
+    } finally {
+      setBusySchoolUid('');
+    }
   };
 
   const toggleGroupAssignment = (group) => {
@@ -272,6 +368,16 @@ const NetworkUsersAndScorers = ({ networkName, stageScope = 'network', canManage
     if (form.roles.includes(ROLES.SCHOOL_ADMIN) && !form.schoolName.trim()) {
       addToast('กรุณาเลือกโรงเรียนสำหรับบทบาทแอดมินโรงเรียน', 'warning');
       return;
+    }
+    if (!editingTarget && form.roles.includes(ROLES.SCHOOL_ADMIN) && form.schoolId) {
+      const existing = schoolAdminStatusMap.get(form.schoolId);
+      if (existing) {
+        addToast(
+          `โรงเรียนนี้มีสถานะ "${existing.badgeLabel}" อยู่แล้ว กรุณากดอนุมัติหรือยกเลิก/ลบรายการเดิมก่อน`,
+          'warning'
+        );
+        return;
+      }
     }
 
     const payload = {
@@ -691,21 +797,27 @@ const NetworkUsersAndScorers = ({ networkName, stageScope = 'network', canManage
                         <button
                           type="button"
                           onClick={async () => {
+                            const isPending = u.status === 'pending';
                             const ok = await confirmDialog({
-                              title: 'ยืนยันการลบบัญชีผู้ใช้',
-                              message: `ต้องการลบบัญชี "${u.displayName}" ออกจากระบบหรือไม่?`,
-                              confirmText: 'ลบบัญชี',
+                              title: isPending ? 'ยกเลิกและลบคำขอสมัคร' : 'ยืนยันการลบบัญชีผู้ใช้',
+                              message: isPending
+                                ? `ต้องการยกเลิกและลบคำขอสมัครของ "${u.displayName}" ออกจากระบบหรือไม่? (หลังลบแล้วสามารถเพิ่มหรือแต่งตั้งเองได้ทันที)`
+                                : `ต้องการลบบัญชี "${u.displayName}" ออกจากระบบหรือไม่?`,
+                              confirmText: isPending ? 'ยกเลิกและลบคำขอ' : 'ลบบัญชี',
                               variant: 'danger',
                             });
                             if (!ok) return;
                             const res = await deleteUser(u.uid);
                             if (!res.success) addToast(res.message, 'error');
-                            else addToast(`ลบบัญชี "${u.displayName}" เรียบร้อยแล้ว`, 'info');
+                            else addToast(isPending ? `ยกเลิกและลบคำขอ "${u.displayName}" เรียบร้อยแล้ว` : `ลบบัญชี "${u.displayName}" เรียบร้อยแล้ว`, 'info');
                           }}
-                          className="p-1.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 cursor-pointer"
-                          title="ลบบัญชี"
+                          className={`rounded-xl bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 cursor-pointer inline-flex items-center gap-1 font-bold text-xs ${
+                            u.status === 'pending' ? 'px-2.5 py-1.5' : 'p-1.5'
+                          }`}
+                          title={u.status === 'pending' ? 'ยกเลิก / ลบคำขอสมัคร' : 'ลบบัญชี'}
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
+                          <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                          {u.status === 'pending' && <span>ยกเลิก / ลบ</span>}
                         </button>
                       )}
                     </div>
@@ -834,23 +946,191 @@ const NetworkUsersAndScorers = ({ networkName, stageScope = 'network', canManage
 
               {/* School Picker if school_admin checked */}
               {form.roles.includes(ROLES.SCHOOL_ADMIN) && (
-                <div className="p-3.5 rounded-2xl bg-blue-50/70 border border-blue-200 space-y-2">
-                  <label className="text-xs font-bold font-prompt text-blue-900 flex items-center gap-1.5">
-                    <School className="w-4 h-4 text-blue-600" />
-                    <span>โรงเรียนในเครือข่าย {networkName} *</span>
-                  </label>
-                  <select
-                    value={form.schoolId}
-                    onChange={(e) => handleSelectSchool(e.target.value)}
-                    className="w-full px-3.5 py-2 rounded-xl bg-white border border-blue-200 text-slate-800 text-sm focus:outline-none focus:border-blue-500 cursor-pointer"
-                  >
-                    <option value="">-- เลือกโรงเรียน ({networkSchools.length} แห่ง) --</option>
-                    {networkSchools.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        [{s.id}] {s.name}
-                      </option>
-                    ))}
-                  </select>
+                <div className="p-3.5 rounded-2xl bg-blue-50/70 border border-blue-200 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="text-xs font-bold font-prompt text-blue-900 flex items-center gap-1.5">
+                      <School className="w-4 h-4 text-blue-600" />
+                      <span>โรงเรียนในเครือข่าย {networkName} ({networkSchools.length} แห่ง) *</span>
+                    </label>
+                    {!editingTarget && (
+                      <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] font-bold font-prompt">
+                        <span className="px-2 py-0.5 rounded-full bg-white text-emerald-700 border border-emerald-200">
+                          ว่าง {schoolPickerCounts.available}
+                        </span>
+                        {schoolPickerCounts.pending > 0 && (
+                          <span className="px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 border border-slate-300">
+                            รออนุมัติ {schoolPickerCounts.pending}
+                          </span>
+                        )}
+                        {schoolPickerCounts.active > 0 && (
+                          <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 border border-slate-200">
+                            มีแอดมินแล้ว {schoolPickerCounts.active}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {editingTarget ? (
+                    <select
+                      value={form.schoolId}
+                      onChange={(e) => handleSelectSchool(e.target.value)}
+                      className="w-full px-3.5 py-2 rounded-xl bg-white border border-blue-200 text-slate-800 text-sm focus:outline-none focus:border-blue-500 cursor-pointer"
+                    >
+                      <option value="">-- เลือกโรงเรียน ({networkSchools.length} แห่ง) --</option>
+                      {networkSchools.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          [{s.id}] {s.name}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <>
+                      {networkSchools.length > 5 && (
+                        <div className="relative">
+                          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <input
+                            type="text"
+                            value={schoolPickerSearch}
+                            onChange={(e) => setSchoolPickerSearch(e.target.value)}
+                            placeholder="ค้นหาชื่อโรงเรียนหรือรหัส 10 หลัก..."
+                            className="w-full pl-8 pr-8 py-1.5 rounded-xl bg-white border border-blue-200 text-xs text-slate-800 focus:outline-none focus:border-blue-500"
+                          />
+                          {schoolPickerSearch && (
+                            <button
+                              type="button"
+                              onClick={() => setSchoolPickerSearch('')}
+                              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                              aria-label="ล้างคำค้นหา"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      )}
+
+                      <div className="max-h-60 overflow-y-auto space-y-1.5 pr-1">
+                        {filteredNetworkSchools.length === 0 ? (
+                          <div className="py-5 text-center text-xs text-slate-500 bg-white/80 rounded-xl border border-dashed border-slate-300">
+                            ไม่พบโรงเรียนที่ตรงกับ &quot;{schoolPickerSearch}&quot;
+                          </div>
+                        ) : (
+                          filteredNetworkSchools.map((s) => {
+                            const info = schoolAdminStatusMap.get(s.id);
+                            const isSelected = form.schoolId === s.id && !info;
+                            const isBusy = info && busySchoolUid === info.user.uid;
+
+                            if (!info) {
+                              return (
+                                <button
+                                  key={s.id}
+                                  type="button"
+                                  onClick={() => handleSelectSchool(s.id, true)}
+                                  className={`w-full text-left px-3.5 py-2.5 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-2 ${
+                                    isSelected
+                                      ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                                      : 'bg-white hover:bg-blue-50 text-slate-800 border-slate-200'
+                                  }`}
+                                >
+                                  <div className="min-w-0">
+                                    <p className="text-xs sm:text-[13px] font-bold font-prompt truncate">
+                                      [{s.id}] {s.name}
+                                    </p>
+                                  </div>
+                                  <span
+                                    className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold font-prompt shrink-0 ${
+                                      isSelected
+                                        ? 'bg-white/20 text-white'
+                                        : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                    }`}
+                                  >
+                                    {isSelected ? 'เลือกแล้ว ✓' : 'ว่าง • เลือก'}
+                                  </span>
+                                </button>
+                              );
+                            }
+
+                            const isPending = info.status === 'pending';
+                            return (
+                              <div
+                                key={s.id}
+                                className="px-3.5 py-2.5 rounded-xl bg-slate-100 border border-slate-200 text-slate-500 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                              >
+                                <div className="min-w-0 space-y-0.5">
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <p className="text-xs sm:text-[13px] font-bold font-prompt text-slate-600 truncate">
+                                      [{s.id}] {s.name}
+                                    </p>
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold font-prompt bg-slate-200 text-slate-700 border border-slate-300 shrink-0">
+                                      {isPending ? <Clock className="w-2.5 h-2.5" /> : <Lock className="w-2.5 h-2.5" />}
+                                      <span>{info.badgeLabel}</span>
+                                    </span>
+                                  </div>
+                                  <p className="text-[11px] text-slate-500 truncate">
+                                    {isPending ? 'ผู้สมัคร:' : 'ผู้ดูแล:'}{' '}
+                                    <strong className="text-slate-600">{info.user.displayName}</strong>
+                                    {info.user.requestedGmail
+                                      ? ` • ${info.user.requestedGmail}`
+                                      : info.user.linkedGmail
+                                      ? ` • ${info.user.linkedGmail}`
+                                      : info.user.loginId
+                                      ? ` • ID: ${info.user.loginId}`
+                                      : ''}
+                                  </p>
+                                </div>
+
+                                <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+                                  {isPending ? (
+                                    <>
+                                      <button
+                                        type="button"
+                                        disabled={Boolean(busySchoolUid)}
+                                        onClick={() => handleApprovePendingInPicker(info.user)}
+                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-[11px] font-bold font-prompt cursor-pointer transition-colors"
+                                      >
+                                        {isBusy ? <Loader2 className="w-3 h-3 animate-spin" /> : <CheckCircle2 className="w-3 h-3" />}
+                                        <span>อนุมัติ</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={Boolean(busySchoolUid)}
+                                        onClick={() => handleDeleteExistingInPicker(info.user, s)}
+                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-rose-50 disabled:opacity-50 text-rose-600 border border-rose-200 text-[11px] font-bold font-prompt cursor-pointer transition-colors"
+                                      >
+                                        <Trash2 className="w-3 h-3" />
+                                        <span>ยกเลิก / ลบคำขอ</span>
+                                      </button>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <button
+                                        type="button"
+                                        disabled={Boolean(busySchoolUid)}
+                                        onClick={() => openEditModal(info.user, false)}
+                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-bold font-prompt cursor-pointer transition-colors"
+                                      >
+                                        <Edit3 className="w-3 h-3" />
+                                        <span>แก้ไขเดิม</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={Boolean(busySchoolUid)}
+                                        onClick={() => handleDeleteExistingInPicker(info.user, s)}
+                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-rose-50 disabled:opacity-50 text-rose-600 border border-rose-200 text-[11px] font-bold font-prompt cursor-pointer transition-colors"
+                                      >
+                                        {isBusy ? <Loader2 className="w-3 h-3 animate-spin" /> : <Trash2 className="w-3 h-3" />}
+                                        <span>ลบเพื่อตั้งใหม่</span>
+                                      </button>
+                                    </>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })
+                        )}
+                      </div>
+                    </>
+                  )}
                 </div>
               )}
 

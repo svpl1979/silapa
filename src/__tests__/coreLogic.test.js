@@ -26,7 +26,7 @@ import {
   testGoogleDriveConnection,
   deleteStorageAsset,
 } from '../firebase/storageService';
-import { groupUsersByRole } from '../utils/userGroupUtils';
+import { groupUsersByRole, buildSchoolAdminStatusMap } from '../utils/userGroupUtils';
 import {
   validateDirectOfflineRep,
   getCompetitionOfflineRepStatus,
@@ -1329,6 +1329,30 @@ describe('User grouping by role and network', () => {
       'กลุ่มเครือข่าย 2 ยศบดินทร์',
       'กลุ่มเครือข่าย 5 คำเขื่อนแก้ว',
     ]);
+  });
+
+  it('maps school admin statuses (active > pending > suspended) and ignores rejected/non-school roles', () => {
+    const schools = [
+      { id: '1001', name: 'ร.ร.ก', network: '3 วารีราชเดช' },
+      { id: '1002', name: 'ร.ร.ข', network: '3 วารีราชเดช' },
+      { id: '1003', name: 'ร.ร.ค', network: '3 วารีราชเดช' },
+      { id: '1004', name: 'ร.ร.ง', network: '3 วารีราชเดช' },
+      { id: '1005', name: 'ร.ร.จ', network: '3 วารีราชเดช' },
+    ];
+    const users = [
+      { uid: 'a1', schoolId: '1001', roles: ['school_admin'], status: 'pending', displayName: 'ผู้สมัคร 1' },
+      { uid: 'a2', schoolId: '1002', roles: ['school_admin'], status: 'pending', displayName: 'ผู้สมัครเก่า' },
+      { uid: 'a3', schoolId: '1002', roles: ['school_admin'], status: 'active', displayName: 'แอดมินจริง' },
+      { uid: 'a4', schoolId: '1003', roles: ['school_admin'], status: 'suspended', displayName: 'ถูกระงับ' },
+      { uid: 'a5', schoolId: '1004', roles: ['school_admin'], status: 'rejected', displayName: 'ถูกปฏิเสธ' },
+      { uid: 'a6', schoolId: '1005', roles: ['scorer'], status: 'active', displayName: 'กรรมการ' },
+    ];
+    const statusMap = buildSchoolAdminStatusMap({ schools, users });
+    expect(statusMap.get('1001')).toMatchObject({ status: 'pending', badgeLabel: 'รออนุมัติ' });
+    expect(statusMap.get('1002')).toMatchObject({ status: 'active', badgeLabel: 'มีแอดมินแล้ว', user: { uid: 'a3' } });
+    expect(statusMap.get('1003')).toMatchObject({ status: 'suspended', badgeLabel: 'ถูกระงับ' });
+    expect(statusMap.has('1004')).toBe(false);
+    expect(statusMap.has('1005')).toBe(false);
   });
 });
 
