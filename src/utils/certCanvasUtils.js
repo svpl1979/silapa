@@ -575,3 +575,75 @@ export const buildCompetitionCertRecipients = ({
 
   return { students, teachers, all: [...students, ...teachers] };
 };
+
+export const COMPETITION_APPROVAL_ROLES = ['student', 'teacher'];
+export const ADMIN_ONLY_CERT_ROLES = ['judge', 'staff'];
+
+/**
+ * Determine whether the current user is an Admin authorized to approve/manage
+ * certificates for the given stage and network.
+ * Scorers (tier 1) and School Admins (tier 1) are always rejected.
+ */
+export const canAdminApproveCertScope = ({
+  user,
+  roleMeta,
+  stage = 'district',
+  network = '',
+} = {}) => {
+  const tier = Number(roleMeta?.tier ?? 0);
+  if (tier < 2) return false;
+  if (stage === 'district') return tier >= 3;
+  if (stage === 'network') {
+    if (tier >= 3) return true;
+    const userNet = String(user?.network || '').trim();
+    if (!userNet) return false;
+    const targetNet = String(network || '').trim();
+    if (targetNet && userNet !== targetNet) return false;
+    return true;
+  }
+  return false;
+};
+
+/**
+ * Competition-level certificate approval is allowed ONLY when:
+ * 1) the competition result is officially published, AND
+ * 2) the user is an Admin authorized for that scope.
+ */
+export const canApproveCompetitionCerts = ({
+  user,
+  roleMeta,
+  stage = 'district',
+  network = '',
+  published = false,
+} = {}) =>
+  Boolean(published) &&
+  canAdminApproveCertScope({ user, roleMeta, stage, network });
+
+/**
+ * Filter a recipient list to strictly Students and Teachers only
+ * (excludes Judges and Organizing Staff, which Admins approve separately).
+ */
+export const filterCompetitionApprovalRecipients = (recipients = []) =>
+  (recipients || []).filter(
+    (r) => r && (r.role === 'student' || r.role === 'teacher')
+  );
+
+/**
+ * Strictly verify whether a committee record belongs to the active certificate scope.
+ * Approved status is required, and network stage requires an exact non-empty network match.
+ */
+export const isCommitteeCertInScope = (
+  com,
+  activeScope = 'district',
+  activeNetwork = ''
+) => {
+  if (!com || (com.status || 'approved') !== 'approved') return false;
+  const cStage = com.stage === 'network' ? 'network' : 'district';
+  if (cStage !== activeScope) return false;
+  if (activeScope === 'network') {
+    const targetNet = String(activeNetwork || '').trim();
+    const comNet = String(com.network || '').trim();
+    return targetNet !== '' && comNet === targetNet;
+  }
+  return true;
+};

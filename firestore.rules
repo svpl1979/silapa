@@ -451,26 +451,65 @@ service cloud.firestore {
     // ===============================================================
     // CERTIFICATES & COMMITTEES
     // ===============================================================
+    function profCanWriteCertDoc(p, data) {
+      return profIsDistrict(p) || (
+        profIsNetwork(p) &&
+        strOf(data.get('stage', '')) == 'network' &&
+        profIsSameNet(p, strOf(data.get('network', '')))
+      );
+    }
+
+    function profCanUpdateCertTemplate(p, docId, oldData, newData) {
+      return profIsDistrict(p) || (
+        profCanWriteCertDoc(p, newData) && (
+          profCanWriteCertDoc(p, oldData) || (
+            strOf(oldData.get('stage', '')) == '' &&
+            strOf(oldData.get('network', '')) == '' &&
+            docId.matches('^network__.*__numbering$')
+          )
+        )
+      );
+    }
+
     match /certTemplates/{docId} {
       allow read: if true;
-      allow write: if isNetworkOrAbove();
+      allow create: if isBootstrapSuperAdmin() ||
+        (hasAuthProfile() && profCanWriteCertDoc(authProfile(), request.resource.data));
+      allow update: if isBootstrapSuperAdmin() ||
+        (hasAuthProfile() && profCanUpdateCertTemplate(authProfile(), docId, resource.data, request.resource.data));
+      allow delete: if isBootstrapSuperAdmin() ||
+        (hasAuthProfile() && profCanWriteCertDoc(authProfile(), resource.data));
     }
 
     match /issuedCertificates/{docId} {
       allow read: if true;
-      allow create, delete: if isNetworkOrAbove();
-      allow update: if isNetworkOrAbove() ||
+      allow create: if isBootstrapSuperAdmin() ||
+        (hasAuthProfile() && profCanWriteCertDoc(authProfile(), request.resource.data));
+      allow update: if isBootstrapSuperAdmin() ||
+        (hasAuthProfile() && profCanWriteCertDoc(authProfile(), resource.data) && profCanWriteCertDoc(authProfile(), request.resource.data)) ||
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['downloaded', 'downloadedAt']);
+      allow delete: if isBootstrapSuperAdmin() ||
+        (hasAuthProfile() && profCanWriteCertDoc(authProfile(), resource.data));
     }
 
     match /certStaffRoster/{docId} {
       allow read: if true;
-      allow write: if isNetworkOrAbove();
+      allow create: if isBootstrapSuperAdmin() ||
+        (hasAuthProfile() && profCanWriteCertDoc(authProfile(), request.resource.data));
+      allow update: if isBootstrapSuperAdmin() ||
+        (hasAuthProfile() && profCanWriteCertDoc(authProfile(), resource.data) && profCanWriteCertDoc(authProfile(), request.resource.data));
+      allow delete: if isBootstrapSuperAdmin() ||
+        (hasAuthProfile() && profCanWriteCertDoc(authProfile(), resource.data));
     }
 
     match /committees/{docId} {
       allow read: if true;
-      allow write: if isNetworkOrAbove();
+      allow create: if isBootstrapSuperAdmin() ||
+        (hasAuthProfile() && profCanWriteCertDoc(authProfile(), request.resource.data));
+      allow update: if isBootstrapSuperAdmin() ||
+        (hasAuthProfile() && profCanWriteCertDoc(authProfile(), resource.data) && profCanWriteCertDoc(authProfile(), request.resource.data));
+      allow delete: if isBootstrapSuperAdmin() ||
+        (hasAuthProfile() && profCanWriteCertDoc(authProfile(), resource.data));
     }
 
     // ===============================================================

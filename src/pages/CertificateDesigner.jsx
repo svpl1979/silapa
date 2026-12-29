@@ -15,6 +15,9 @@ import {
   getDefaultElementsForRole,
   buildCompetitionCertRecipients,
   ensureCertificateFontsLoaded,
+  canAdminApproveCertScope,
+  filterCompetitionApprovalRecipients,
+  isCommitteeCertInScope,
 } from '../utils/certCanvasUtils';
 import {
   Palette,
@@ -111,34 +114,55 @@ const CertificateDesigner = ({ setCurrentPath, currentPath }) => {
     isCompetitionPublished,
   } = useCompetition();
   const { addToast, confirmDialog } = useToast();
-  const { user, roleMeta, canScoreTasks } = useAuth();
+  const { user, roleMeta } = useAuth();
 
   const userTier = roleMeta?.tier ?? 0;
   const isAdminDesigner = userTier >= 2;
-  const canIssueCerts = isAdminDesigner || Boolean(canScoreTasks);
-  const isNetworkScoped = (userTier === 2 || (!isAdminDesigner && canIssueCerts)) && Boolean(user?.network);
-  const canManageDistrict = userTier >= 3 || (!isAdminDesigner && canIssueCerts && !user?.network);
-  const canAccess = canIssueCerts;
+  const isNetworkScoped = userTier === 2 && Boolean(user?.network);
+  const canManageDistrict = userTier >= 3;
+  const canAccess = isAdminDesigner;
 
   useEffect(() => {
     ensureCertificateFontsLoaded();
   }, []);
 
-  const [designScope, setDesignScope] = useState(() =>
-    isNetworkScoped ? 'network' : 'district'
-  );
-  const [selectedNetwork, setSelectedNetwork] = useState(
-    () => user?.network || networkGroups?.[0] || ''
-  );
+  const urlParams = useMemo(() => {
+    const qs = currentPath?.includes('?')
+      ? currentPath.split('?')[1]
+      : typeof window !== 'undefined'
+        ? window.location.search
+        : '';
+    return new URLSearchParams(qs);
+  }, [currentPath]);
+
+  const [designScope, setDesignScope] = useState(() => {
+    if (isNetworkScoped) return 'network';
+    const st = urlParams.get('stage');
+    return st === 'network' || st === 'district' ? st : 'district';
+  });
+  const [selectedNetwork, setSelectedNetwork] = useState(() => {
+    if (isNetworkScoped && user?.network) return user.network;
+    const net = (urlParams.get('network') || '').trim();
+    return net || user?.network || networkGroups?.[0] || '';
+  });
 
   useEffect(() => {
     if (isNetworkScoped && user?.network) {
       setDesignScope('network');
       setSelectedNetwork(user.network);
+      return;
+    }
+    const st = urlParams.get('stage');
+    if (st === 'network' || st === 'district') {
+      setDesignScope(st);
+    }
+    const net = (urlParams.get('network') || '').trim();
+    if (net) {
+      setSelectedNetwork(net);
     } else if (!selectedNetwork && networkGroups?.length > 0) {
       setSelectedNetwork(networkGroups[0]);
     }
-  }, [isNetworkScoped, user?.network, networkGroups, selectedNetwork]);
+  }, [isNetworkScoped, user?.network, urlParams, networkGroups, selectedNetwork]);
 
   const activeScope = isNetworkScoped ? 'network' : designScope;
   const activeNetwork =
@@ -148,25 +172,34 @@ const CertificateDesigner = ({ setCurrentPath, currentPath }) => {
 
   const [activeTab, setActiveTab] = useState(() => {
     if (!isAdminDesigner) return 'issue';
-    const qs = currentPath?.includes('?') ? currentPath.split('?')[1] : typeof window !== 'undefined' ? window.location.search : '';
-    const p = new URLSearchParams(qs).get('tab');
+    const p = urlParams.get('tab');
     if (p === 'issue' || p === 'settings' || p === 'design') return p;
     return 'design';
   }); // 'design' | 'settings' | 'issue'
-  const [certRole, setCertRole] = useState('student'); // 'student' | 'teacher' | 'judge' | 'staff'
+  const [certRole, setCertRole] = useState(() => {
+    const r = urlParams.get('role');
+    return CERT_ROLE_MAP[r] ? r : 'student';
+  }); // 'student' | 'teacher' | 'judge' | 'staff'
   const [selectedCompFilter, setSelectedCompFilter] = useState('ALL');
+
+  useEffect(() => {
+    setSelectedCompFilter('ALL');
+  }, [activeScope, activeNetwork]);
 
   useEffect(() => {
     if (!isAdminDesigner) {
       if (activeTab !== 'issue') setActiveTab('issue');
       return;
     }
-    const qs = currentPath?.includes('?') ? currentPath.split('?')[1] : typeof window !== 'undefined' ? window.location.search : '';
-    const p = new URLSearchParams(qs).get('tab');
+    const p = urlParams.get('tab');
     if (p === 'issue' || p === 'settings' || p === 'design') {
       setActiveTab(p);
     }
-  }, [isAdminDesigner, currentPath]);
+    const r = urlParams.get('role');
+    if (CERT_ROLE_MAP[r]) {
+      setCertRole(r);
+    }
+  }, [isAdminDesigner, urlParams]);
 
   const templateKey = getCertTemplateKey(activeScope, activeNetwork, certRole);
 
@@ -291,12 +324,9 @@ const CertificateDesigner = ({ setCurrentPath, currentPath }) => {
     map.student = expanded.students;
     map.teacher = expanded.teachers;
 
-    // Committees (Judges vs Organizing Staff)
+    // Committees (Judges vs Organizing Staff) — strictly scoped (no blank-network leak)
     (committees || []).forEach((com) => {
-      if ((com.status || 'approved') !== 'approved') return;
-      const cStage = com.stage === 'network' ? 'network' : 'district';
-      if (cStage !== activeScope) return;
-      if (activeScope === 'network' && com.network && com.network !== activeNetwork) return;
+      if (!isCommitteeCertInScope(com, activeScope, activeNetwork)) return;
 
       const isStaffPos = com.position === 'กรรมการดำเนินงาน';
       const role = isStaffPos ? 'staff' : 'judge';
@@ -481,8 +511,17 @@ const CertificateDesigner = ({ setCurrentPath, currentPath }) => {
     );
   }
 
+  const assertScopeAuthorized = () => {
+    if (!canAdminApproveCertScope({ user, roleMeta, stage: activeScope, network: activeNetwork })) {
+      addToast('เฉพาะแอดมินที่รับผิดชอบระดับนี้เท่านั้นที่สามารถดำเนินการได้', 'error');
+      return false;
+    }
+    return true;
+  };
+
   // Save active template design
   const handleSaveTemplate = async () => {
+    if (!assertScopeAuthorized()) return;
     setSavingTemplate(true);
     try {
       await saveCertTemplate(templateKey, {
@@ -508,6 +547,7 @@ const CertificateDesigner = ({ setCurrentPath, currentPath }) => {
 
   // Copy active layout & background to all 4 role categories in current scope
   const handleCopyToAllRoles = async () => {
+    if (!assertScopeAuthorized()) return;
     const ok = await confirmDialog({
       title: 'คัดลอกแม่แบบไปทั้ง 4 ประเภท',
       message:
@@ -557,12 +597,15 @@ const CertificateDesigner = ({ setCurrentPath, currentPath }) => {
 
   const handleSaveNumbering = async (e) => {
     e?.preventDefault?.();
+    if (!assertScopeAuthorized()) return;
     setSavingNumbering(true);
     try {
       await saveCertTemplate(numberingKey, {
         ...numbering,
         startNumber: Math.max(1, parseInt(numbering.startNumber, 10) || 1),
         padding: Math.max(1, Math.min(8, parseInt(numbering.padding, 10) || 4)),
+        stage: activeScope,
+        network: activeScope === 'network' ? activeNetwork || '' : '',
         scopeKey,
       });
       addToast('บันทึกการตั้งค่าเลขที่เกียรติบัตรเรียบร้อยแล้ว', 'success');
@@ -587,12 +630,22 @@ const CertificateDesigner = ({ setCurrentPath, currentPath }) => {
 
   // Issue certificate for single recipient
   const handleIssueOne = async (rec) => {
+    if (!assertScopeAuthorized()) return;
+    if (
+      (rec.role === 'student' || rec.role === 'teacher') &&
+      rec.competitionId &&
+      !isCompetitionPublished(activeScope, rec.competitionId, activeNetwork)
+    ) {
+      addToast('ต้องประกาศผลการแข่งขันรายการนี้อย่างเป็นทางการก่อน จึงจะอนุมัติเกียรติบัตรได้', 'warning');
+      return;
+    }
     if (issuedByRecipientKey.has(rec.recipientKey)) {
       addToast('ผู้รับรายนี้ออกเกียรติบัตรแล้ว', 'info');
       return;
     }
     setIssuingKey(rec.recipientKey);
     try {
+      const effectiveNetwork = activeScope === 'network' ? activeNetwork || '' : '';
       const usedSet = new Set(
         scopeIssuedCerts.map((c) => String(c.certNumber || '').toLowerCase()).filter(Boolean)
       );
@@ -607,7 +660,7 @@ const CertificateDesigner = ({ setCurrentPath, currentPath }) => {
         await saveCertTemplate(templateKey, {
           scopeKey,
           stage: activeScope,
-          network: activeNetwork,
+          network: effectiveNetwork,
           role: rec.role,
           elements,
           background: background || null,
@@ -619,7 +672,7 @@ const CertificateDesigner = ({ setCurrentPath, currentPath }) => {
         recipientName: rec.recipientName,
         role: rec.role,
         stage: activeScope,
-        network: rec.network || activeNetwork || '',
+        network: activeScope === 'network' ? effectiveNetwork : rec.network || '',
         scopeKey,
         templateKey,
         schoolId: rec.schoolId || '',
@@ -639,7 +692,12 @@ const CertificateDesigner = ({ setCurrentPath, currentPath }) => {
 
       const updatedNum = { ...numbering, startNumber: nextSeq };
       setNumbering(updatedNum);
-      await saveCertTemplate(numberingKey, { ...updatedNum, scopeKey });
+      await saveCertTemplate(numberingKey, {
+        ...updatedNum,
+        stage: activeScope,
+        network: effectiveNetwork,
+        scopeKey,
+      });
       addToast(`ออกเกียรติบัตรเลขที่ ${certNumber} ให้ "${rec.recipientName}" แล้ว`, 'success');
       setPreviewCert(created);
     } catch {
@@ -651,7 +709,18 @@ const CertificateDesigner = ({ setCurrentPath, currentPath }) => {
 
   // Issue certificates in bulk for all unissued recipients in active role
   const handleBulkIssueRole = async () => {
-    const toIssue = filteredRecipients.filter((r) => !issuedByRecipientKey.has(r.recipientKey));
+    if (!assertScopeAuthorized()) return;
+    const toIssue = filteredRecipients.filter((r) => {
+      if (issuedByRecipientKey.has(r.recipientKey)) return false;
+      if (
+        (r.role === 'student' || r.role === 'teacher') &&
+        r.competitionId &&
+        !isCompetitionPublished(activeScope, r.competitionId, activeNetwork)
+      ) {
+        return false;
+      }
+      return true;
+    });
     if (toIssue.length === 0) {
       addToast('ไม่มีรายชื่อที่รอออกเกียรติบัตรในแท็บนี้', 'info');
       return;
@@ -667,11 +736,12 @@ const CertificateDesigner = ({ setCurrentPath, currentPath }) => {
 
     setBulkProgress({ current: 0, total: toIssue.length, currentName: '', done: false });
     try {
+      const effectiveNetwork = activeScope === 'network' ? activeNetwork || '' : '';
       if (!certTemplates?.[templateKey]) {
         await saveCertTemplate(templateKey, {
           scopeKey,
           stage: activeScope,
-          network: activeNetwork,
+          network: effectiveNetwork,
           role: certRole,
           elements,
           background: background || null,
@@ -700,7 +770,7 @@ const CertificateDesigner = ({ setCurrentPath, currentPath }) => {
           recipientName: rec.recipientName,
           role: rec.role,
           stage: activeScope,
-          network: rec.network || activeNetwork || '',
+          network: activeScope === 'network' ? effectiveNetwork : rec.network || '',
           scopeKey,
           templateKey,
           schoolId: rec.schoolId || '',
@@ -728,7 +798,12 @@ const CertificateDesigner = ({ setCurrentPath, currentPath }) => {
 
       const updatedNum = { ...numbering, startNumber: cursorSeq };
       setNumbering(updatedNum);
-      await saveCertTemplate(numberingKey, { ...updatedNum, scopeKey });
+      await saveCertTemplate(numberingKey, {
+        ...updatedNum,
+        stage: activeScope,
+        network: effectiveNetwork,
+        scopeKey,
+      });
 
       setBulkProgress({
         current: toIssue.length,
@@ -747,7 +822,17 @@ const CertificateDesigner = ({ setCurrentPath, currentPath }) => {
 
   // Issue all pending student + teacher certificates for a single published competition
   const handleIssueCompetition = async (compGroup) => {
-    const toIssue = compGroup.recipients.filter((r) => !issuedByRecipientKey.has(r.recipientKey));
+    if (!assertScopeAuthorized()) return;
+    if (
+      compGroup.competitionId &&
+      !isCompetitionPublished(activeScope, compGroup.competitionId, activeNetwork)
+    ) {
+      addToast('ต้องประกาศผลการแข่งขันรายการนี้อย่างเป็นทางการก่อน จึงจะอนุมัติเกียรติบัตรได้', 'warning');
+      return;
+    }
+    const toIssue = filterCompetitionApprovalRecipients(compGroup.recipients || []).filter(
+      (r) => !issuedByRecipientKey.has(r.recipientKey)
+    );
     if (toIssue.length === 0) {
       addToast('รายการนี้ออกเกียรติบัตรครบทุกคนแล้ว', 'info');
       return;
@@ -762,6 +847,7 @@ const CertificateDesigner = ({ setCurrentPath, currentPath }) => {
 
     setBulkProgress({ current: 0, total: toIssue.length, currentName: '', done: false });
     try {
+      const effectiveNetwork = activeScope === 'network' ? activeNetwork || '' : '';
       const usedSet = new Set(
         scopeIssuedCerts.map((c) => String(c.certNumber || '').toLowerCase()).filter(Boolean)
       );
@@ -769,16 +855,16 @@ const CertificateDesigner = ({ setCurrentPath, currentPath }) => {
 
       for (let i = 0; i < toIssue.length; i += 1) {
         const rec = toIssue[i];
-        const roleTmplKey = getCertTemplateKey(activeScope, activeNetwork, rec.role);
+        const roleTmplKey = getCertTemplateKey(activeScope, effectiveNetwork, rec.role);
         if (!certTemplates?.[roleTmplKey] && isAdminDesigner) {
           await saveCertTemplate(roleTmplKey, {
             scopeKey,
             stage: activeScope,
-            network: activeNetwork,
+            network: effectiveNetwork,
             role: rec.role,
             elements: getDefaultElementsForRole(rec.role, {
               stage: activeScope,
-              networkName: activeNetwork,
+              networkName: effectiveNetwork,
               eventTitle: settings?.title,
               organizationName: activeScope === 'district' ? settings?.organizationName : '',
             }),
@@ -798,7 +884,7 @@ const CertificateDesigner = ({ setCurrentPath, currentPath }) => {
           recipientName: rec.recipientName,
           role: rec.role,
           stage: activeScope,
-          network: rec.network || activeNetwork || '',
+          network: activeScope === 'network' ? effectiveNetwork : rec.network || '',
           scopeKey,
           templateKey: roleTmplKey,
           schoolId: rec.schoolId || '',
@@ -826,7 +912,12 @@ const CertificateDesigner = ({ setCurrentPath, currentPath }) => {
       const updatedNum = { ...numbering, startNumber: cursorSeq };
       setNumbering(updatedNum);
       if (isAdminDesigner) {
-        await saveCertTemplate(numberingKey, { ...updatedNum, scopeKey });
+        await saveCertTemplate(numberingKey, {
+          ...updatedNum,
+          stage: activeScope,
+          network: effectiveNetwork,
+          scopeKey,
+        });
       }
       setBulkProgress({
         current: toIssue.length,
@@ -845,7 +936,8 @@ const CertificateDesigner = ({ setCurrentPath, currentPath }) => {
 
   // Sync/Re-issue stale certificates for a competition whose scores/ranks were corrected & re-published
   const handleSyncCompetitionCerts = async (compGroup) => {
-    const staleRecs = compGroup.stalePairs || [];
+    if (!assertScopeAuthorized()) return;
+    const staleRecs = filterCompetitionApprovalRecipients(compGroup.stalePairs || []);
     if (staleRecs.length === 0) return;
     const ok = await confirmDialog({
       title: `อัปเดตผลในเกียรติบัตร: ${compGroup.competitionName}`,
@@ -857,6 +949,7 @@ const CertificateDesigner = ({ setCurrentPath, currentPath }) => {
 
     setBulkProgress({ current: 0, total: staleRecs.length, currentName: '', done: false });
     try {
+      const effectiveNetwork = activeScope === 'network' ? activeNetwork || '' : '';
       for (let i = 0; i < staleRecs.length; i += 1) {
         const rec = staleRecs[i];
         const oldCert = issuedByRecipientKey.get(rec.recipientKey);
@@ -869,13 +962,13 @@ const CertificateDesigner = ({ setCurrentPath, currentPath }) => {
         if (oldCert?.id) {
           await revokeIssuedCertificate(oldCert.id);
         }
-        const roleTmplKey = getCertTemplateKey(activeScope, activeNetwork, rec.role);
+        const roleTmplKey = getCertTemplateKey(activeScope, effectiveNetwork, rec.role);
         await issueCertificate({
           recipientKey: rec.recipientKey,
           recipientName: rec.recipientName,
           role: rec.role,
           stage: activeScope,
-          network: rec.network || activeNetwork || '',
+          network: activeScope === 'network' ? effectiveNetwork : rec.network || '',
           scopeKey,
           templateKey: oldCert?.templateKey || roleTmplKey,
           schoolId: rec.schoolId || '',
@@ -915,6 +1008,7 @@ const CertificateDesigner = ({ setCurrentPath, currentPath }) => {
   };
 
   const handleRevokeCert = async (issuedObj) => {
+    if (!assertScopeAuthorized()) return;
     const ok = await confirmDialog({
       title: 'ยกเลิกเกียรติบัตร',
       message: `ต้องการยกเลิกเกียรติบัตรเลขที่ "${issuedObj.certNumber}" ของ ${issuedObj.recipientName} ใช่หรือไม่?`,
@@ -935,6 +1029,7 @@ const CertificateDesigner = ({ setCurrentPath, currentPath }) => {
 
   const handleAddStaffSubmit = async (e) => {
     e.preventDefault();
+    if (!assertScopeAuthorized()) return;
     const entries = [];
     if (staffSingleName.trim()) {
       entries.push({
@@ -1172,6 +1267,31 @@ const CertificateDesigner = ({ setCurrentPath, currentPath }) => {
             );
           })}
         </div>
+      </div>
+
+      {/* Active Scope Identity Banner */}
+      <div
+        className={`px-4 py-2.5 rounded-2xl border text-xs sm:text-sm font-bold font-prompt flex items-center gap-2 ${
+          activeScope === 'network'
+            ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+            : 'bg-blue-50 border-blue-200 text-blue-900'
+        }`}
+      >
+        {activeScope === 'network' ? (
+          <>
+            <Building2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span>
+              ขอบเขตการทำงาน: ระดับกลุ่มเครือข่าย {activeNetwork || '-'} (แยกแม่แบบ เลขรัน และข้อมูลเกียรติบัตรเฉพาะเครือข่ายนี้เท่านั้น)
+            </span>
+          </>
+        ) : (
+          <>
+            <Building className="w-4 h-4 text-blue-600 shrink-0" />
+            <span>
+              ขอบเขตการทำงาน: ระดับเขตพื้นที่การศึกษา (แยกแม่แบบ เลขรัน และข้อมูลเกียรติบัตรออกจากระดับเครือข่าย 100%)
+            </span>
+          </>
+        )}
       </div>
 
       {/* 4 Recipient Role Selector Bar (shown on Design & Issue tabs) */}
@@ -1421,6 +1541,20 @@ const CertificateDesigner = ({ setCurrentPath, currentPath }) => {
       {/* ── TAB 3: ISSUE & MANAGE CERTIFICATES ── */}
       {activeTab === 'issue' && (
         <div className="space-y-4">
+          {/* Admin-only separation banner for Judge & Organizing Staff */}
+          {(certRole === 'judge' || certRole === 'staff') && (
+            <div className="p-3.5 rounded-2xl bg-indigo-50 border border-indigo-200 text-indigo-900 flex items-center gap-2.5 text-xs sm:text-sm font-sarabun">
+              <Lock className="w-4 h-4 text-indigo-600 shrink-0" />
+              <span>
+                <strong>หมวดกรรมการตัดสินและคณะกรรมการดำเนินงาน</strong> — อนุมัติโดยแอดมิน
+                {activeScope === 'network'
+                  ? `เครือข่าย (${activeNetwork})`
+                  : 'เขตพื้นที่ / แอดมินสูงสุด'}{' '}
+                เท่านั้น แยกส่วนจากการอนุมัติเกียรติบัตรนักเรียนและครูผู้ควบคุมในหน้าประกาศผล
+              </span>
+            </div>
+          )}
+
           {/* Unpublished Competitions Gate Notice */}
           {(certRole === 'student' || certRole === 'teacher') && unpublishedCompetitions.length > 0 && (
             <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3">

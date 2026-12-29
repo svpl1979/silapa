@@ -227,7 +227,9 @@ const VerifyCertificate = () => {
               <div className="flex justify-between gap-4 py-2">
                 <span className="text-slate-500 font-medium shrink-0">หน่วยงานผู้ออก:</span>
                 <span className="text-slate-700 font-semibold text-right">
-                  {settings?.districtName || 'สำนักงานเขตพื้นที่การศึกษาประถมศึกษายโสธร เขต ๑'}
+                  {matchedCert.stage === 'network' && matchedCert.network
+                    ? `ศูนย์เครือข่ายสถานศึกษา ${matchedCert.network}`
+                    : settings?.districtName || 'สำนักงานเขตพื้นที่การศึกษาประถมศึกษายโสธร เขต ๑'}
                 </span>
               </div>
             </div>

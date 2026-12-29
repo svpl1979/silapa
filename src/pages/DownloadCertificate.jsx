@@ -53,15 +53,17 @@ const DownloadCertificate = ({ setCurrentPath, currentPath = '' }) => {
     ensureCertificateFontsLoaded();
   }, []);
 
+  const userTier = roleMeta?.tier ?? 0;
   const isNetworkScoped =
-    ((roleMeta?.tier ?? 0) === 2 || (Boolean(canScoreTasks) && (roleMeta?.tier ?? 0) < 3)) &&
+    (userTier === 2 || (Boolean(canScoreTasks) && userTier < 3)) &&
     Boolean(user?.network);
   const isSchoolScoped =
-    (roleMeta?.tier ?? 0) === 1 &&
+    userTier === 1 &&
     Boolean(canRegisterSchool) &&
     !canScoreTasks &&
     Boolean(user?.schoolName || user?.schoolId);
-  const isAdminOverride = (roleMeta?.tier ?? 0) >= 2 || Boolean(canScoreTasks);
+  const isAdminOverride = userTier >= 2 || Boolean(canScoreTasks);
+  const canOpenDesigner = userTier >= 2;
 
   const matchesOwnSchool = (cert) => {
     if (!cert) return false;
@@ -110,6 +112,12 @@ const DownloadCertificate = ({ setCurrentPath, currentPath = '' }) => {
     networkSchedules
   );
   const isDownloadLocked = !isCertOpen && !isAdminOverride;
+  const canToggleCertLock =
+    userTier >= 3 ||
+    (userTier === 2 &&
+      stageView === 'network' &&
+      Boolean(activeNetScopeForToggle) &&
+      activeNetScopeForToggle !== 'ALL');
   const [activeRole, setActiveRole] = useState(() =>
     CERT_ROLE_MAP[initialRoleParam] ? initialRoleParam : 'student'
   );
@@ -327,10 +335,20 @@ const DownloadCertificate = ({ setCurrentPath, currentPath = '' }) => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto shrink-0">
-          {isAdminOverride && (
+          {canOpenDesigner && (
             <button
               type="button"
-              onClick={() => setCurrentPath?.('/admin/designer')}
+              onClick={() =>
+                setCurrentPath?.(
+                  `/admin/designer?stage=${stageView}${
+                    stageView === 'network' &&
+                    activeNetScopeForToggle &&
+                    activeNetScopeForToggle !== 'ALL'
+                      ? `&network=${encodeURIComponent(activeNetScopeForToggle)}`
+                      : ''
+                  }`
+                )
+              }
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-fuchsia-50 hover:bg-fuchsia-100 text-fuchsia-700 border border-fuchsia-200 text-xs sm:text-sm font-bold font-prompt cursor-pointer shadow-xs"
             >
               <Palette className="w-4 h-4 shrink-0" />
@@ -338,7 +356,7 @@ const DownloadCertificate = ({ setCurrentPath, currentPath = '' }) => {
             </button>
           )}
 
-          {isAdminOverride && (
+          {canToggleCertLock && (
             <button
               type="button"
               onClick={async () => {

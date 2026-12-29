@@ -16,6 +16,9 @@ import {
   getOfficialFullAwardText,
   buildCompetitionCertRecipients,
   CERT_ROLE_MAP,
+  canAdminApproveCertScope,
+  canApproveCompetitionCerts,
+  filterCompetitionApprovalRecipients,
 } from '../utils/certCanvasUtils';
 import {
   Award,
@@ -232,6 +235,14 @@ const Results = ({ setCurrentPath, currentPath }) => {
   }, [canManageAll, stageView, userTier, canScoreTasks, user?.network]);
 
   const canEdit = canManageAll;
+  const canApproveCardCerts = (card) =>
+    Boolean(card) &&
+    canAdminApproveCertScope({
+      user,
+      roleMeta,
+      stage: stageView,
+      network: card.network || '',
+    });
   const isAdminOverride = isPrivilegedViewer;
   const activeNetScopeForToggle =
     stageView === 'network' ? (isNetworkScoped ? user?.network : selectedNetwork) : '';
@@ -302,8 +313,9 @@ const Results = ({ setCurrentPath, currentPath }) => {
 
     const issuedMapByKey = new Map();
     (issuedCertificates || []).forEach((c) => {
+      const cScope = c.scopeKey || getCertScopeKey(c.stage || 'district', c.network || '');
       if ((c.stage || 'district') === stageView && c.recipientKey) {
-        issuedMapByKey.set(c.recipientKey, c);
+        issuedMapByKey.set(`${cScope}::${c.recipientKey}`, c);
       }
     });
 
@@ -378,9 +390,10 @@ const Results = ({ setCurrentPath, currentPath }) => {
         let issuedCertCount = 0;
         let staleCertCount = 0;
         const staleRecipients = [];
+        const cardScopeKey = getCertScopeKey(stageView, g.network);
 
         certRecipients.all.forEach((rec) => {
-          const existing = issuedMapByKey.get(rec.recipientKey);
+          const existing = issuedMapByKey.get(`${cardScopeKey}::${rec.recipientKey}`);
           if (existing) {
             issuedCertCount += 1;
             if (
@@ -554,31 +567,57 @@ const Results = ({ setCurrentPath, currentPath }) => {
   };
 
   const handleIssueCompetitionCerts = async (card) => {
-    if (!canManageStage || !card) return;
-    if (!card.published) {
-      addToast('กรุณากดประกาศผลการแข่งขันรายการนี้ก่อน จึงจะสร้างเกียรติบัตรได้', 'warning');
+    if (!card) return;
+    if (
+      !canAdminApproveCertScope({
+        user,
+        roleMeta,
+        stage: stageView,
+        network: card.network || '',
+      })
+    ) {
+      addToast('เฉพาะแอดมินที่รับผิดชอบระดับนี้เท่านั้นที่สามารถอนุมัติเกียรติบัตรได้', 'error');
       return;
     }
+    if (
+      !canApproveCompetitionCerts({
+        user,
+        roleMeta,
+        stage: stageView,
+        network: card.network || '',
+        published: card.published,
+      })
+    ) {
+      addToast('ต้องประกาศผลการแข่งขันรายการนี้อย่างเป็นทางการก่อน จึงจะอนุมัติเกียรติบัตรได้', 'warning');
+      return;
+    }
+    const scopeKey = getCertScopeKey(stageView, card.network);
     const issuedSet = new Set(
       (issuedCertificates || [])
-        .filter((c) => (c.stage || 'district') === stageView && c.recipientKey)
+        .filter(
+          (c) =>
+            (c.scopeKey || getCertScopeKey(c.stage || 'district', c.network || '')) === scopeKey &&
+            c.recipientKey
+        )
         .map((c) => c.recipientKey)
     );
-    const toIssue = card.certRecipients.all.filter((rec) => !issuedSet.has(rec.recipientKey));
+    const eligibleStudentTeacher = filterCompetitionApprovalRecipients(card.certRecipients?.all || []);
+    const toIssue = eligibleStudentTeacher.filter((rec) => !issuedSet.has(rec.recipientKey));
     if (toIssue.length === 0) {
-      addToast('รายการนี้สร้างเกียรติบัตรครบทุกคนแล้ว', 'info');
+      addToast('รายการนี้อนุมัติเกียรติบัตรนักเรียนและครูผู้ควบคุมครบทุกคนแล้ว', 'info');
       return;
     }
 
+    const studentPending = toIssue.filter((r) => r.role === 'student').length;
+    const teacherPending = toIssue.filter((r) => r.role === 'teacher').length;
     const ok = await confirmDialog({
-      title: `สร้างเกียรติบัตรรายการ: ${card.competitionName}`,
-      message: `ระบบจะดึงผลรางวัลและอันดับที่ประกาศผลแล้ว ออกเกียรติบัตรให้นักเรียนและครูผู้ควบคุมจำนวน ${toIssue.length} ฉบับ โดยอัตโนมัติ (หลังจากสร้างแล้วจึงจะสามารถดาวน์โหลดได้) ยืนยันหรือไม่?`,
-      confirmText: `สร้างเกียรติบัตร ${toIssue.length} ฉบับ`,
+      title: `อนุมัติเกียรติบัตร (นักเรียนและครูผู้ควบคุม): ${card.competitionName}`,
+      message: `ระบบจะอนุมัติและออกเกียรติบัตรเฉพาะ นักเรียน (${studentPending} คน) และ ครูผู้ควบคุม (${teacherPending} คน) รวม ${toIssue.length} ฉบับ จากผลที่ประกาศอย่างเป็นทางการแล้ว (เกียรติบัตรกรรมการตัดสินและคณะทำงาน แอดมินอนุมัติแยกในหน้าสตูดิโอเกียรติบัตร)`,
+      confirmText: `อนุมัติเกียรติบัตร ${toIssue.length} ฉบับ`,
       variant: 'success',
     });
     if (!ok) return;
 
-    const scopeKey = getCertScopeKey(stageView, card.network);
     const numberingKey = `${scopeKey}__numbering`;
     const defaultPrefix =
       stageView === 'network' && card.network
@@ -607,23 +646,24 @@ const Results = ({ setCurrentPath, currentPath }) => {
       current: 0,
       total: toIssue.length,
       currentName: '',
-      title: 'กำลังสร้างเกียรติบัตรประจำรายการ...',
+      title: 'กำลังอนุมัติและสร้างเกียรติบัตร (นร.+ครู)...',
       done: false,
     });
 
     try {
+      const effectiveNetwork = stageView === 'network' ? card.network || '' : '';
       for (let i = 0; i < toIssue.length; i += 1) {
         const rec = toIssue[i];
-        const tmplKey = getCertTemplateKey(stageView, card.network, rec.role);
+        const tmplKey = getCertTemplateKey(stageView, effectiveNetwork, rec.role);
         if (!certTemplates?.[tmplKey] && userTier >= 2) {
           await saveCertTemplate(tmplKey, {
             scopeKey,
             stage: stageView,
-            network: card.network || '',
+            network: effectiveNetwork,
             role: rec.role,
             elements: getDefaultElementsForRole(rec.role, {
               stage: stageView,
-              networkName: card.network || '',
+              networkName: effectiveNetwork,
               eventTitle: settings?.title,
               organizationName: stageView === 'district' ? settings?.organizationName : '',
             }),
@@ -635,7 +675,7 @@ const Results = ({ setCurrentPath, currentPath }) => {
           current: i,
           total: toIssue.length,
           currentName: `${rec.recipientName} (${CERT_ROLE_MAP[rec.role]?.shortLabel})`,
-          title: 'กำลังสร้างเกียรติบัตรประจำรายการ...',
+          title: 'กำลังอนุมัติและสร้างเกียรติบัตร (นร.+ครู)...',
           done: false,
         });
 
@@ -652,7 +692,7 @@ const Results = ({ setCurrentPath, currentPath }) => {
           recipientName: rec.recipientName,
           role: rec.role,
           stage: stageView,
-          network: rec.network || card.network || '',
+          network: stageView === 'network' ? card.network || rec.network || '' : rec.network || '',
           scopeKey,
           templateKey: tmplKey,
           schoolId: rec.schoolId || '',
@@ -674,7 +714,7 @@ const Results = ({ setCurrentPath, currentPath }) => {
           current: i + 1,
           total: toIssue.length,
           currentName: rec.recipientName,
-          title: 'กำลังสร้างเกียรติบัตรประจำรายการ...',
+          title: 'กำลังอนุมัติและสร้างเกียรติบัตร (นร.+ครู)...',
           done: false,
         });
       }
@@ -683,6 +723,8 @@ const Results = ({ setCurrentPath, currentPath }) => {
         await saveCertTemplate(numberingKey, {
           ...numberingCfg,
           startNumber: cursorSeq,
+          stage: stageView,
+          network: effectiveNetwork,
           scopeKey,
         });
       }
@@ -691,22 +733,34 @@ const Results = ({ setCurrentPath, currentPath }) => {
         current: toIssue.length,
         total: toIssue.length,
         currentName: '',
-        title: 'สร้างเกียรติบัตรเรียบร้อย',
+        title: 'อนุมัติเกียรติบัตรเรียบร้อย',
         done: true,
       });
       await new Promise((r) => setTimeout(r, 1100));
       setCertProgress(null);
-      addToast(`สร้างเกียรติบัตรรายการ "${card.competitionName}" ครบ ${toIssue.length} ฉบับเรียบร้อยแล้ว`, 'success');
+      addToast(`อนุมัติเกียรติบัตร (นร.+ครู) รายการ "${card.competitionName}" ครบ ${toIssue.length} ฉบับเรียบร้อยแล้ว`, 'success');
     } catch {
       setCertProgress(null);
-      addToast('เกิดข้อผิดพลาดระหว่างการสร้างเกียรติบัตร', 'error');
+      addToast('เกิดข้อผิดพลาดระหว่างการอนุมัติเกียรติบัตร', 'error');
     }
   };
 
   // Re-sync existing certificates when scores were corrected and re-published
   const handleSyncCompetitionCerts = async (card) => {
-    if (!canManageStage || !card || !card.published || card.staleRecipients.length === 0) return;
-    const staleList = card.staleRecipients;
+    if (
+      !card ||
+      !canApproveCompetitionCerts({
+        user,
+        roleMeta,
+        stage: stageView,
+        network: card.network || '',
+        published: card.published,
+      })
+    ) {
+      return;
+    }
+    const staleList = filterCompetitionApprovalRecipients(card.staleRecipients || []);
+    if (staleList.length === 0) return;
     const ok = await confirmDialog({
       title: `อัปเดตผลในเกียรติบัตร: ${card.competitionName}`,
       message: `พบเกียรติบัตรที่ออกไปแล้ว ${staleList.length} ฉบับมีระดับรางวัลหรืออันดับเปลี่ยนแปลงหลังจากแก้ไขคะแนน ต้องการอัปเดตให้ตรงกับผลประกาศล่าสุด (ใช้เลขเกียรติบัตรเดิม) หรือไม่?`,
@@ -715,9 +769,13 @@ const Results = ({ setCurrentPath, currentPath }) => {
     });
     if (!ok) return;
 
+    const scopeKey = getCertScopeKey(stageView, card.network);
     const issuedMap = new Map();
     (issuedCertificates || []).forEach((c) => {
-      if ((c.stage || 'district') === stageView && c.recipientKey) {
+      if (
+        (c.scopeKey || getCertScopeKey(c.stage || 'district', c.network || '')) === scopeKey &&
+        c.recipientKey
+      ) {
         issuedMap.set(c.recipientKey, c);
       }
     });
@@ -731,7 +789,7 @@ const Results = ({ setCurrentPath, currentPath }) => {
     });
 
     try {
-      const scopeKey = getCertScopeKey(stageView, card.network);
+      const effectiveNetwork = stageView === 'network' ? card.network || '' : '';
       for (let i = 0; i < staleList.length; i += 1) {
         const rec = staleList[i];
         const oldCert = issuedMap.get(rec.recipientKey);
@@ -745,13 +803,13 @@ const Results = ({ setCurrentPath, currentPath }) => {
         if (oldCert?.id) {
           await revokeIssuedCertificate(oldCert.id);
         }
-        const tmplKey = getCertTemplateKey(stageView, card.network, rec.role);
+        const tmplKey = getCertTemplateKey(stageView, effectiveNetwork, rec.role);
         await issueCertificate({
           recipientKey: rec.recipientKey,
           recipientName: rec.recipientName,
           role: rec.role,
           stage: stageView,
-          network: rec.network || card.network || '',
+          network: stageView === 'network' ? card.network || rec.network || '' : rec.network || '',
           scopeKey,
           templateKey: oldCert?.templateKey || tmplKey,
           schoolId: rec.schoolId || '',
@@ -1361,22 +1419,76 @@ const Results = ({ setCurrentPath, currentPath }) => {
                       </div>
 
                       {/* Card Footer */}
-                      <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
-                        <div className="text-[11px] font-sarabun text-slate-500">
-                          {card.published && card.issuedCertCount > 0 ? (
-                            <span className="inline-flex items-center gap-1 font-bold text-blue-700">
-                              <Download className="w-3.5 h-3.5" />
-                              <span>พร้อมดาวน์โหลดเกียรติบัตร</span>
-                            </span>
-                          ) : (
-                            <span>เข้าแข่งขัน {card.scoredCount} ทีม</span>
-                          )}
-                        </div>
+                      <div className="pt-3 border-t border-slate-100 space-y-2.5">
+                        {canApproveCardCerts(card) && (
+                          <div className="flex flex-wrap items-center gap-2">
+                            {!card.published ? (
+                              <button
+                                type="button"
+                                disabled
+                                onClick={(e) => e.stopPropagation()}
+                                title="ต้องประกาศผลการแข่งขันอย่างเป็นทางการก่อน จึงจะอนุมัติเกียรติบัตรได้"
+                                className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 text-slate-400 border border-slate-200 text-xs font-bold font-prompt cursor-not-allowed"
+                              >
+                                <Lock className="w-3.5 h-3.5 shrink-0" />
+                                <span>รอประกาศผลก่อนอนุมัติ</span>
+                              </button>
+                            ) : card.pendingCertCount > 0 ? (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleIssueCompetitionCerts(card);
+                                }}
+                                title="อนุมัติเกียรติบัตรเฉพาะนักเรียนและครูผู้ควบคุมของรายการนี้"
+                                className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-blue-600 hover:from-emerald-700 hover:to-blue-700 text-white text-xs font-bold font-prompt shadow-xs cursor-pointer transition-all"
+                              >
+                                <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                                <span>อนุมัติเกียรติบัตร นร.+ครู ({card.pendingCertCount})</span>
+                              </button>
+                            ) : card.totalCertCount > 0 ? (
+                              <span
+                                onClick={(e) => e.stopPropagation()}
+                                className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-bold font-prompt"
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                                <span>อนุมัติ นร.+ครู ครบแล้ว ({card.issuedCertCount})</span>
+                              </span>
+                            ) : null}
 
-                        <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-blue-50 group-hover:bg-blue-600 text-blue-700 group-hover:text-white text-xs font-bold font-prompt transition-colors shrink-0">
-                          <span>{canManageStage ? 'ตรวจสอบ / ประกาศผล' : 'ดูผลรายละเอียด'}</span>
-                          <ArrowRight className="w-3.5 h-3.5" />
-                        </span>
+                            {card.published && card.staleCertCount > 0 && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleSyncCompetitionCerts(card);
+                                }}
+                                className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold font-prompt shadow-xs cursor-pointer"
+                              >
+                                <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+                                <span>อัปเดตเกียรติบัตร ({card.staleCertCount})</span>
+                              </button>
+                            )}
+                          </div>
+                        )}
+
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="text-[11px] font-sarabun text-slate-500">
+                            {card.published && card.issuedCertCount > 0 ? (
+                              <span className="inline-flex items-center gap-1 font-bold text-blue-700">
+                                <Download className="w-3.5 h-3.5" />
+                                <span>พร้อมดาวน์โหลดเกียรติบัตร</span>
+                              </span>
+                            ) : (
+                              <span>เข้าแข่งขัน {card.scoredCount} ทีม</span>
+                            )}
+                          </div>
+
+                          <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-blue-50 group-hover:bg-blue-600 text-blue-700 group-hover:text-white text-xs font-bold font-prompt transition-colors shrink-0">
+                            <span>{canManageStage ? 'ตรวจสอบ / ประกาศผล' : 'ดูผลรายละเอียด'}</span>
+                            <ArrowRight className="w-3.5 h-3.5" />
+                          </span>
+                        </div>
                       </div>
                     </div>
                   ))}
@@ -1553,66 +1665,75 @@ const Results = ({ setCurrentPath, currentPath }) => {
                           </button>
                         )}
 
-                        {/* Create / Issue Certificate Button */}
-                        {!activeCard.published ? (
-                          <button
-                            type="button"
-                            disabled
-                            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-slate-100 text-slate-400 border border-slate-200 text-xs sm:text-sm font-bold font-prompt cursor-not-allowed"
-                            title="ต้องกดประกาศผลการแข่งขันรายการนี้ก่อน จึงจะสร้างเกียรติบัตรได้"
-                          >
-                            <Lock className="w-4 h-4" />
-                            <span>สร้างเกียรติบัตร (รอประกาศผลก่อน)</span>
-                          </button>
-                        ) : activeCard.pendingCertCount > 0 ? (
-                          <button
-                            type="button"
-                            onClick={() => handleIssueCompetitionCerts(activeCard)}
-                            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-xs sm:text-sm font-bold font-prompt shadow-md cursor-pointer"
-                          >
-                            <Sparkles className="w-4 h-4" />
-                            <span>สร้าง / ออกเกียรติบัตร ({activeCard.pendingCertCount} ฉบับ)</span>
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setCurrentPath(
-                                `/download?stage=${stageView}&search=${encodeURIComponent(
-                                  activeCard.competitionName
-                                )}`
-                              )
-                            }
-                            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-xs sm:text-sm font-bold font-prompt cursor-pointer"
-                          >
-                            <Download className="w-4 h-4" />
-                            <span>ดู / ดาวน์โหลดเกียรติบัตร</span>
-                          </button>
-                        )}
+                        {/* Admin-Only Certificate Approval Controls (Students + Teachers Only) */}
+                        {canApproveCardCerts(activeCard) && (
+                          <>
+                            {!activeCard.published ? (
+                              <button
+                                type="button"
+                                disabled
+                                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-slate-100 text-slate-400 border border-slate-200 text-xs sm:text-sm font-bold font-prompt cursor-not-allowed"
+                                title="ต้องกดประกาศผลการแข่งขันอย่างเป็นทางการก่อน จึงจะอนุมัติเกียรติบัตรได้"
+                              >
+                                <Lock className="w-4 h-4" />
+                                <span>อนุมัติเกียรติบัตร (รอประกาศผลก่อน)</span>
+                              </button>
+                            ) : activeCard.pendingCertCount > 0 ? (
+                              <button
+                                type="button"
+                                onClick={() => handleIssueCompetitionCerts(activeCard)}
+                                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-xs sm:text-sm font-bold font-prompt shadow-md cursor-pointer"
+                                title="อนุมัติเฉพาะนักเรียนและครูผู้ควบคุมจากผลประกาศอย่างเป็นทางการ"
+                              >
+                                <Sparkles className="w-4 h-4" />
+                                <span>อนุมัติเกียรติบัตร นร.+ครู ({activeCard.pendingCertCount} ฉบับ)</span>
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setCurrentPath(
+                                    `/download?stage=${stageView}&search=${encodeURIComponent(
+                                      activeCard.competitionName
+                                    )}`
+                                  )
+                                }
+                                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-xs sm:text-sm font-bold font-prompt cursor-pointer"
+                              >
+                                <Download className="w-4 h-4" />
+                                <span>ดู / ดาวน์โหลดเกียรติบัตร</span>
+                              </button>
+                            )}
 
-                        {/* Sync Stale Certs Button */}
-                        {activeCard.published && activeCard.staleCertCount > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => handleSyncCompetitionCerts(activeCard)}
-                            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-bold font-prompt shadow-sm cursor-pointer"
-                          >
-                            <RefreshCw className="w-4 h-4" />
-                            <span>อัปเดตผลในเกียรติบัตร ({activeCard.staleCertCount})</span>
-                          </button>
-                        )}
+                            {activeCard.published && activeCard.staleCertCount > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => handleSyncCompetitionCerts(activeCard)}
+                                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-bold font-prompt shadow-sm cursor-pointer"
+                              >
+                                <RefreshCw className="w-4 h-4" />
+                                <span>อัปเดตผลในเกียรติบัตร ({activeCard.staleCertCount})</span>
+                              </button>
+                            )}
 
-                        {/* Studio shortcut for Admins */}
-                        {userTier >= 2 && (
-                          <button
-                            type="button"
-                            onClick={() => setCurrentPath('/admin/designer?tab=issue')}
-                            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-bold font-prompt cursor-pointer"
-                            title="จัดการออกแบบแม่แบบหรือรายชื่อกรรมการ"
-                          >
-                            <Palette className="w-4 h-4 text-fuchsia-600" />
-                            <span>สตูดิโอเกียรติบัตร</span>
-                          </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setCurrentPath(
+                                  `/admin/designer?tab=issue&role=judge&stage=${stageView}${
+                                    activeCard.network
+                                      ? `&network=${encodeURIComponent(activeCard.network)}`
+                                      : ''
+                                  }`
+                                )
+                              }
+                              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-bold font-prompt cursor-pointer"
+                              title="อนุมัติเกียรติบัตรกรรมการตัดสินและคณะทำงานแยกต่างหาก"
+                            >
+                              <Palette className="w-4 h-4 text-fuchsia-600" />
+                              <span>อนุมัติเกียรติบัตรกรรมการ/คณะทำงาน</span>
+                            </button>
+                          </>
                         )}
                       </div>
                     )}

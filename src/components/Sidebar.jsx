@@ -169,7 +169,6 @@ const Sidebar = ({ currentPath, setCurrentPath, isOpen, onClose }) => {
     if (effectiveRoles.includes(ROLES.SCORER)) {
       pushItem({ label: 'งานของฉัน (กรอกคะแนน)', path: '/my-tasks', icon: ClipboardCheck, phase: 'matchday' });
       pushItem({ label: 'ประกาศผลการแข่งขัน', path: '/results', icon: Award, phase: 'post' });
-      pushItem({ label: 'สร้างเกียรติบัตร', path: '/admin/designer?tab=issue', icon: Palette, phase: 'post' });
     }
 
     return items;

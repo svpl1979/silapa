@@ -65,6 +65,10 @@ import {
   buildCompetitionCertRecipients,
   ensureCertificateFontsLoaded,
   CERT_DECORATIVE_FONTS_URL,
+  canAdminApproveCertScope,
+  canApproveCompetitionCerts,
+  filterCompetitionApprovalRecipients,
+  isCommitteeCertInScope,
 } from '../utils/certCanvasUtils';
 import {
   evaluateTimeWindow,
@@ -1615,5 +1619,70 @@ describe('Network admin coverage roster & meeting credential handouts', () => {
       u1: 'AbCd2345',
       u2: 'EfGh6789',
     });
+  });
+});
+
+describe('Certificate Approval Permissions & Scope Isolation', () => {
+  it('authorizes only admins for their own scope and rejects scorers and school admins', () => {
+    const scorer = { user: { network: '3 วารีราชเดช' }, roleMeta: { tier: 1 } };
+    const schoolAdmin = { user: { network: '3 วารีราชเดช', schoolId: '1035430010' }, roleMeta: { tier: 1 } };
+    const netAdmin = { user: { network: '3 วารีราชเดช' }, roleMeta: { tier: 2 } };
+    const districtAdmin = { user: {}, roleMeta: { tier: 3 } };
+    const superAdmin = { user: {}, roleMeta: { tier: 4 } };
+
+    expect(canAdminApproveCertScope({ ...scorer, stage: 'network', network: '3 วารีราชเดช' })).toBe(false);
+    expect(canAdminApproveCertScope({ ...scorer, stage: 'district' })).toBe(false);
+    expect(canAdminApproveCertScope({ ...schoolAdmin, stage: 'network', network: '3 วารีราชเดช' })).toBe(false);
+
+    expect(canAdminApproveCertScope({ ...netAdmin, stage: 'network', network: '3 วารีราชเดช' })).toBe(true);
+    expect(canAdminApproveCertScope({ ...netAdmin, stage: 'network', network: '1 ไตรมิตรสัมพันธ์' })).toBe(false);
+    expect(canAdminApproveCertScope({ ...netAdmin, stage: 'district' })).toBe(false);
+    expect(canAdminApproveCertScope({ user: { network: '' }, roleMeta: { tier: 2 }, stage: 'network', network: '3 วารีราชเดช' })).toBe(false);
+
+    expect(canAdminApproveCertScope({ ...districtAdmin, stage: 'district' })).toBe(true);
+    expect(canAdminApproveCertScope({ ...districtAdmin, stage: 'network', network: '3 วารีราชเดช' })).toBe(true);
+    expect(canAdminApproveCertScope({ ...superAdmin, stage: 'district' })).toBe(true);
+    expect(canAdminApproveCertScope({ ...superAdmin, stage: 'network', network: '1 ไตรมิตรสัมพันธ์' })).toBe(true);
+  });
+
+  it('requires official publication before approving competition certificates', () => {
+    const superAdmin = { user: {}, roleMeta: { tier: 4 } };
+    const netAdmin = { user: { network: '3 วารีราชเดช' }, roleMeta: { tier: 2 } };
+
+    expect(canApproveCompetitionCerts({ ...superAdmin, stage: 'district', published: false })).toBe(false);
+    expect(canApproveCompetitionCerts({ ...superAdmin, stage: 'district', published: true })).toBe(true);
+    expect(canApproveCompetitionCerts({ ...netAdmin, stage: 'network', network: '3 วารีราชเดช', published: false })).toBe(false);
+    expect(canApproveCompetitionCerts({ ...netAdmin, stage: 'network', network: '3 วารีราชเดช', published: true })).toBe(true);
+    expect(canApproveCompetitionCerts({ ...netAdmin, stage: 'network', network: '1 ไตรมิตรสัมพันธ์', published: true })).toBe(false);
+  });
+
+  it('filters competition approval recipients to students and teachers only', () => {
+    const mixed = [
+      { recipientKey: 's1', role: 'student', recipientName: 'ด.ช.เอ' },
+      { recipientKey: 't1', role: 'teacher', recipientName: 'ครูบี' },
+      { recipientKey: 'j1', role: 'judge', recipientName: 'กรรมการซี' },
+      { recipientKey: 'f1', role: 'staff', recipientName: 'คณะทำงานดี' },
+      null,
+    ];
+    const filtered = filterCompetitionApprovalRecipients(mixed);
+    expect(filtered.map((r) => r.recipientKey)).toEqual(['s1', 't1']);
+  });
+
+  it('strictly isolates approved committees by stage and non-empty network name', () => {
+    const approvedNet3 = { id: 'c1', stage: 'network', network: '3 วารีราชเดช', status: 'approved' };
+    const approvedNetBlank = { id: 'c2', stage: 'network', network: '', status: 'approved' };
+    const pendingNet3 = { id: 'c3', stage: 'network', network: '3 วารีราชเดช', status: 'pending' };
+    const approvedDistrict = { id: 'c4', stage: 'district', status: 'approved' };
+    const approvedLegacyDistrict = { id: 'c5', status: 'approved' };
+
+    expect(isCommitteeCertInScope(approvedNet3, 'network', '3 วารีราชเดช')).toBe(true);
+    expect(isCommitteeCertInScope(approvedNet3, 'network', '1 ไตรมิตรสัมพันธ์')).toBe(false);
+    expect(isCommitteeCertInScope(approvedNet3, 'district', '')).toBe(false);
+    expect(isCommitteeCertInScope(approvedNetBlank, 'network', '3 วารีราชเดช')).toBe(false);
+    expect(isCommitteeCertInScope(approvedNet3, 'network', '')).toBe(false);
+    expect(isCommitteeCertInScope(pendingNet3, 'network', '3 วารีราชเดช')).toBe(false);
+    expect(isCommitteeCertInScope(approvedDistrict, 'district', '')).toBe(true);
+    expect(isCommitteeCertInScope(approvedDistrict, 'network', '3 วารีราชเดช')).toBe(false);
+    expect(isCommitteeCertInScope(approvedLegacyDistrict, 'district', '')).toBe(true);
   });
 });
