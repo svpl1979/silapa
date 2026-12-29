@@ -95,6 +95,7 @@ import {
   isUserLockedToOwnNetwork,
   canUserAccessNetworkHub,
   getVisibleDirectoryCards,
+  validateAccountLoginPortalRole,
 } from '../utils/networkHubUtils';
 
 describe('computeAwardLevel (เกณฑ์เหรียญรางวัลระดับ สพฐ.)', () => {
@@ -952,6 +953,52 @@ describe('Firebase Auth Helpers & Published Results Projection (Batch 2)', () =>
         schools,
       }).ok
     ).toBe(true);
+  });
+
+  it('strictly enforces role matching per login portal (blocks network/school on district & super_admin)', () => {
+    const superAdmin = { roles: ['super_admin'] };
+    const districtAdmin = { roles: ['district_admin'] };
+    const centralAdmin = { role: 'central_admin' };
+    const networkAdmin = { roles: ['network_admin'], network: '3 วารีราชเดช' };
+    const schoolAdmin = { roles: ['school_admin'], network: '3 วารีราชเดช' };
+    const scorer = { roles: ['scorer'], network: '3 วารีราชเดช' };
+
+    // super_admin portal
+    expect(validateAccountLoginPortalRole({ user: superAdmin, selectedRole: 'super_admin' }).ok).toBe(true);
+    expect(validateAccountLoginPortalRole({ user: districtAdmin, selectedRole: 'super_admin' }).ok).toBe(false);
+    expect(validateAccountLoginPortalRole({ user: networkAdmin, selectedRole: 'super_admin' }).ok).toBe(false);
+    expect(validateAccountLoginPortalRole({ user: schoolAdmin, selectedRole: 'super_admin' }).ok).toBe(false);
+    expect(validateAccountLoginPortalRole({ user: scorer, selectedRole: 'super_admin' }).ok).toBe(false);
+
+    // district portal
+    expect(validateAccountLoginPortalRole({ user: superAdmin, selectedRole: 'district' }).ok).toBe(true);
+    expect(validateAccountLoginPortalRole({ user: districtAdmin, selectedRole: 'district' }).ok).toBe(true);
+    expect(validateAccountLoginPortalRole({ user: centralAdmin, selectedRole: 'district' }).ok).toBe(true);
+    expect(validateAccountLoginPortalRole({ user: networkAdmin, selectedRole: 'district' })).toMatchObject({
+      ok: false,
+      suggestedPortal: 'network',
+    });
+    expect(validateAccountLoginPortalRole({ user: schoolAdmin, selectedRole: 'district' })).toMatchObject({
+      ok: false,
+      suggestedPortal: 'school',
+    });
+    expect(validateAccountLoginPortalRole({ user: scorer, selectedRole: 'district' }).ok).toBe(false);
+
+    // network portal
+    expect(validateAccountLoginPortalRole({ user: networkAdmin, selectedRole: 'network' }).ok).toBe(true);
+    expect(validateAccountLoginPortalRole({ user: districtAdmin, selectedRole: 'network' }).ok).toBe(true);
+    expect(validateAccountLoginPortalRole({ user: schoolAdmin, selectedRole: 'network' }).ok).toBe(false);
+    expect(validateAccountLoginPortalRole({ user: scorer, selectedRole: 'network' }).ok).toBe(false);
+
+    // school portal
+    expect(validateAccountLoginPortalRole({ user: schoolAdmin, selectedRole: 'school' }).ok).toBe(true);
+    expect(validateAccountLoginPortalRole({ user: networkAdmin, selectedRole: 'school' }).ok).toBe(false);
+    expect(validateAccountLoginPortalRole({ user: scorer, selectedRole: 'school' }).ok).toBe(false);
+
+    // scorer portal
+    expect(validateAccountLoginPortalRole({ user: scorer, selectedRole: 'scorer' }).ok).toBe(true);
+    expect(validateAccountLoginPortalRole({ user: networkAdmin, selectedRole: 'scorer' }).ok).toBe(true);
+    expect(validateAccountLoginPortalRole({ user: schoolAdmin, selectedRole: 'scorer' }).ok).toBe(false);
   });
 
   it('strictly locks network-scoped logged-in users to their own network directory & hub', () => {

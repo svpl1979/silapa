@@ -386,3 +386,132 @@ export const getVisibleDirectoryCards = ({
   const mine = String(userNetworkName || '').trim();
   return (cards || []).filter((c) => c.netName === mine);
 };
+
+const PORTAL_ROLE_LABELS = {
+  super_admin: 'แอดมินสูงสุด (Super Admin)',
+  district_admin: 'แอดมินเขตพื้นที่การศึกษา',
+  network_admin: 'แอดมินกลุ่มเครือข่าย',
+  school_admin: 'แอดมินโรงเรียน',
+  scorer: 'เจ้าหน้าที่กรอกคะแนน',
+};
+
+/**
+ * Strictly verify that an authenticated user holds the role required by the login portal.
+ * Prevents network_admin / school_admin / scorer from entering via district or super_admin login pages.
+ */
+export const validateAccountLoginPortalRole = ({ user, selectedRole = '' } = {}) => {
+  const portal = String(selectedRole || '').trim();
+  if (!portal || !user) return { ok: true };
+
+  const rawRoles = Array.isArray(user.roles) && user.roles.length > 0
+    ? user.roles
+    : [user.role].filter(Boolean);
+  const roles = rawRoles.map((r) => (r === 'central_admin' ? 'district_admin' : r));
+
+  const suggestedPortal = roles.includes('super_admin')
+    ? 'super_admin'
+    : roles.includes('district_admin')
+    ? 'district'
+    : roles.includes('network_admin')
+    ? 'network'
+    : roles.includes('school_admin')
+    ? 'school'
+    : roles.includes('scorer')
+    ? 'scorer'
+    : '';
+
+  const actualRoleKey = roles.includes('super_admin')
+    ? 'super_admin'
+    : roles.includes('district_admin')
+    ? 'district_admin'
+    : roles.includes('network_admin')
+    ? 'network_admin'
+    : roles.includes('school_admin')
+    ? 'school_admin'
+    : roles.includes('scorer')
+    ? 'scorer'
+    : '';
+
+  const actualRoleLabel = PORTAL_ROLE_LABELS[actualRoleKey] || 'ผู้ใช้งานทั่วไป';
+
+  if (portal === 'super_admin') {
+    if (roles.includes('super_admin')) return { ok: true };
+    return {
+      ok: false,
+      expectedPortal: portal,
+      suggestedPortal,
+      actualRoleLabel,
+      message:
+        'ช่องทางนี้สงวนสิทธิ์เฉพาะผู้ดูแลระบบสูงสุด (Super Admin) ที่ได้รับแต่งตั้งเท่านั้น บัญชีของท่านไม่สามารถเข้าสู่ระบบผ่านหน้านี้ได้',
+    };
+  }
+
+  if (portal === 'district') {
+    if (roles.includes('district_admin') || roles.includes('super_admin')) return { ok: true };
+    return {
+      ok: false,
+      expectedPortal: portal,
+      suggestedPortal,
+      actualRoleLabel,
+      message:
+        'ช่องทางนี้สงวนสิทธิ์เฉพาะแอดมินระดับเขตพื้นที่การศึกษาที่ได้รับแต่งตั้งเท่านั้น บัญชีแอดมินเครือข่าย แอดมินโรงเรียน หรือเจ้าหน้าที่กรอกคะแนนไม่สามารถเข้าผ่านหน้านี้ได้ กรุณาเข้าผ่านการ์ดกลุ่มเครือข่ายของท่าน',
+    };
+  }
+
+  if (portal === 'network') {
+    if (
+      roles.includes('network_admin') ||
+      roles.includes('district_admin') ||
+      roles.includes('super_admin')
+    ) {
+      return { ok: true };
+    }
+    return {
+      ok: false,
+      expectedPortal: portal,
+      suggestedPortal,
+      actualRoleLabel,
+      message:
+        'ช่องทางนี้สำหรับแอดมินศูนย์เครือข่ายเท่านั้น บัญชีแอดมินโรงเรียนหรือเจ้าหน้าที่กรอกคะแนนกรุณาเข้าสู่ระบบผ่านช่องทางตามบทบาทของท่าน',
+    };
+  }
+
+  if (portal === 'school') {
+    if (
+      roles.includes('school_admin') ||
+      roles.includes('district_admin') ||
+      roles.includes('super_admin')
+    ) {
+      return { ok: true };
+    }
+    return {
+      ok: false,
+      expectedPortal: portal,
+      suggestedPortal,
+      actualRoleLabel,
+      message:
+        'ช่องทางนี้สำหรับแอดมินโรงเรียนเท่านั้น กรุณาเลือกช่องทางเข้าสู่ระบบให้ตรงกับบทบาทของท่าน',
+    };
+  }
+
+  if (portal === 'scorer') {
+    if (
+      roles.includes('scorer') ||
+      roles.includes('network_admin') ||
+      roles.includes('district_admin') ||
+      roles.includes('super_admin')
+    ) {
+      return { ok: true };
+    }
+    return {
+      ok: false,
+      expectedPortal: portal,
+      suggestedPortal,
+      actualRoleLabel,
+      message:
+        'ช่องทางนี้สำหรับเจ้าหน้าที่กรอกคะแนนเท่านั้น บัญชีแอดมินโรงเรียนกรุณาเข้าสู่ระบบผ่านช่องทางแอดมินโรงเรียน',
+    };
+  }
+
+  return { ok: true };
+};

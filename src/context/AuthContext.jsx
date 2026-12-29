@@ -15,6 +15,7 @@ import {
   syncAuthProfile,
   ensureActiveFirebaseSession,
 } from '../firebase/authService';
+import { validateAccountLoginPortalRole } from '../utils/networkHubUtils';
 
 const AuthContext = createContext(null);
 
@@ -727,9 +728,10 @@ export const AuthProvider = ({ children }) => {
     }
   }, [allUsers, user]);
 
-  const login = useCallback(async (loginId, password) => {
+  const login = useCallback(async (loginId, password, options = {}) => {
     const trimmedId = (loginId || '').trim();
     const trimmedPw = (password || '').trim();
+    const expectedPortalRole = String(options?.expectedPortalRole || '').trim();
 
     if (!trimmedId) {
       return { success: false, message: 'กรุณาระบุชื่อผู้ใช้ หรือรหัสโรงเรียน (10 หลัก)' };
@@ -817,6 +819,25 @@ export const AuthProvider = ({ children }) => {
         role: getPrimaryRole(roles) || rawUser.role,
       };
 
+      const portalRoleCheck = validateAccountLoginPortalRole({
+        user: safeUser,
+        selectedRole: expectedPortalRole,
+      });
+      if (!portalRoleCheck.ok) {
+        if (auth && !isMockFirebase) signOut(auth).catch(() => {});
+        return {
+          success: false,
+          roleMismatch: true,
+          ...portalRoleCheck,
+          accountSummary: {
+            displayName: safeUser.displayName || safeUser.schoolName || safeUser.email || '',
+            network: safeUser.network || '',
+            schoolName: safeUser.schoolName || '',
+            roles,
+          },
+        };
+      }
+
       if (firebaseAuthUser) {
         await syncAuthProfile(firebaseAuthUser, safeUser);
         if (firebaseAuthUser.uid && !found.authUid) {
@@ -842,6 +863,24 @@ export const AuthProvider = ({ children }) => {
       (s) => s.id === trimmedId || s.code === trimmedId || (s.name && s.name.trim() === trimmedId)
     );
     if (matchedSchool) {
+      if (expectedPortalRole === 'district' || expectedPortalRole === 'super_admin') {
+        return {
+          success: false,
+          roleMismatch: true,
+          actualRoleLabel: 'แอดมินโรงเรียน',
+          suggestedPortal: 'school',
+          accountSummary: {
+            displayName: matchedSchool.name,
+            network: matchedSchool.network || '',
+            schoolName: matchedSchool.name,
+            roles: [ROLES.SCHOOL_ADMIN],
+          },
+          message:
+            expectedPortalRole === 'super_admin'
+              ? 'ช่องทางนี้สงวนสิทธิ์เฉพาะผู้ดูแลระบบสูงสุด (Super Admin) ที่ได้รับแต่งตั้งเท่านั้น ไม่สามารถใช้รหัสโรงเรียนเข้าสู่ระบบได้'
+              : 'ช่องทางนี้สงวนสิทธิ์เฉพาะแอดมินระดับเขตพื้นที่การศึกษาที่ได้รับแต่งตั้งเท่านั้น บัญชีโรงเรียนกรุณาเข้าสู่ระบบผ่านการ์ดกลุ่มเครือข่ายของท่าน',
+        };
+      }
       return {
         success: false,
         needsSchoolRegistration: true,
@@ -1585,7 +1624,8 @@ export const AuthProvider = ({ children }) => {
   };
 
   // Sign in via Google (Gmail) for approved accounts whose Gmail was linked by Admin or self (for staff/admins)
-  const loginWithGoogle = useCallback(async () => {
+  const loginWithGoogle = useCallback(async (options = {}) => {
+    const expectedPortalRole = String(options?.expectedPortalRole || '').trim();
     if (!auth || !googleProvider || isMockFirebase) {
       return { success: false, message: 'ระบบยังไม่เชื่อมต่อ Firebase Auth สำหรับการเข้าสู่ระบบด้วย Google' };
     }
@@ -1616,6 +1656,18 @@ export const AuthProvider = ({ children }) => {
 
       if (!found) {
         signOut(auth).catch(() => {});
+        if (expectedPortalRole === 'super_admin') {
+          return {
+            success: false,
+            message: `ไม่พบบัญชีผู้ดูแลระบบสูงสุด (Super Admin) ที่ได้รับแต่งตั้งและผูกกับ Gmail "${googleEmail}"`,
+          };
+        }
+        if (expectedPortalRole === 'district') {
+          return {
+            success: false,
+            message: `ไม่พบบัญชีแอดมินระดับเขตพื้นที่การศึกษาที่ได้รับแต่งตั้งและผูกกับ Gmail "${googleEmail}"`,
+          };
+        }
         return {
           success: false,
           message: `ไม่พบบัญชีที่อนุมัติและผูกกับ Gmail "${googleEmail}"\n(สำหรับโรงเรียน: กรุณาสมัครแอดมินโรงเรียนพร้อมแจ้ง Gmail แล้วรอแอดมินเครือข่าย/เขตพื้นที่อนุมัติ)`,
@@ -1649,6 +1701,25 @@ export const AuthProvider = ({ children }) => {
         role: getPrimaryRole(roles) || rawUser.role,
         loginMethod: 'google',
       };
+
+      const portalRoleCheck = validateAccountLoginPortalRole({
+        user: safeUser,
+        selectedRole: expectedPortalRole,
+      });
+      if (!portalRoleCheck.ok) {
+        signOut(auth).catch(() => {});
+        return {
+          success: false,
+          roleMismatch: true,
+          ...portalRoleCheck,
+          accountSummary: {
+            displayName: safeUser.displayName || safeUser.schoolName || safeUser.email || '',
+            network: safeUser.network || '',
+            schoolName: safeUser.schoolName || '',
+            roles,
+          },
+        };
+      }
 
       if (googlePhotoURL && (found.googlePhotoURL !== googlePhotoURL || !found.googleUid)) {
         const patch = {

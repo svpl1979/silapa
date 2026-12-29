@@ -99,6 +99,7 @@ const Login = ({ setCurrentPath, currentPath = '' }) => {
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
   const [unregisteredSchool, setUnregisteredSchool] = useState(null);
   const [networkMismatchAccount, setNetworkMismatchAccount] = useState(null);
+  const [roleMismatchAccount, setRoleMismatchAccount] = useState(null);
   const [gateSearch, setGateSearch] = useState('');
 
   const queryParams = useMemo(() => {
@@ -108,12 +109,13 @@ const Login = ({ setCurrentPath, currentPath = '' }) => {
 
   const selectedRole = queryParams.get('role') || '';
   const networkParam = (queryParams.get('network') || '').trim();
-  const requiresNetworkSelection =
-    !networkParam && selectedRole !== 'district' && selectedRole !== 'super_admin';
+  const isExecutivePortal = selectedRole === 'district' || selectedRole === 'super_admin';
+  const requiresNetworkSelection = !networkParam && !isExecutivePortal;
 
   useEffect(() => {
     setNetworkMismatchAccount(null);
     setUnregisteredSchool(null);
+    setRoleMismatchAccount(null);
   }, [networkParam, selectedRole]);
 
   const schoolsInNetworkParam = useMemo(() => {
@@ -276,12 +278,30 @@ const Login = ({ setCurrentPath, currentPath = '' }) => {
     setEmail(val);
     setUnregisteredSchool(null);
     setNetworkMismatchAccount(null);
+    setRoleMismatchAccount(null);
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setUnregisteredSchool(null);
     setNetworkMismatchAccount(null);
+    setRoleMismatchAccount(null);
+
+    if (isExecutivePortal && matchedSchool) {
+      const msg =
+        selectedRole === 'super_admin'
+          ? 'ช่องทางนี้สงวนสิทธิ์เฉพาะผู้ดูแลระบบสูงสุด (Super Admin) ที่ได้รับแต่งตั้งเท่านั้น ไม่สามารถใช้รหัสโรงเรียนเข้าสู่ระบบได้'
+          : 'ช่องทางนี้สงวนสิทธิ์เฉพาะแอดมินระดับเขตพื้นที่การศึกษาที่ได้รับแต่งตั้งเท่านั้น บัญชีโรงเรียนกรุณาเข้าสู่ระบบผ่านการ์ดกลุ่มเครือข่ายของท่าน';
+      setRoleMismatchAccount({
+        displayName: matchedSchool.name,
+        actualRoleLabel: 'แอดมินโรงเรียน',
+        actualNetwork: matchedSchool.network || '',
+        suggestedPortal: 'school',
+        message: msg,
+      });
+      addToast(msg, 'error');
+      return;
+    }
 
     if (isBlockedByInactiveNetwork) {
       showInactiveNetworkAlert(activeNetMeta, networkParam, selectedRole);
@@ -294,7 +314,7 @@ const Login = ({ setCurrentPath, currentPath = '' }) => {
       return;
     }
 
-    const res = await login(email, password);
+    const res = await login(email, password, { expectedPortalRole: selectedRole });
     if (res.success) {
       if (networkParam) {
         const netCheck = validateAccountNetworkMatch({
@@ -316,7 +336,15 @@ const Login = ({ setCurrentPath, currentPath = '' }) => {
       const target = getDefaultLanding(res.user);
       setCurrentPath(target);
     } else {
-      if (res.needsSchoolRegistration && res.school) {
+      if (res.roleMismatch) {
+        setRoleMismatchAccount({
+          displayName: res.accountSummary?.displayName || '',
+          actualRoleLabel: res.actualRoleLabel || '',
+          actualNetwork: res.accountSummary?.network || '',
+          suggestedPortal: res.suggestedPortal || '',
+          message: res.message,
+        });
+      } else if (res.needsSchoolRegistration && res.school && !isExecutivePortal) {
         setUnregisteredSchool(res.school);
       }
       addToast(res.message, 'error');
@@ -330,9 +358,10 @@ const Login = ({ setCurrentPath, currentPath = '' }) => {
       return;
     }
     setNetworkMismatchAccount(null);
+    setRoleMismatchAccount(null);
     setIsGoogleLoading(true);
     try {
-      const res = await loginWithGoogle();
+      const res = await loginWithGoogle({ expectedPortalRole: selectedRole });
       if (res.success) {
         if (networkParam) {
           const netCheck = validateAccountNetworkMatch({
@@ -352,6 +381,15 @@ const Login = ({ setCurrentPath, currentPath = '' }) => {
         }
         addToast(`เข้าสู่ระบบด้วย Gmail สำเร็จ: ${res.user?.displayName || ''}`, 'success');
         setCurrentPath(getDefaultLanding(res.user));
+      } else if (res.roleMismatch) {
+        setRoleMismatchAccount({
+          displayName: res.accountSummary?.displayName || '',
+          actualRoleLabel: res.actualRoleLabel || '',
+          actualNetwork: res.accountSummary?.network || '',
+          suggestedPortal: res.suggestedPortal || '',
+          message: res.message,
+        });
+        addToast(res.message, 'error');
       } else if (res.message) {
         addToast(res.message, 'warning');
       }
@@ -771,6 +809,60 @@ const Login = ({ setCurrentPath, currentPath = '' }) => {
             </p>
           </div>
 
+          {/* Executive Portal Strict Access Notice */}
+          {isExecutivePortal && (
+            <div className={`p-3 rounded-2xl border text-xs font-sarabun flex items-start gap-2.5 ${
+              selectedRole === 'super_admin'
+                ? 'bg-amber-50 border-amber-300 text-amber-900'
+                : 'bg-indigo-50 border-indigo-200 text-indigo-900'
+            }`}>
+              <ShieldCheck className={`w-4 h-4 shrink-0 mt-0.5 ${selectedRole === 'super_admin' ? 'text-amber-600' : 'text-indigo-600'}`} />
+              <p className="leading-relaxed">
+                {selectedRole === 'super_admin'
+                  ? 'สงวนสิทธิ์เฉพาะผู้ดูแลระบบสูงสุด (Super Admin) ที่ได้รับแต่งตั้งเท่านั้น — บัญชีแอดมินเขต แอดมินเครือข่าย โรงเรียน และกรรมการไม่สามารถเข้าผ่านหน้านี้ได้'
+                  : 'สงวนสิทธิ์เฉพาะแอดมินระดับเขตพื้นที่การศึกษาที่ได้รับแต่งตั้งเท่านั้น — บัญชีแอดมินเครือข่าย แอดมินโรงเรียน และกรรมการไม่สามารถเข้าผ่านหน้านี้ได้'}
+              </p>
+            </div>
+          )}
+
+          {/* Role Mismatch Denial Alert Card */}
+          {roleMismatchAccount && (
+            <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-300 space-y-2.5 text-xs font-sarabun">
+              <div className="flex items-start gap-2 text-rose-900">
+                <Lock className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                <div className="space-y-0.5">
+                  <p className="font-bold font-prompt">ปฏิเสธการเข้าสู่ระบบ (สิทธิ์ไม่ตรงกับช่องทาง)</p>
+                  {roleMismatchAccount.displayName && (
+                    <p>
+                      บัญชี <strong>{roleMismatchAccount.displayName}</strong>
+                      {roleMismatchAccount.actualRoleLabel ? ` (${roleMismatchAccount.actualRoleLabel})` : ''}
+                    </p>
+                  )}
+                  <p className="leading-relaxed">{roleMismatchAccount.message}</p>
+                </div>
+              </div>
+              {roleMismatchAccount.suggestedPortal && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nextParams = new URLSearchParams();
+                    nextParams.set('role', roleMismatchAccount.suggestedPortal);
+                    if (
+                      roleMismatchAccount.actualNetwork &&
+                      ['network', 'school', 'scorer'].includes(roleMismatchAccount.suggestedPortal)
+                    ) {
+                      nextParams.set('network', roleMismatchAccount.actualNetwork);
+                    }
+                    setCurrentPath(`/login?${nextParams.toString()}`);
+                  }}
+                  className="w-full py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold font-prompt text-xs cursor-pointer transition-colors"
+                >
+                  ไปหน้าเข้าสู่ระบบสำหรับ{roleMismatchAccount.actualRoleLabel || 'บทบาทของคุณ'} →
+                </button>
+              )}
+            </div>
+          )}
+
           {/* Inactive Network Warning Banner (for direct URL access by School / Scorer) */}
           {isBlockedByInactiveNetwork && (
             <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-300 text-amber-900 text-xs font-sarabun flex items-start gap-2.5">
@@ -919,8 +1011,8 @@ const Login = ({ setCurrentPath, currentPath = '' }) => {
                 </div>
               )}
 
-              {/* Live Matched School Preview / Mismatch Warning */}
-              {matchedSchool && isSchoolNetworkMismatch ? (
+              {/* Live Matched School Preview / Mismatch Warning (hidden on District & Super Admin portals) */}
+              {!isExecutivePortal && matchedSchool && isSchoolNetworkMismatch ? (
                 <div className="mt-1.5 px-3 py-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-900 space-y-2">
                   <div className="flex items-start gap-2">
                     <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
@@ -945,7 +1037,7 @@ const Login = ({ setCurrentPath, currentPath = '' }) => {
                     ไปหน้าเข้าสู่ระบบเครือข่าย {matchedSchool.network} →
                   </button>
                 </div>
-              ) : matchedSchool ? (
+              ) : !isExecutivePortal && matchedSchool ? (
                 <div className="mt-1.5 px-3 py-2 rounded-xl bg-blue-50/90 border border-blue-200 text-xs text-blue-900 space-y-1.5 animate-fadeIn">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
@@ -977,7 +1069,7 @@ const Login = ({ setCurrentPath, currentPath = '' }) => {
               ) : null}
             </div>
 
-            {unregisteredSchool && (
+            {!isExecutivePortal && unregisteredSchool && (
               <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 space-y-2 text-xs font-sarabun">
                 <div className="flex items-start gap-2 text-amber-900">
                   <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
@@ -1068,23 +1160,36 @@ const Login = ({ setCurrentPath, currentPath = '' }) => {
 
           {/* Footer Link */}
           <div className="pt-2.5 border-t border-slate-100 text-center">
-            <p className="text-slate-500 text-xs font-sarabun">
-              โรงเรียนเข้าใช้งานครั้งแรก?{' '}
-              <button
-                type="button"
-                onClick={() => {
-                  const params = new URLSearchParams();
-                  if (matchedSchool?.id && !isSchoolNetworkMismatch) params.set('schoolId', matchedSchool.id);
-                  const regNet = matchedSchool && !isSchoolNetworkMismatch ? matchedSchool.network : networkParam;
-                  if (regNet) params.set('network', regNet);
-                  const qs = params.toString();
-                  setCurrentPath(qs ? `/register-admin?${qs}` : '/register-admin');
-                }}
-                className="text-blue-700 font-bold hover:underline cursor-pointer font-prompt"
-              >
-                สมัครแอดมินโรงเรียน (ใช้รหัสโรงเรียน 10 หลัก)
-              </button>
-            </p>
+            {isExecutivePortal ? (
+              <p className="text-slate-500 text-xs font-sarabun">
+                สำหรับแอดมินเครือข่าย / แอดมินโรงเรียน:{' '}
+                <button
+                  type="button"
+                  onClick={() => setCurrentPath('/')}
+                  className="text-blue-700 font-bold hover:underline cursor-pointer font-prompt"
+                >
+                  กลับไปเลือกกลุ่มเครือข่าย →
+                </button>
+              </p>
+            ) : (
+              <p className="text-slate-500 text-xs font-sarabun">
+                โรงเรียนเข้าใช้งานครั้งแรก?{' '}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const params = new URLSearchParams();
+                    if (matchedSchool?.id && !isSchoolNetworkMismatch) params.set('schoolId', matchedSchool.id);
+                    const regNet = matchedSchool && !isSchoolNetworkMismatch ? matchedSchool.network : networkParam;
+                    if (regNet) params.set('network', regNet);
+                    const qs = params.toString();
+                    setCurrentPath(qs ? `/register-admin?${qs}` : '/register-admin');
+                  }}
+                  className="text-blue-700 font-bold hover:underline cursor-pointer font-prompt"
+                >
+                  สมัครแอดมินโรงเรียน (ใช้รหัสโรงเรียน 10 หลัก)
+                </button>
+              </p>
+            )}
           </div>
 
         </div>
